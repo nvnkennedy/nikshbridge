@@ -187,6 +187,11 @@ class AdbForm(QGroupBox):
             return "Enter the other PC as a name or address, with :port if it is not 5037."
         return ""
 
+    def ask_to_pair(self, address=""):
+        """Ready for a new device; *address*: the one its pairing screen shows."""
+        self.device.setCurrentIndex(self.device.count() - 1)         # (always the last one)
+        self.pair_address.setText(address or "")
+
     def pairing(self):
         """(address, code) when a new device has to be paired first, else None."""
         if self.device.currentData()[0] != self._PAIR:

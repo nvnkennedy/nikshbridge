@@ -487,6 +487,10 @@ class MainWindow(QMainWindow):
         self._theme_act.triggered.connect(self._toggle_theme)
         self._sync_theme_menu()
 
+        self._device_menu = mb.addMenu("&Device")
+        self._device_menu.setToolTipsVisible(True)
+        self._device_menu.menuAction().setVisible(False)         # (there while the ADB part is on)
+
         m_session = mb.addMenu("&Session")
         m_session.addAction(glyphs.icon("copy", "blue"), "Copy", self._term_copy,
                             QKeySequence("Ctrl+Shift+C"))
@@ -503,6 +507,10 @@ class MainWindow(QMainWindow):
         m_tools = mb.addMenu("&Tools")
         m_tools.addAction(self._act_ssh_server)
         m_tools.addAction(glyphs.icon("download", "blue"), "Take over from ADB Central / Shell Central…", self.take_over)
+        m_tools.addAction(glyphs.icon("arrow-up", "blue"), "Export saved sessions…", self.export_sessions)
+        m_tools.addAction(glyphs.icon("arrow-right", "blue"), "Import saved sessions…", self.import_sessions)
+        if os.name == "nt" and not self.embedded:
+            m_tools.addAction(glyphs.icon("external", "blue"), "Make Desktop and Start menu shortcuts", self.make_shortcuts)
         m_tools.addSeparator()
         m_tools.addAction(named["settings"])
 
@@ -566,6 +574,96 @@ class MainWindow(QMainWindow):
         self.refresh_sessions()
         self.notify(str(taken), "warn" if taken.failed else "ok")
 
+    def export_sessions(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        from . import carry
+        if not self.store.sessions:
+            self.notify("There are no saved sessions yet", "warn")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export saved sessions", "nikshbridge-sessions.json", "Sessions (*.json)")
+        if not path:
+            return
+        try:
+            count = carry.write(self.store, path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Export saved sessions", f"The file could not be written.\n\n{exc}")
+            return
+        self.notify(f"{count} session{'s' if count != 1 else ''} exported, without their passwords", "ok")
+
+    def import_sessions(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        from . import carry
+        path, _ = QFileDialog.getOpenFileName(self, "Import saved sessions", "", "Sessions (*.json);;All files (*)")
+        if not path:
+            return
+        try:
+            added, left = carry.read(self.store, path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Import saved sessions", f"Nothing was imported.\n\n{exc}")
+            return
+        self.refresh_sessions()
+        for line in left:
+            self.log_panel.append(f"[WARN] not imported: {line}")
+        self.notify(f"{added} session{'s' if added != 1 else ''} imported" + (f", {len(left)} not: see the log" if left else ""), "warn" if left else "ok")
+
+    def make_shortcuts(self):
+        from ..ssh.cli import create_desktop_shortcut
+        qtutil.run_job(self._jobs, create_desktop_shortcut, on_done=lambda _done: self.notify("The shortcuts are on the Desktop and in the Start menu", "ok"),
+                       on_fail=lambda why: self.notify(f"No shortcuts: {why}", "error"))
+
+    # ---- devices ----
+    def device_actions(self):
+        """What the ADB part offers beside its sessions (adb/gui/actions.py)."""
+        if getattr(self, "_device_actions", None) is None:
+            from ..adb.gui.actions import DeviceActions
+            self._device_actions = DeviceActions(self)
+        return self._device_actions
+
+    def open_device(self, serial):
+        """A connected device, by one click: its saved session if it has one, else one that is not saved."""
+        for w in self._all_sessions():
+            s = getattr(w, "session", None) or {}
+            if s.get("type") == "adb" and s.get("serial") == serial and not s.get("server_host"):
+                self.activate_session_widget(w)
+                return w
+        saved = next((s for s in self.store.sessions if s.get("type") == "adb" and s.get("serial") == serial and not s.get("server_host")), None)
+        if saved is not None:
+            return self.open_session_named(saved["name"])
+        found = {d.serial: d for d in self._devices.devices()} if getattr(self, "_devices", None) is not None else {}
+        device = found.get(serial)
+        if device is not None and not device.ready:
+            self.notify(f"{device.name}: {device.hint}", "warn")
+            return None
+        return self.open_session_config({"name": self.store.unique_name(device.name if device is not None else serial), "type": "adb",
+                                         "serial": serial, "unsaved": True})
+
+    def _open_found(self, kind, what):
+        """A row of Connected or Recent."""
+        if kind == "device":
+            self.open_device(what)
+        elif what.get("type") == "adb" and what.get("serial"):
+            self.open_device(what["serial"])
+        else:
+            self.open_session_config(dict(what, unsaved=True))
+
+    def _found_rows(self):
+        """Connected: adb's devices without an open session. Recent: opened lately, not saved, not open."""
+        from . import carry
+        sessions = [getattr(w, "session", None) or {} for w in self._all_sessions()]
+        busy = {s.get("serial") or (f"{s['host']}:{s.get('port') or 5555}" if s.get("host") else "") for s in sessions if s.get("type") == "adb"}
+        watch = getattr(self, "_devices", None)
+        found = [d for d in watch.devices() if d.serial not in busy] if watch is not None else []
+        icon = glyphs.kind_icon("adb")
+        devices = [(d.serial, d.name, icon, f"{d.serial} · {d.how}" if d.ready else d.state, f"{d.name} ({d.serial})\n{d.hint or 'Click to open it'}")
+                   for d in found]
+        shown, known = {k.key for k in kinds.shown()}, {carry._key(s) for s in [*self.store.sessions, *sessions]}
+        there = {d.serial for d in found} | busy
+        recent = [(s, s["name"], glyphs.kind_icon(glyphs.kind_of(s)), self._where(s), f"{s['name']}\nClick to open it again")
+                  for s in carry.recent() if s["type"] in shown and carry._key(s) not in known and s.get("serial") not in there]
+        return devices, recent
+
     def first_start(self):
         """The page that asks for the parts, until they are chosen."""
         from .first_start import FirstStart
@@ -592,15 +690,22 @@ class MainWindow(QMainWindow):
                 watch.stop()
                 watch.deleteLater()
             self._adb_chip.hide()
+            self._device_menu.menuAction().setVisible(False)
+            if getattr(self, "_device_actions", None) is not None:
+                self._device_actions.stop()
             return
         if getattr(self, "_devices", None) is not None:
             return
+        self._device_menu.clear()
+        self.device_actions().fill(self._device_menu)
+        self._device_menu.menuAction().setVisible(True)
         from ..adb.gui.devices import DeviceWatch
         watch = self._devices = DeviceWatch(self, fetch=False)     # (fetching adb waits for the first ADB session)
         watch.log.connect(self.log_panel.append)
         watch.server.connect(self._show_adb)
         watch.changed.connect(lambda found: self._adb_chip.setToolTip(
             "Devices: " + ", ".join(f"{d.name or d.serial} ({d.how if d.state == 'device' else d.state})" for d in found) if found else "No device"))
+        watch.changed.connect(lambda _found: self.refresh_sessions())
         self._adb_chip.show()
         self._show_adb("starting", "adb starts")
         watch.start()
@@ -1078,6 +1183,7 @@ class MainWindow(QMainWindow):
         self.session_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.session_list.customContextMenuRequested.connect(self._session_menu)
         panel.open_page.connect(self._on_open_row)
+        panel.open_found.connect(self._open_found)
         panel.escape.connect(self._keyboard_to_page)
         # (later: the list is rebuilt, and the click still runs in it)
         panel.pin_clicked.connect(lambda name, on: qtutil.single_shot(
@@ -1192,6 +1298,7 @@ class MainWindow(QMainWindow):
         elif kind == "open":
             from .sessions_panel import ROLE_PAGE
             self._on_open_row(item.data(ROLE_PAGE))
+        # (a click opens a row of Connected or Recent: SessionsPanel._on_clicked)
 
     def _on_open_row(self, page):
         """An open session's row: its tab to the front (or the Split tab, while
@@ -1402,7 +1509,20 @@ class MainWindow(QMainWindow):
     def _announce(self, page) -> None:
         """Say which page (session) is now in front: current_page_changed."""
         self._announced = page
+        self._sessions_panel.mark_front(page)
+        self._show_where()
         self.current_page_changed.emit(page)
+
+    def _show_where(self) -> None:
+        """The status bar's words on the session in front: whether it is connected, and to what."""
+        label = getattr(self, "_where_label", None)
+        if label is None:
+            return
+        page = self._current_session_widget()
+        session = getattr(page, "session", None) or {}
+        state = self._states.get(page) if session.get("type") in ("adb", "ssh", "serial") else None
+        label.set_state({"ok": "Connected", "busy": "Connecting", "down": "Not connected"}.get(state, ""), session.get("name") or "",
+                        self._where(session) if state else "", state or "dim")
 
     def _announce_if_changed(self) -> None:
         """Announce the page in front if it is not the one announced last: after
@@ -1507,6 +1627,7 @@ class MainWindow(QMainWindow):
         if w is None:
             return
         self._states[w] = state
+        self._show_where()
         self._refresh_tab_icons()
         self.refresh_sessions()
 
@@ -1610,6 +1731,8 @@ class MainWindow(QMainWindow):
     # ---- the status bar's chips: the log, what is open, the version ----
     def _build_status_chips(self):
         bar = self.statusBar()
+        self._where_label = _Where()
+        bar.addWidget(self._where_label)
         self._adb_chip = _Chip("ADB off", "dim", "adb, for phones and head units")
         self._adb_chip.clicked.connect(lambda: self.new_session(prefer_type="adb"))
         self._adb_chip.hide()
@@ -1730,7 +1853,8 @@ class MainWindow(QMainWindow):
                        glyphs.kind_icon(glyphs.kind_of(s), emoji=s.get("icon")),
                        self._where(s), bool(s.get("pinned")))
                       for s in self.store.sessions if s.get("name") not in open_names]
-        self._sessions_panel.fill(open_rows, saved_rows, keep=keep, nothing_saved=not self.store.sessions)
+        devices, recent = self._found_rows()
+        self._sessions_panel.fill(open_rows, saved_rows, keep=keep, nothing_saved=not self.store.sessions, devices=devices, recent=recent)
         self._filter_sessions(self.quick.text())
         for page in (getattr(self, "_home", None), getattr(self, "_start_tab", None)):
             if page is not None:
@@ -1853,7 +1977,7 @@ class MainWindow(QMainWindow):
             return False
 
     def new_session(self, *_, prefill_host=None, prefer_type=None, prefill_user=None,
-                    prefill_port=None, prefill_device=None, connect=True):
+                    prefill_port=None, prefill_device=None, connect=True, prefill_pairing=None):
         """The session dialog: the session is saved, then (unless *connect* is
         False: Save a session) connected."""
         dlg = SessionDialog(self)
@@ -1869,6 +1993,8 @@ class MainWindow(QMainWindow):
             dlg.rb[prefer_type].setChecked(True)
         if prefer_type == "adb" and prefill_host:
             dlg.adb_form.address.setText(f"{prefill_host}:{prefill_port or 5555}")
+        if prefill_pairing is not None:
+            dlg.adb_form.ask_to_pair(prefill_pairing)
         if not connect:
             dlg.save_only.setDefault(True)
         accepted = dlg.exec() == QDialog.Accepted
@@ -2040,6 +2166,9 @@ class MainWindow(QMainWindow):
         self._host_session_widget(w, self._numbered_title(name, w), name=name,
                                   icon=self._page_icon(w), tone=tone)
         self.log_panel.append(f"Opening '{name}'…")
+        if s.get("unsaved") and kind != "local" and not self.embedded:
+            from . import carry
+            carry.remember(s)
         # a local serial port has no host (this used to say "Connecting to …")
         if kind != "local":
             self.statusBar().showMessage(f"Connecting to {kinds.where(s)}…")
@@ -2662,6 +2791,18 @@ def quick_connect_fields(text: str) -> dict:
     if t:
         fields["prefill_host"] = t
     return fields
+
+
+class _Where(QLabel):
+    """The status bar's left: "Connected", the session's name and its address. A message of the status bar covers it while it shows."""
+
+    def set_state(self, words, name, address, state):
+        from html import escape
+        colour = glyphs.tone_color({"ok": "green", "busy": "amber", "down": "red"}.get(state, "dim"))
+        self.setContentsMargins(6, 0, 0, 0)
+        self.setText(f'<span style="color:{colour}">{words}</span>&nbsp; {escape(name)}' + (f" · {escape(address)}" if address and address != name else "")
+                     if words else "")
+        self.setVisible(bool(words))
 
 
 class _Chip(QToolButton):

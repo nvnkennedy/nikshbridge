@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWi
                                QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout,
                                QWidget)
 
-from . import glyphs, shapes, theme
+from . import glyphs, qtutil, shapes, theme
 
 ROLE_KIND = Qt.UserRole + 1     # "group", "open" or "saved"
 ROLE_PAGE = Qt.UserRole + 2     # an open row's page widget
@@ -73,6 +73,8 @@ class _RowDelegate(QStyledItemDelegate):
             painter.restore()
             return
         selected = bool(option.state & QStyle.State_Selected)
+        if kind == "open" and self._panel._front is not None:
+            selected = index.data(ROLE_PAGE) is self._panel._front
         hovered = bool(option.state & QStyle.State_MouseOver)
         if selected or hovered:
             painter.fillRect(rect, QColor(palette["sel"] if selected else palette["panel"]))
@@ -228,6 +230,7 @@ class SessionsPanel(QFrame):
     card's button), ``escape``."""
 
     open_page = Signal(object)
+    open_found = Signal(str, object)         # "device" or "recent", and what its row stands for
     pin_clicked = Signal(str, bool)
     save_first = Signal()
     escape = Signal()
@@ -282,10 +285,11 @@ class SessionsPanel(QFrame):
         self.set_compact(False)
 
     # ---- the rows ----
-    def fill(self, open_rows, saved_rows, keep=None, nothing_saved=None):
+    def fill(self, open_rows, saved_rows, keep=None, nothing_saved=None, devices=(), recent=()):
         """Rebuild the list. *open_rows*: [(page, name, icon, host)]; *saved_rows*:
         [(name, icon, host, pinned)], without those that are open. *keep*: the saved session to
-        select again. *nothing_saved*: show the card that says how to save one."""
+        select again. *nothing_saved*: show the card that says how to save one. *devices* (connected, with no session open) and
+        *recent*: [(what it stands for, name, icon, host, tooltip)], each opened by one click."""
         folded = {key: item.data(Qt.CheckStateRole) == Qt.Unchecked
                   for key, item in self._groups.items()}
         lst = self.session_list
@@ -301,6 +305,7 @@ class SessionsPanel(QFrame):
                 item.setData(ROLE_HOST, host)
                 item.setToolTip(f"{name} — open now: click to bring its tab to the front")
                 lst.addItem(item)
+        self._add_found("device", "Connected", devices, folded)
         pinned = [row for row in saved_rows if row[3]]
         others = [row for row in saved_rows if not row[3]]
         for key, text, rows in (("pinned", "Pinned", pinned),
@@ -308,10 +313,34 @@ class SessionsPanel(QFrame):
             if rows:
                 self._add_group(key, text, len(rows), folded.get(key, False))
                 self._add_saved(key, rows, keep)
+        self._add_found("recent", "Recent", recent, folded)
         self._below.setVisible(not saved_rows if nothing_saved is None else nothing_saved)
-        lst.setVisible(bool(open_rows or saved_rows))
-        self._column.setStretch(self._rest, 0 if open_rows or saved_rows else 1)
+        any_row = bool(open_rows or saved_rows or devices or recent)
+        lst.setVisible(any_row)
+        self._column.setStretch(self._rest, 0 if any_row else 1)
         self.apply_filter(self._filter)
+
+    def _add_found(self, key, text, rows, folded):
+        if rows:
+            self._add_group(key, text, len(rows), folded.get(key, False))
+        for what, name, icon, host, tip in rows:
+            item = QListWidgetItem(icon, name)
+            item.setData(ROLE_KIND, key)
+            item.setData(ROLE_GROUP, key)
+            item.setData(ROLE_PAGE, what)
+            item.setData(ROLE_HOST, host)
+            item.setToolTip(tip)
+            self.session_list.addItem(item)
+
+    _front = None
+
+    def mark_front(self, page) -> None:
+        """The open session *page* is the one in front: its row is marked."""
+        self._front = page
+        item = self.session_list.currentItem()
+        if item is not None and item.data(ROLE_KIND) != "saved":
+            self.session_list.setCurrentItem(None)       # (one mark, not two)
+        self.session_list.viewport().update()
 
     def _add_saved(self, group, rows, keep):
         lst = self.session_list
@@ -377,6 +406,9 @@ class SessionsPanel(QFrame):
             self.apply_filter(self._filter)
         elif kind == "open":
             self.open_page.emit(item.data(ROLE_PAGE))
+        elif kind in ("device", "recent"):
+            what = item.data(ROLE_PAGE)          # (later: the list is rebuilt, and the click still runs in it)
+            qtutil.single_shot(0, self, lambda: self.open_found.emit(kind, what))
 
     # ---- look ----
     def set_compact(self, compact: bool) -> None:

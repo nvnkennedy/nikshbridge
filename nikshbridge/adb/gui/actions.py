@@ -1,0 +1,367 @@
+"""What the window offers for ADB beside its sessions: finding and pairing devices over Wi-Fi, one command on all of them, sharing this PC's
+devices, setting that up on other PCs, and the Screens page. The window's Device menu calls it; nothing here waits on its thread."""
+
+from __future__ import annotations
+
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout
+
+from ...gui import glyphs, qtutil
+from ..tools import is_adb_server_alive, local_adb_port
+from . import devices, icons, looks
+from .adb_path import gui_adb_path
+
+COMMAND_S = 60.0                     # a command on all devices is stopped after this long
+AT_ONCE = 16
+
+
+def run_everywhere(serials, command, line, cancel=None) -> int:
+    """*command* in the shell of each device at the same time. ``line(text)`` gets one line per device; the number that failed comes back."""
+    from ..config import ADBConfig
+    from ..core import ADBHandler
+
+    def one(serial):
+        try:
+            done = ADBHandler(ADBConfig(serial=serial, adb_path=gui_adb_path()), safe=True).shell(command, timeout=COMMAND_S, cancel=cancel, safe=True)
+            if hasattr(done, "success"):
+                if not done.success:
+                    return False, f"[ERROR] {serial}: {done.error}"
+                done = done.value
+            said = (done.text or (done.stderr or "").strip() or "(no output)").splitlines()[0][:200]
+            return done.ok, f"[OK] {serial}: {said}" if done.ok else f"[WARNING] {serial}: exit status {done.exit_code} · {said}"
+        except Exception as exc:
+            return False, f"[ERROR] {serial}: {exc}"
+
+    failed = 0
+    with ThreadPoolExecutor(max_workers=max(1, min(len(serials), AT_ONCE))) as pool:
+        for future in as_completed([pool.submit(one, serial) for serial in serials]):
+            ok, text = future.result()
+            failed += not ok
+            line(text)
+    return failed
+
+
+def kept_out(status: str) -> str:
+    """What keeps other PCs out although the server is shared, from what opening the firewall said ("" = nothing)."""
+    text = str(status or "").lower()
+    if "not windows" in text or (text.startswith("firewall: opened") and "could not open" not in text and "a public network" not in text):
+        return ""
+    return f"This PC's devices are shared, but other PCs may be kept out: {status}"
+
+
+def share(at_login: bool, say) -> tuple:
+    """Start the adb server for other PCs too; ``(it answers, why not)``. Blocks: for :meth:`devices.DeviceWatch.run_task`."""
+    from ..devices import install_startup, open_firewall, start_shared_server
+    from ..scrcpy import TUNNEL_PORT_FIREWALL_RANGE
+    port, why = local_adb_port(), ""
+    try:
+        say("[OK] " + start_shared_server(adb_path=gui_adb_path()))
+        said = open_firewall((port, TUNNEL_PORT_FIREWALL_RANGE))
+        if at_login:
+            try:
+                say(f"[OK] It starts at every login: {install_startup(adb_path=gui_adb_path())}")
+            except Exception as exc:
+                say(f"[WARNING] It does not start at login: {exc}")
+        problem = kept_out(said)
+        say(f"[WARNING] {problem}" if problem else "[OK] Other PCs can use this PC's devices: New session > ADB, 'adb on' = this PC's name or address")
+    except Exception as exc:
+        why = str(exc)
+        say(f"[ERROR] Sharing the devices: {exc}")
+    return is_adb_server_alive(port=port), why
+
+
+def stop_share(say) -> tuple:
+    """The opposite of :func:`share`, its starting at login and the system's task included."""
+    from ..devices import stop_shared_server, uninstall_serve_task, uninstall_startup
+    why = ""
+    try:
+        gone = ["the start at login"] if uninstall_startup() else []
+        kept = ""
+        try:
+            gone += ["the system's task"] if uninstall_serve_task() else []
+        except RuntimeError as exc:
+            kept = str(exc)                      # (removing it takes an administrator)
+        if gone:
+            say("[OK] Removed: " + ", ".join(gone))
+        say("[OK] " + stop_shared_server(adb_path=gui_adb_path()))
+        say(f"[WARNING] Not shared for now, but {kept}. Start NikShBridge as administrator and stop sharing again." if kept
+            else "[OK] This PC does not share its devices any more")
+    except Exception as exc:
+        why = str(exc)
+        say(f"[ERROR] Stop sharing: {exc}")
+    return is_adb_server_alive(port=local_adb_port()), why
+
+
+class FoundDialog(QDialog):
+    """The devices Wireless debugging announces in this network. ``choice``: the one to connect to or to pair, or None."""
+
+    def __init__(self, found, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Devices over Wi-Fi")
+        self.setMinimumWidth(440)
+        self.choice, self.again = None, False
+        column = QVBoxLayout(self)
+        self.list = QListWidget()
+        for entry in found:
+            pairing = entry.get("service") == "pairing"
+            item = QListWidgetItem(glyphs.icon("link" if pairing else "phone", "purple" if pairing else "green"),
+                                   f"{entry.get('name') or entry['address']}\n{entry['address']} · {'waits for its pairing code' if pairing else 'ready to connect'}")
+            item.setData(Qt.UserRole, entry)
+            self.list.addItem(item)
+        self.list.itemDoubleClicked.connect(lambda _item: self._take())
+        self.list.setVisible(bool(found))
+        words = QLabel("" if found else "No device was found.")
+        words.setVisible(not found)
+        hint = QLabel("On the device: Settings › Developer options › Wireless debugging, in the same Wi-Fi as this PC. "
+                      "A device that is new to this PC is paired first.")
+        hint.setWordWrap(True)
+        for widget in (words, self.list, hint):
+            column.addWidget(widget)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        self.open = QPushButton("Connect")
+        self.open.setEnabled(False)
+        self.open.clicked.connect(self._take)
+        buttons.addButton(self.open, QDialogButtonBox.AcceptRole)
+        search = buttons.addButton("Search again", QDialogButtonBox.ActionRole)
+        search.clicked.connect(self._search)
+        buttons.rejected.connect(self.reject)
+        column.addWidget(buttons)
+        self.list.currentItemChanged.connect(self._sync)
+        if found:
+            self.list.setCurrentRow(0)
+
+    def _sync(self, item, _before=None):
+        self.open.setEnabled(item is not None)
+        self.open.setText("Pair…" if item is not None and item.data(Qt.UserRole).get("service") == "pairing" else "Connect")
+
+    def _take(self):
+        item = self.list.currentItem()
+        if item is not None:
+            self.choice = item.data(Qt.UserRole)
+            self.accept()
+
+    def _search(self):
+        self.again = True
+        self.reject()
+
+
+class DeviceActions(QObject):
+    """One per window (its ``device_actions()``)."""
+
+    said = Signal(str)               # a line for the log, from any thread
+
+    def __init__(self, window):
+        super().__init__(window)
+        self._window = window
+        self._screens = None
+        self._cancel = threading.Event()
+        self._running = self._searching = False
+        self.said.connect(self._line)
+
+    def _line(self, text):
+        """Into the log; what went wrong, and the last word of a task, is told as well."""
+        self._window.log_panel.append(text)
+
+    def _ready(self) -> list:
+        watch = self._window._devices
+        return [d for d in watch.devices() if d.ready] if watch is not None else []
+
+    def stop(self) -> None:
+        """The window closes."""
+        self._cancel.set()
+
+    # ---- the menu ----
+    def fill(self, menu) -> None:
+        def add(glyph, tone, text, call, tip=""):
+            action = menu.addAction(icons.icon(glyph, tone), text, call)
+            action.setToolTip(tip)
+            return action
+
+        self._cancel.clear()
+        menu.setToolTipsVisible(True)
+        add("displays", "teal", "Screens", self.open_screens, "The screens of several devices side by side")
+        add("run-all", "amber", "Run a command on all devices…", self.run_on_all)
+        menu.addSeparator()
+        add("wifi", "teal", "Discover Wi-Fi devices…", self.discover, "Android 11 and later, with Wireless debugging on")
+        add("link", "purple", "Pair a device…", self.pair, "With the code Wireless debugging shows")
+        menu.addSeparator()
+        add("broadcast", "purple", "Share this PC's devices…", self.share, "Other PCs can then use the devices plugged in here")
+        add("x", "danger", "Stop sharing", self.stop_sharing, "And nothing is shared at login any more")
+        if os.name == "nt":
+            add("server", "blue", "Set up sharing on other PCs…", self.deploy, "Over WinRM, with an administrator's account there")
+        menu.addSeparator()
+        add("refresh", "green", "Restart the adb server", self.restart_server, "For a device that does not show or answer")
+        add("download", "blue", "adb and scrcpy…", self.show_tools, "Which adb and scrcpy run, and their updates")
+
+    # ---- Wi-Fi ----
+    def discover(self) -> None:
+        if self._searching:
+            return
+        self._searching = True
+        window = self._window
+        window.statusBar().showMessage("Looking for devices in this network…")
+
+        def found(entries):
+            self._searching = False
+            window.statusBar().clearMessage()
+            dialog = FoundDialog(entries, window)
+            dialog.exec()
+            choice, again = dialog.choice, dialog.again
+            dialog.deleteLater()
+            if again:
+                self.discover()
+            elif choice is not None:
+                self.take_found(choice)
+
+        def failed(why):
+            self._searching = False
+            window.notify(f"Looking for devices: {why}", "error")
+        qtutil.run_job(window._jobs, devices.discover, on_done=found, on_fail=failed)
+
+    def take_found(self, entry) -> None:
+        if entry.get("service") == "pairing":
+            self.pair(entry["address"])
+        else:
+            self._window.new_session(prefer_type="adb", prefill_host=entry["host"], prefill_port=entry["port"])
+
+    def pair(self, address: str = "") -> None:
+        self._window.new_session(prefer_type="adb", prefill_pairing=address if isinstance(address, str) else "")
+
+    # ---- all devices ----
+    def run_on_all(self) -> None:
+        window, ready = self._window, self._ready()
+        if not ready:
+            window.notify("No device is connected", "warn")
+            return
+        if self._running:
+            window.notify("A command still runs on the devices", "warn")
+            return
+        names = ", ".join(d.name for d in ready)
+        command, ok = QInputDialog.getText(window, "Run on all devices", f"A shell command for {names}.\nIt is stopped after {COMMAND_S:g} seconds.",
+                                           text="getprop ro.build.version.release")
+        if ok and command.strip():
+            self.run_command([d.serial for d in ready], command.strip())
+
+    def run_command(self, serials, command) -> None:
+        window, total = self._window, len(serials)
+        self._running = True
+        self.said.emit(f"On {total} device{'s' * (total != 1)}: {command}")
+        window._show_log()
+
+        def done(failed):
+            self._running = False
+            window.notify(f"{failed} of {total} devices reported a failure: see the log" if failed else f"The command ran on {total} device{'s' * (total != 1)}",
+                          "warn" if failed else "ok")
+
+        def broke(why):
+            self._running = False
+            window.notify(f"The command did not run: {why}", "error")
+        qtutil.run_job(window._jobs, lambda: run_everywhere(serials, command, self.said.emit, self._cancel), on_done=done, on_fail=broke)
+
+    # ---- sharing ----
+    def _server_task(self, work, words) -> None:
+        watch = self._window._devices
+        if watch is None or not watch.run_task(work, words):
+            self._window.notify("The adb server is busy: try again in a moment", "warn")
+        else:
+            self._window._show_log()
+
+    def share(self) -> None:
+        port, windows = local_adb_port(), os.name == "nt"
+        text = ("Other PCs can then use the phones and head units plugged in here.\n\n"
+                f"The adb server has no password: anyone who reaches this PC on port {port} controls its devices. Share only in a network you trust.")
+        if windows:
+            text += "\n\nThe Windows firewall is opened for it, in private and domain networks only; that takes an administrator."
+        box = QMessageBox(QMessageBox.Question, "Share this PC's devices", text, QMessageBox.NoButton, self._window)
+        always = box.addButton("Share, at every login too", QMessageBox.YesRole) if windows else None
+        once = box.addButton("Share now", QMessageBox.AcceptRole)
+        cancel = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(cancel)
+        box.exec()
+        chosen = box.clickedButton()
+        box.deleteLater()
+        if chosen is once or (always is not None and chosen is always):
+            at_login = chosen is always
+            self._server_task(lambda: share(at_login, self.said.emit), "The adb server starts again, shared")
+
+    def stop_sharing(self) -> None:
+        if QMessageBox.question(self._window, "Stop sharing", "This PC's devices are for this PC alone again, and nothing is shared at login any more.",
+                                QMessageBox.Ok | QMessageBox.Cancel) == QMessageBox.Ok:
+            self._server_task(lambda: stop_share(self.said.emit), "The adb server starts again, for this PC alone")
+
+    def deploy(self) -> None:
+        from .deploy_dialog import DeployDialog
+        window = self._window
+        dialog = looks.dress(DeployDialog(window))
+        values = dialog.values() if dialog.exec() == QDialog.Accepted else None
+        dialog.deleteLater()
+        if values is None:
+            return
+        count, lines = len(values["hosts"]), []
+
+        def say(text):
+            lines.append(text)
+            self.said.emit(text)
+
+        def work():
+            from ..remote_deploy import deploy_serve
+            ssl = values.get("use_ssl", False)
+            deploy_serve(values["hosts"], values["user"], values["password"], update=values["update"], port=values["port"], use_ssl=ssl,
+                         winrm_port=5986 if ssl else 5985, on_status=say)
+
+        def done(_=None):
+            good = sum(line.startswith("[OK]") for line in lines)
+            window.notify(f"Sharing is set up on {good} of {count} PCs" + ("" if good >= count else ": see the log"), "ok" if good >= count else "warn")
+        window.notify(f"Setting up sharing on {count} PC{'s' * (count != 1)}: this can take a few minutes")
+        window._show_log()
+        qtutil.run_job(window._jobs, work, on_done=done, on_fail=lambda why: window.notify(f"Nothing was set up: {why}", "error"))
+
+    # ---- the server and the tools ----
+    def restart_server(self) -> None:
+        watch = self._window._devices
+        if watch is not None:
+            watch.restart_server()
+
+    def show_tools(self) -> None:
+        from .tools_window import ToolsWindow
+        if getattr(self, "_tools", None) is None:
+            self._tools = looks.dress(ToolsWindow(self._window, log=self.said.emit))
+        self._tools.show()
+        self._tools.raise_()
+        self._tools.activateWindow()
+
+    # ---- Screens ----
+    def open_screens(self):
+        """The Screens tab: one per window, the open one comes to the front."""
+        from .screens_page import ScreensPage
+        window = self._window
+        page = self._screens
+        if page is not None and window.tabs.indexOf(page) >= 0:
+            window.tabs.setCurrentWidget(page)
+            return page
+        page = self._screens = looks.dress(ScreensPage())
+        page.session_kind = "screens"
+        page.session = {"name": "Screens", "type": "screens", "unsaved": True}
+        page.log.connect(window.log_panel.append)
+        page.trace.connect(window.log_panel.append)
+        page.open_session_requested.connect(window.open_device)
+        watch = window._devices
+        if watch is not None:
+            follow = lambda _found: page.set_devices(list(watch._devices))      # noqa: E731
+            watch.changed.connect(follow)
+            page.destroyed.connect(lambda *_: _quietly(watch.changed.disconnect, follow))
+            page.set_devices(list(watch._devices))
+        page.destroyed.connect(lambda *_: setattr(self, "_screens", None) if self._screens is page else None)
+        window._host_session_widget(page, "Screens", name="Screens", icon=glyphs.icon("displays", "teal"), tone="teal")
+        return page
+
+
+def _quietly(call, *args):
+    try:
+        call(*args)
+    except (RuntimeError, TypeError):
+        pass

@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout
                                QVBoxLayout, QWidget)
 
 from .. import kinds
-from . import glyphs, qtutil, shapes
+from . import glyphs, qtutil, shapes, theme
 
 CARD_WIDTH = 660            # the card at its widest
 CARD_WIDE = 880             # the compact card at its widest (four tiles across)
@@ -214,6 +214,34 @@ def _part(top=0):
     return widget, layout
 
 
+class AppMark(QLabel):
+    """The program's icon, the one of the theme in force."""
+
+    SIZE = 34
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("startMark")
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self._theme = None
+
+    def paintEvent(self, _event):  # noqa: N802 - Qt API
+        painter = QPainter(self)
+        theme.app_icon(theme.current_name()).paint(painter, self.rect())
+        painter.end()
+
+
+def named(label):
+    """The program's icon and, beside it, *label* with its name."""
+    row = QHBoxLayout()
+    row.setSpacing(10)
+    row.addStretch(1)
+    row.addWidget(AppMark())
+    row.addWidget(label)
+    row.addStretch(1)
+    return row
+
+
 class StartPage(QWidget):
     """See the module's notes. *window*: the MainWindow it drives."""
 
@@ -272,7 +300,8 @@ class StartPage(QWidget):
         font.setBold(True)                   # (a host's own look; else the stylesheet's)
         font.setPointSizeF(14)
         name.setFont(font)
-        head.addWidget(name)
+        name.setWordWrap(False)
+        head.addLayout(named(name))
         ask = QLabel("What do you want to open?")
         ask.setObjectName("startAsk")
         ask.setAlignment(Qt.AlignCenter)

@@ -1,0 +1,199 @@
+"""What the window offers for ADB beside its sessions, against a made-up adb: the Device menu, the connected devices in the list, the
+Screens page, one command on all devices; saved sessions as a file; and that nothing the old tools offer has been forgotten."""
+
+import json
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractButton, QMenu
+from test_adb_session import SERIAL, device, qapp, spin, wait  # noqa: F401 - fixtures
+
+from nikshbridge.gui import carry, glyphs
+
+
+@pytest.fixture
+def window(qapp, device):  # noqa: F811
+    from nikshbridge.gui.main_window import MainWindow
+    made = MainWindow()
+    for name in made.store.names():
+        made.store.delete(name)
+    made.resize(1366, 768)
+    made.show()
+    made.watch_devices(True)
+    wait(qapp, lambda: made._devices.devices(), "adb lists no device")
+    yield made
+    made.watch_devices(False)
+    made.shut_down()
+    made.close()
+    made.deleteLater()
+    spin(qapp, seconds=0.2)
+
+
+def rows(window, kind):
+    from nikshbridge.gui.sessions_panel import ROLE_KIND
+    items = [window.session_list.item(i) for i in range(window.session_list.count())]
+    return [item for item in items if item.data(ROLE_KIND) == kind]
+
+
+def words(menu):
+    found = []
+    for action in menu.actions():
+        if action.menu():
+            found += words(action.menu())
+        if action.text():
+            found.append(action.text().replace("&", "").split("\t")[0])
+    return found
+
+
+def test_a_connected_device_is_in_the_list_and_one_click_opens_it(window, qapp):  # noqa: F811
+    [row] = rows(window, "device")
+    assert SERIAL in row.data(Qt.UserRole + 3)
+    window._sessions_panel._on_clicked(row)
+    wait(qapp, window._all_sessions, "no session opened")
+    [session] = window._all_sessions()
+    assert session.session["serial"] == SERIAL and not rows(window, "device")
+    assert not window.store.sessions                     # opened, not saved
+    wait(qapp, lambda: "Connected" in window._where_label.text() and SERIAL in window._where_label.text(), window._where_label.text())
+    assert window._sessions_panel._front is session       # its row is the marked one
+    window._close_session_widget(session)
+    assert len(rows(window, "device")) == 1 and "Connected" not in window._where_label.text()
+
+
+def test_a_click_opens_the_saved_session_of_the_device(window):
+    window.store.save({"name": "Mine", "type": "adb", "serial": SERIAL})
+    page = window.open_device(SERIAL)
+    assert page.session["name"] == "Mine" and window.open_device(SERIAL) is page
+
+
+def test_what_was_opened_unsaved_comes_back_under_recent(window, device, qapp):  # noqa: F811
+    page = window.open_device(SERIAL)
+    window._close_session_widget(page)
+    assert not rows(window, "recent")                     # it is connected: listed there
+    device.unplug()
+    wait(qapp, lambda: rows(window, "recent"), "not under Recent")
+    assert not rows(window, "device")
+
+
+def test_one_command_on_all_devices(window, qapp, monkeypatch):  # noqa: F811
+    from nikshbridge.adb.core import ADBHandler
+
+    def shell(self, command, **_options):
+        if self.config.serial != SERIAL:
+            raise RuntimeError("device not found")
+        return type("Done", (), {"ok": True, "text": f"ran {command}\nmore", "stderr": "", "exit_code": 0})()
+    monkeypatch.setattr(ADBHandler, "shell", shell)
+    lines = []
+    actions = window.device_actions()
+    actions.said.connect(lines.append)
+    actions.run_command([SERIAL, "NOBODY"], "getprop ro.serialno")
+    wait(qapp, lambda: not actions._running, "still running")
+    assert any(line == f"[OK] {SERIAL}: ran getprop ro.serialno" for line in lines), lines
+    assert any(line.startswith("[ERROR] NOBODY: device not found") for line in lines), lines
+
+
+def test_screens_opens_once_with_the_connected_devices(window, qapp):  # noqa: F811
+    page = window.device_actions().open_screens()
+    assert window.device_actions().open_screens() is page and window.tabs.currentWidget() is page
+    wait(qapp, lambda: page.device_list.count() == 1, "the device is not listed")
+    window._close_session_widget(page)
+    spin(qapp, seconds=0.3)
+    window._devices.changed.emit(window._devices.devices())           # (nothing of the closed page listens any more)
+    again = window.device_actions().open_screens()
+    assert again is not page
+
+
+def test_pairing_and_a_found_device_open_the_form_filled_in(window, monkeypatch):
+    from nikshbridge.gui import main_window
+    seen = []
+    monkeypatch.setattr(main_window.SessionDialog, "exec",
+                        lambda self: seen.append((self._type(), self.adb_form.address.text(), self.adb_form.pair_address.text(), self.adb_form.device.currentData()[0])) or self.done(0))
+    window.device_actions().take_found({"service": "pairing", "address": "192.168.1.9:37000"})
+    window.device_actions().take_found({"service": "connect", "address": "192.168.1.9:41000", "host": "192.168.1.9", "port": 41000})
+    assert seen[0] == ("adb", "", "192.168.1.9:37000", "pair")
+    assert seen[1][:2] == ("adb", "192.168.1.9:41000")
+
+
+def test_sharing_holds_the_sessions_and_says_what_became_of_it(window, monkeypatch, qapp):  # noqa: F811
+    from nikshbridge.adb import devices as engine
+    calls = []
+    monkeypatch.setattr(engine, "start_shared_server", lambda **_k: calls.append("share") or "shared")
+    monkeypatch.setattr(engine, "open_firewall", lambda *_a: "firewall: not changed - needs Administrator")
+    monkeypatch.setattr(engine, "install_startup", lambda **_k: calls.append("login") or "there")
+    from nikshbridge.adb.gui import actions
+    lines = []
+    ok, _why = actions.share(False, lines.append)
+    assert ok and calls == ["share"] and "kept out" in lines[-1]
+    assert window._devices.run_task(lambda: (True, ""), "The adb server restarts")
+    assert not window._devices.run_task(lambda: (True, ""), "twice")
+    wait(qapp, lambda: window._devices._starter is None, "the task does not end")
+
+
+def test_the_device_menu_is_there_only_with_the_adb_part(window):
+    assert window._device_menu.menuAction().isVisible()
+    window.watch_devices(False)
+    assert not window._device_menu.menuAction().isVisible() and not rows(window, "device")
+
+
+def test_saved_sessions_go_to_a_file_and_back_without_passwords(window, tmp_path):
+    store, path = window.store, str(tmp_path / "sessions.json")
+    store.save({"name": "Board", "type": "ssh", "host": "10.0.0.5", "port": 22, "user": "root", "pinned": True, "password": "never"})
+    assert carry.write(store, path) == 1 and "never" not in Path(path).read_text(encoding="utf-8")
+    assert carry.read(store, path)[0] in (0, 1)
+    store.delete("Board")
+    for name in store.names():
+        store.delete(name)
+    assert carry.read(store, path) == (1, []) and store.get("Board")["host"] == "10.0.0.5"
+    Path(path).write_text(json.dumps({"sessions": [{"name": "Board", "type": "ssh", "host": "10.0.0.6"}, {"name": "x", "type": "what"}]}), encoding="utf-8")
+    added, left = carry.read(store, path)
+    assert added == 1 and len(left) == 1 and store.get("Board (2)")["host"] == "10.0.0.6" and store.get("Board")["host"] == "10.0.0.5"
+    Path(path).write_text("no json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        carry.read(store, path)
+
+
+def test_nothing_the_old_tools_offer_is_missing(window, monkeypatch, qapp):  # noqa: F811
+    page = window.open_device(SERIAL)
+    wait(qapp, lambda: page._ready, "not connected")
+    more, reboot = QMenu(), QMenu()
+    page.fill_more(more)
+    window.fill_page_menu(more, page)
+    page._fill_reboot(reboot)
+    buttons = [b.property("label") or b.text() or b.accessibleName() for b in page.findChildren(QAbstractButton)]
+    offered = {"menu": words(window.menuBar()), "more": words(more), "reboot": words(reboot), "bar": [b.replace("▾", "").strip() for b in buttons],
+               "log": [b.text() or b.toolTip() for b in window.log_panel.findChildren(QAbstractButton)]}
+    missing, count = [], 0
+    for line in (Path(__file__).parent / "old_offers.txt").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        old, place, ours = (part.strip() for part in line.split(" | "))
+        count += 1
+        if place != "-" and not any(ours == text or (place in ("bar", "log") and ours in text) for text in offered[place]):
+            missing.append(f"{old}: no {ours!r} in {place}")
+    assert count > 60 and not missing, "\n".join(missing + [str(offered)])
+
+
+def test_every_icon_asked_for_is_drawn():
+    """An unknown name is drawn as nothing: the button looks empty."""
+    import re
+
+    from nikshbridge.adb.gui import icons, looks  # noqa: F401 - (puts its own glyphs in)
+    root = Path(glyphs.__file__).parent
+    unknown = set()
+    for path in [*root.glob("*.py"), *(root.parent / "kinds").glob("*.py"), *(root.parent / "ssh" / "gui").glob("*.py"),
+                 root.parent / "adb" / "gui" / "session.py", root.parent / "adb" / "gui" / "shell_page.py"]:
+        text = path.read_text(encoding="utf-8")
+        asked = re.findall(r'glyphs\.icon\("([\w-]+)"', text) + re.findall(r'(?:row_button|ActionButton)\(\s*"[^"]*",\s*"([\w-]+)"', text)
+        unknown |= {f"{path.name}: {name}" for name in asked if name not in glyphs._GLYPHS}
+    text = (root.parent / "adb" / "gui" / "actions.py").read_text(encoding="utf-8")
+    unknown |= {f"actions.py: {name}" for name in re.findall(r'add\("([\w-]+)"', text) if icons.icon(name).pixmap(16, 16).toImage().allGray()
+                and icons.icon(name).isNull()}
+    assert not unknown
+
+
+def test_the_prompt_of_a_device_is_coloured():
+    from nikshbridge.adb.gui.shell_page import _PROMPT
+    assert _PROMPT.match("127|vivo:/sdcard $ ls").groups() == ("127", "vivo", "/sdcard")
+    assert _PROMPT.match("root@hu-2:/ # ").groups() == (None, "root@hu-2", "/")
+    for text in ("http://x/ $ ", "error: no file", "12:30:01 up"):
+        assert not _PROMPT.match(text)

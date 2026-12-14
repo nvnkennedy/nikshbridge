@@ -902,13 +902,21 @@ class Vt100Terminal(QWidget):
                                                   bool(strike)))
         return style
 
+    prompt = None                        # a pattern with three groups: the prompt of a shell that sends it without colours
+
     def _row_highlights(self, text):
         """Per-column keyword colour for a row's text (None where no keyword)."""
         cached = self._hl_cache.get(text, False)
         if cached is not False:
             return cached
         hl = None
-        if text.strip():
+        prompt = self.prompt.match(text) if self.prompt is not None else None
+        if prompt is not None:           # (its groups: an exit status that is not 0, who and where)
+            hl = [None] * len(text)
+            for group, color in ((1, "red"), (2, "green"), (3, "blue")):
+                if prompt.group(group):
+                    hl[prompt.start(group):prompt.end(group)] = [color] * (prompt.end(group) - prompt.start(group))
+        elif text.strip():
             for rx, color in _HIGHLIGHTS:
                 for m in rx.finditer(text):
                     if hl is None:

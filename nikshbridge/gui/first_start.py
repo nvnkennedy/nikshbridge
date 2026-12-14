@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollAre
 
 from .. import kinds, old_tools
 from . import settings
-from .start_page import _PAGE_MARGIN, CARD_WIDTH, _Tile
+from .start_page import _PAGE_MARGIN, CARD_WIDTH, _Tile, named
 
 _CHOICES = (("all", "plus", "blue", "Everything", "Console, ADB, SSH and Serial", ("adb", "ssh")),
             ("adb", "phone", "green", "Console + ADB", "Phones and head units: terminal, screen, files, apps", ("adb",)),
@@ -54,8 +54,11 @@ class FirstStart(QWidget):
             label = QLabel(words)
             label.setObjectName(name)
             label.setAlignment(Qt.AlignCenter)
-            label.setWordWrap(True)
-            column.addWidget(label)
+            label.setWordWrap(name != "startName")
+            if name == "startName":
+                column.addLayout(named(label))
+            else:
+                column.addWidget(label)
         self.tiles = {}
         for key, glyph, tone, title, line, parts in _CHOICES:
             tile = _Tile(glyph, tone, title, line)

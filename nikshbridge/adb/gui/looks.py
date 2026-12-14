@@ -26,6 +26,7 @@ glyphs._GLYPHS.update({
 })
 KIND = "adb"
 glyphs.KINDS.setdefault(KIND, ("device", "green"))
+glyphs.KINDS.setdefault("screens", ("displays", "teal"))        # (the Screens tab)
 page_bar.PAGE_LOOKS.update({"Remote": ("remote", "purple"), "Apps": ("apps", "orange"), "Phone": ("call", "green"),
                             "Displays": ("displays", "pink")})
 

@@ -119,11 +119,14 @@ class AdbPageBar(PageBar):
             self.reboot_button = ActionButton("Reboot", "refresh", "red", "Reboot the device: system, recovery, bootloader or sideload",
                                               menu=True)
             self.reboot_button.setEnabled(False)
-        return [self.split_button, self.pin_button, self.reconnect_button, self.reboot_button, self.more_button]
+            self.screen_button = ActionButton("Screen", "monitor", "blue", "Open Remote and start the device's screen")
+            self.screen_button.setEnabled(False)
+        return [self.screen_button, self.split_button, self.pin_button, self.reconnect_button, self.reboot_button, self.more_button]
 
     def _offered(self, how="column"):
         offered = super()._offered(how)
         if how != "few":
+            offered.insert(0, self.screen_button)
             offered.insert(-1, self.reboot_button)
         return offered
 
@@ -187,6 +190,7 @@ class AdbSession(Device, StripPage):
         self.page_bar.page_middle_clicked.connect(self._close_page_at)
         self.page_bar.page_context_menu.connect(self._page_menu)
         self.page_bar.reconnect_clicked.connect(self._manual_reconnect)
+        self.page_bar.screen_button.clicked.connect(lambda: self.show_screen())
         self.page_bar.reboot_button.clicked.connect(
             lambda: self._show_reboot_menu(self.page_bar._beside(self.page_bar.reboot_button)))
         self.page_bar.more_button.clicked.disconnect()
@@ -260,6 +264,7 @@ class AdbSession(Device, StripPage):
     def _enable_actions(self, on: bool) -> None:
         self._ready = bool(on)
         self.page_bar.reboot_button.setEnabled(self._ready)
+        self.page_bar.screen_button.setEnabled(self._ready)
         self._show_reconnect(False if on else self._needs_reconnect)
 
     def _offer_reconnect(self) -> None:

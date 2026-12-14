@@ -139,7 +139,7 @@ def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
     assert split_view.ready(tab.page, "Files")
     wait(qapp, lambda: "Phone One" in tab.page.status.text(), tab.page.status.text())
     assert "Android 14" in tab.page.status.text()
-    assert [b.text() for b in tab.page.page_bar._offered()] == ["Split", "Reboot", "More"]
+    assert [b.text() for b in tab.page.page_bar._offered()] == ["Screen", "Split", "Reboot", "More"]
     assert glyphs.KINDS["adb"] and page_bar.page_look("Remote")[0] == "remote"
     assert built < 3.0
     assert all(c["all"][:2] == ["-s", SERIAL] for c in device.shells())

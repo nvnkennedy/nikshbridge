@@ -79,6 +79,8 @@ def gone_ends_us():
 
 
 def shell():
+    if os.name != "nt" and sys.stdin.isatty():
+        os.open(os.ttyname(0), os.O_RDWR)        # our terminal, so that Ctrl+C reaches us (the real adb reads it as a key)
     data = read()
     gone_ends_us()
     number = 0
@@ -303,6 +305,10 @@ class FakeDevice:
         """adb's server dies, as after a crash."""
         listener, self._listener = self._listener, None
         if listener is not None:
+            try:
+                listener.shutdown(socket.SHUT_RDWR)      # (on Linux a thread in accept() keeps a closed socket listening)
+            except OSError:
+                pass
             listener.close()
         for conn in list(self._open):
             conn.close()

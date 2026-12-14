@@ -57,7 +57,7 @@ def test_the_start_page_offers_each_kind_and_the_pinned_sessions(window, gui):
 
 def test_the_menus_are_those_of_the_mock(window):
     menus = {a.text().replace("&", ""): [x.text() for x in a.menu().actions() if x.text()] for a in window.menuBar().actions() if a.isVisible()}
-    assert list(menus) == ["File", "View", "Session", "Tools", "Help"]
+    assert list(menus) == ["File", "View", "Session", "Tools", "Help"]        # (Device: with the ADB part, test_device_menu.py)
     assert "Settings…" in menus["Tools"] and "Switch Black / White" in menus["View"]
 
 

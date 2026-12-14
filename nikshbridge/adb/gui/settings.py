@@ -66,8 +66,35 @@ DEFAULTS = {
     "stop_adb_on_exit": True,
     "recent_network_hosts": [],
     "recent_remote_hosts": [],
+    # Set up sharing on other PCs (deploy_dialog.py): the last ones, the account there; its password is in the system's store.
+    "recent_deploy_hosts": [],
+    "deploy_user": "",
+    "deploy_remember": True,
     "phone_page_on_head_units": False,  # a head unit's Phone page (More > Phone page)
 }
+
+_DEPLOY = ("nikshbridge-deploy", "password")      # its place in the system's password store
+
+
+def deploy_password() -> str:
+    try:
+        import keyring
+        return keyring.get_password(*_DEPLOY) or ""
+    except Exception:                  # (no store on this PC: it is asked for each time)
+        return ""
+
+
+def set_deploy_password(value: str) -> None:
+    try:
+        import keyring
+        if value:
+            keyring.set_password(*_DEPLOY, value)
+        elif keyring.get_password(*_DEPLOY) is not None:
+            keyring.delete_password(*_DEPLOY)
+    except Exception:
+        return
+    notify(("deploy_password",))
+
 
 _LOCK = threading.RLock()      # (a page may save from a worker thread)
 

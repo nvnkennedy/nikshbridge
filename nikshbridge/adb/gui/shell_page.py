@@ -28,6 +28,10 @@ from .device_access import refusal_line
 _LEAVES = re.compile(r"(?:^|[$#>%;&|]\s*|\s)(?:exit|logout)(?:\s+\d+)?\s*;?\s*$")
 
 
+# "127|vivo:/sdcard $ ": the exit status of the last command, the device (who@device as well), the folder
+_PROMPT = re.compile(r"(?:(\d+)\|)?([\w.-]+(?:@[\w.-]+)?):(/(?!/)\S*|~\S*) [$#](?:\s|$)")
+
+
 class DeviceShell(LocalShell):
     """``adb [-H -P] -s SERIAL shell`` as a process with a console of its own. What a shell on this PC started ends with it; here that could
     be adb's server, so only the adb client is ended."""
@@ -183,10 +187,18 @@ class ShellPage(QWidget):
         row.addWidget(row_separator())
         row.addWidget(self.btn_stop)
         row.addWidget(row_separator())
-        for button in (clear, copy, save):
+        paste = row_button("Paste", "paste", "blue", "Paste from the clipboard (Ctrl+Shift+V)")
+        paste.clicked.connect(lambda: self.term._paste())
+        latest = row_button("Latest", "arrow-down", "blue", "Go to the latest output and follow it again")
+        latest.clicked.connect(lambda: (self.term._to_bottom_update(), self.term.setFocus()))
+        for button in (clear, copy, paste, save, latest):
             row.addWidget(button)
         row.addWidget(row_separator())
+        self.size_label = QLabel()
+        self.size_label.setObjectName("mutedHint")
+        self.size_label.setToolTip("The terminals' text size (Ctrl+0: the usual one)")
         row.addWidget(smaller)
+        row.addWidget(self.size_label)
         row.addWidget(larger)
         self.btn_quick = row_button("Quick", "more", "text", "Quick commands: run one, edit them, show or hide their row")
         self.btn_quick.setIcon(icons.icon("zap", "amber"))
@@ -213,6 +225,7 @@ class ShellPage(QWidget):
         column.addWidget(self.quick_row)
 
         self.term = Vt100Terminal(send_fn=self._send)
+        self.term.prompt = _PROMPT
         self.term.resized.connect(self._on_resize)
         self.term.on_reconnect = self._reconnect_key
         self.term.on_interrupt = lambda: self.reader.flush() if self.reader is not None else None
@@ -413,6 +426,7 @@ class ShellPage(QWidget):
         self.term.setFocus()
 
     def _on_resize(self, cols: int, rows: int) -> None:
+        self.size_label.setText(f"{self._text_size()} pt")
         writer, shell = self.writer, self.shell
         if writer is not None and shell is not None:
             writer.call(lambda: shell.resize(cols, rows), key="resize")
@@ -475,10 +489,13 @@ class ShellPage(QWidget):
         self._place_quick_row()
 
     @staticmethod
-    def _zoom(step: int) -> None:
-        pump = vt100._pump()
-        now = pump._size if pump._size is not None else vt100.settings.term_font_size()
-        pump.zoom(now + step)
+    def _text_size() -> int:
+        size = vt100._pump()._size
+        return size if size is not None else vt100.settings.term_font_size()
+
+    def _zoom(self, step: int) -> None:
+        vt100._pump().zoom(self._text_size() + step)
+        self.size_label.setText(f"{self._text_size()} pt")
 
     # ---- the tab ----
     def set_compact(self, compact: bool) -> None:

@@ -1,0 +1,83 @@
+# What ADB Central 1.4.0 and Shell Central 1.3.0 offer in their menus and buttons, and what it is called here (test_offers.py).
+# old words | where here: menu, more (a device's More), reboot, split, bar (buttons of a session), dialog, start, list | our words
+# "-" as the place: it is not here on purpose, and the last part says why.
+New target | menu | Save a session…
+Connect a device | menu | ADB…
+Save active output | menu | Save terminal output…
+Save log | log | Save
+Create desktop + Start-menu shortcuts | menu | Make Desktop and Start menu shortcuts
+Export saved targets | menu | Export saved sessions…
+Import saved targets | menu | Import saved sessions…
+Exit | menu | Exit
+Toggle dark / light theme | menu | Switch Black / White
+Toggle log panel | menu | Show / hide the log
+Sessions | menu | Sessions
+Layout, Standard | menu | Standard: names beside the icons
+Layout, Compact | menu | Compact: icons only, slimmer rows
+Sessions side by side | - | pinned sessions stand side by side; Settings says when
+Mirror (scrcpy) | bar | Screen
+Screenshot | more | Screenshot
+Split pages | bar | Split
+Restart ADB server | menu | Restart the adb server
+Discover Wi-Fi devices | menu | Discover Wi-Fi devices…
+Pair device | menu | Pair a device…
+Run a command on ALL devices | menu | Run a command on all devices…
+Share this PC's devices over the network | menu | Share this PC's devices…
+Stop sharing | menu | Stop sharing
+Deploy 'serve' to remote machines | menu | Set up sharing on other PCs…
+Screens | menu | Screens
+Check for updates | menu | Check for updates…
+adb and scrcpy (versions, updates) | menu | adb and scrcpy…
+Settings | menu | Settings…
+Documentation | menu | Documentation
+About | menu | About NikShBridge
+Show screen in this tab | more | Show the screen
+Open screen in a separate window | more | Open the screen in a separate window
+Choose a device display | more | Choose a device display…
+New terminal session | more | Second terminal
+New Transfer tab | more | New Files page
+Device health | more | Device health…
+Build details | more | Build details…
+Go wireless | more | Go wireless (USB → Wi-Fi)
+Capture bugreport | more | Capture bugreport…
+adb root | more | adb root
+adb unroot | more | adb unroot
+Make files writable | more | Make files writable…
+adb remount | more | adb remount (rw)
+mount -o remount,rw / | more | mount -o remount,rw /
+adb disable-verity | more | adb disable-verity  (sync + reboot)
+adb enable-verity | more | adb enable-verity  (sync + reboot)
+Reboot System | reboot | System
+Reboot Recovery | reboot | Recovery
+Reboot Bootloader | reboot | Bootloader
+Reboot Sideload | reboot | Sideload
+Terminal: Android, PowerShell and CMD in one tab | - | a Console session is a tab of its own, beside the device with Split
+Terminal: Stop | bar | Stop
+Terminal: Copy all | bar | Copy all
+Terminal: Paste | bar | Paste
+Terminal: Save | bar | Save output
+Terminal: Clear | bar | Clear
+Terminal: pinned to the latest output | bar | Latest
+Terminal: text smaller | bar | A−
+Terminal: text larger | bar | A+
+Terminal: Restart shell | bar | Restart
+Terminal: Quick commands | bar | Quick
+Terminal: the intro's frame | - | the Windows console draws the screen itself; the device and its Android are at the right of the row
+New SSH session | menu | SSH…
+New serial session | menu | Serial…
+Local terminal | menu | Console
+Set up SSH server on this PC | menu | Set up SSH server on this PC…
+Copy | menu | Copy
+Paste | menu | Paste
+Scroll to bottom | menu | Scroll to bottom (live)
+Clear screen | menu | Clear screen
+File transfer | menu | Files
+Logs | menu | Logs
+Split / unsplit | menu | Split / unsplit
+Work area | menu | Work area
+Open / Connect | menu | Open the selected one
+Edit session | menu | Edit…
+Duplicate | menu | Duplicate
+Delete | menu | Delete
+Four panes, a grid | - | Split adds one page after the other, as many as wanted
+Make the panes the same size | - | they start the same size; the line between two panes is dragged

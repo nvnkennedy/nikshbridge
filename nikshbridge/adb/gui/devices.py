@@ -268,16 +268,22 @@ class DeviceWatch(QObject):
 
     def restart_server(self) -> None:
         """Restart ADB server: for a device that does not show."""
+        self.run_task(_restart, "The adb server restarts")
+
+    def run_task(self, work, words: str) -> bool:
+        """Run *work*, which stops and starts the adb server and returns ``(it answers, why not)``, on a thread; the sessions wait for it.
+        False: the server is being started already, or nothing is watched."""
         if self._tracker is None or thread_running(self._starter):
-            return
+            return False
         self._deaths, self._given_up = 0, False
         self._held = self._held or _hold()
-        self.server.emit("starting", "The adb server restarts")
-        self.log.emit("[INFO] Restarting the adb server…")
-        starter = self._starter = FunctionThread(_restart)
+        self.server.emit("starting", words)
+        self.log.emit(f"[INFO] {words}…")
+        starter = self._starter = FunctionThread(work)
         starter.done.connect(lambda found: self._on_server(*found))
         starter.fail.connect(lambda why: self._on_server(False, why))
         starter.start()
+        return True
 
     def _on_server(self, ok: bool, why: str) -> None:
         # its result comes out of the thread's run(): it is still running here, and dropped now Qt would end the whole program

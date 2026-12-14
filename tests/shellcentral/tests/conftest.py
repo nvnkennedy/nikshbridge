@@ -138,13 +138,16 @@ def qapp():
 
 
 def pytest_collection_modifyitems(items):
-    """Skip what ../not_here.txt lists: ``file::test  reason``, a ``*`` at the end of a name counts for all that begin so."""
+    """Skip what ../not_here.txt lists: ``file::test  reason``, a ``*`` at the end of a name counts for all that begin so,
+    and ``[linux]`` before the reason for that system alone."""
     import fnmatch
     with open(os.path.join(_TOP, "not_here.txt"), encoding="utf-8") as fh:
         rules = [line.split(None, 1) for line in fh if line.strip() and line[0] != "#"]
     for item in items:
         name = f"{os.path.basename(str(item.fspath))}::{item.name}"
         for rule, why in rules:
+            if why[0] == "[" and not sys.platform.startswith(why[1:why.index("]")]):
+                continue
             if fnmatch.fnmatchcase(name, rule) or fnmatch.fnmatchcase(name.split("[")[0], rule):
                 item.add_marker(pytest.mark.skip(reason=why.strip()))
 
