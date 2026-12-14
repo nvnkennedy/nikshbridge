@@ -930,6 +930,23 @@ _CAN_STOP_PREFETCH = _can_stop_prefetch()
 _HOLD = -1                       # a request number no reply ever has (see _ReadAhead)
 
 
+class _InFlight(dict):
+    """Paramiko's table of reads in flight, with :data:`_HOLD` in it until the last
+    read (the one that reaches *end*) is entered. Taken out only once the thread came
+    back for another read, the placeholder outlived all answers when that thread was
+    late: the reader waited for one more, until the SFTP time limit."""
+
+    def __init__(self, table, end: int):
+        super().__init__(table)
+        self._end = end
+        self[_HOLD] = (end, 0)
+
+    def __setitem__(self, num, extent) -> None:
+        super().__setitem__(num, extent)     # (Paramiko holds its lock)
+        if num != _HOLD and extent[0] + extent[1] >= self._end:
+            self.pop(_HOLD, None)
+
+
 class _ReadAhead:
     """The (offset, length) reads of a download's read-ahead, handed out until
     :meth:`stop` — Paramiko's own list made its thread go on sending reads for
@@ -941,7 +958,7 @@ class _ReadAhead:
     to one-at-a-time reads while the read-ahead fetched the whole file again
     into memory (CI saw 1,088 reads for 1,024 blocks). A placeholder in its
     table of reads in flight (one no reply ever matches) is kept there until
-    the reads are all handed out, or stopped."""
+    the last read is in that table too (see :class:`_InFlight`), or stopped."""
 
     def __init__(self, start: int, size: int, step: int, fr=None):
         self.start, self.size, self.step = start, size, step
@@ -952,7 +969,7 @@ class _ReadAhead:
         table = getattr(fr, "_prefetch_extents", None)
         if lock is not None and isinstance(table, dict):
             with lock:
-                table[_HOLD] = (size, 0)
+                fr._prefetch_extents = _InFlight(table, size)
             self._held = True
 
     def __iter__(self):
@@ -998,18 +1015,17 @@ def _get_stoppable(sftp, remote: str, local: str, callback) -> None:
             try:
                 size = 0
                 while True:
-                    # never past the end in one read: once everything is there, the
-                    # read-ahead is told so. Its thread may be late to say it is
-                    # done, and the read for the end then waited for an answer to
-                    # a request nobody had sent, until the time limit
-                    left = file_size - size
-                    if ahead is not None and left <= 0:
-                        ahead.stop()
-                    data = fr.read(min(_CHUNK, left) if left > 0 else _CHUNK)
+                    data = fr.read(_CHUNK)
                     fl.write(data)
                     size += len(data)
                     if not data:
                         break
+                    if ahead is not None and len(data) < _CHUNK and size < file_size:
+                        # shorter than the server told (/sys, a log cut meanwhile):
+                        # the answers still due say "end of file" and are never taken
+                        # off Paramiko's table; it is asked directly from here on
+                        ahead.stop()
+                        ahead, fr._prefetching = None, False
                     if callback is not None:
                         callback(size, file_size)
             finally:
