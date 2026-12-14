@@ -124,6 +124,20 @@ def test_open_and_save_only(window, monkeypatch):
     assert dialog.result_session()["name"] == "192.168.1.50"
 
 
+def test_save_only_saves_and_opens_nothing(window, monkeypatch):
+    from nikshbridge.gui import main_window
+
+    class Dialog(main_window.SessionDialog):
+        def exec(self):
+            self.rb["ssh"].setChecked(True)
+            self.host.setText("192.168.1.10")
+            self._accept_saved_only()
+            return self.result()
+    monkeypatch.setattr(main_window, "SessionDialog", Dialog)
+    window.new_session()
+    assert window.store.exists("192.168.1.10") and window._all_sessions() == []
+
+
 # ---- settings, parts ----
 def test_settings_have_the_pages_of_the_mock_and_keep_everything(window):
     from nikshbridge.gui.settings_dialog import SettingsDialog

@@ -49,9 +49,9 @@ _KEY_GAP = 28               # between the two columns of shortcuts
 _TILE_MIN_HEIGHT = 70
 _TILE_MIN_HEIGHT_BRIEF = 60  # a tile with its title only: the icon and its margins
 
-# the richest first; each with what it shows: (shortcuts, pinned sessions, name, lines)
-_PARTS = {"keys": (True, True, True, True), "pins": (False, True, True, True), "card": (False, False, True, True),
-          "compact": (False, False, True, False), "tiles": (False, False, False, False)}
+# the richest first; each with what it shows: (shortcuts, name, lines, pinned sessions)
+_PARTS = {"keys": (True, True, True, True), "pins": (False, True, True, True), "card": (False, True, True, False),
+          "compact": (False, True, False, False), "tiles": (False, False, False, False)}
 _PINS_MOST = 6              # pinned sessions on the card; all of them are in the Sessions panel
 LAYOUTS = tuple(_PARTS)
 
@@ -364,10 +364,11 @@ class StartPage(QWidget):
             button = _Pin(session, where)
             button.clicked.connect(lambda _=False, n=session["name"]: self._win.open_session_named(n))
             self._pin_grid.addWidget(button, at // 3, at % 3)
+            button.show()                    # (counted in the card's height from now on, not from the next event)
             self._pin_buttons.append(button)
         for column in range(3):
             self._pin_grid.setColumnStretch(column, 1 if column < len(pinned) else 0)
-        self.pins.setHidden(not (_PARTS[self.layout_name or "keys"][1] and pinned))
+        self.pins.setHidden(not (_PARTS[self.layout_name or "keys"][3] and pinned))
 
     def _fill_keys(self):
         """The shortcuts as the window has them."""
@@ -412,8 +413,11 @@ class StartPage(QWidget):
             less = max(0, min(over, wide[at] - least[at]))
             wide[at] -= less
             over -= less                     # (still some: too narrow for the shortcuts)
-        for i, (cell, _key, _words) in enumerate(self._key_cells):
+        for i, (cell, key, words) in enumerate(self._key_cells):
             cell.setFixedWidth(max(1, wide[i % 2]))
+            # its height is that of its words where they wrap; the layouts around it ask too late for that
+            own = max(1, wide[i % 2] - key.sizeHint().width() - 8)
+            cell.setMinimumHeight(max(key.sizeHint().height(), words.heightForWidth(own)))
         self._key_block.setFixedWidth(max(1, sum(wide) + _KEY_GAP))
 
     # ---- which layout fits ------------------------------------------------
@@ -422,7 +426,7 @@ class StartPage(QWidget):
         if name == self.layout_name:
             return
         self.layout_name = name
-        keys, pins, header, lines = _PARTS[name]
+        keys, header, lines, pins = _PARTS[name]
         self.header.setHidden(not header)
         self.pins.setHidden(not (pins and self._pinned))
         self.keys.setHidden(not keys)
@@ -532,6 +536,8 @@ class StartPage(QWidget):
             self.tiles[kind.key] = tile
         self._columns = 0
         self._place_tiles(2)
+        for tile in self.tiles.values():
+            tile.show()
 
     def _place_tiles(self, columns):
         """The tiles in *columns* columns, in their order."""

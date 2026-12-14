@@ -35,7 +35,7 @@ def test_about_names_the_version_the_developer_and_the_licence(qapp, embedded):
     assert ("Created by Naveen Daniel Kennedy — Test Automation Lead &amp; Architect, "
             "Automotive Infotainment") in text
     for url in ("https://pypi.org/user/nvnkennedy", "https://www.linkedin.com/in/nvnkennedy",
-                "https://github.com/nvnkennedy/shellcentral"):
+                "https://github.com/nvnkennedy/nikshbridge"):
         assert f'href="{url}"' in text
     assert "GNU General Public License version 3" in text
 

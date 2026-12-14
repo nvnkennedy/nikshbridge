@@ -121,8 +121,8 @@ def bridge(qapp):
     pytest.importorskip("pyte")
     from shellcentral.gui import qtutil
     from shellcentral.gui.control import ControlBridge
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget()
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget()
     out = _Out()
     b = ControlBridge(widget, out)
     counter = iter(range(1, 10_000))
@@ -216,8 +216,8 @@ def test_shutdown_takes_any_wait_as_0_to_60(bridge, ending, wait, waited):
     assert waits == waited
 
 
-class _FakeShellCentral:
-    """Just enough of an NikShBridge process for ShellCentralProcess.close(): it answers
+class _FakeNikShBridge:
+    """Just enough of an NikShBridge process for NikShBridgeProcess.close(): it answers
     shutdown as told, and ends when told to shut down or when its stdin closes."""
 
     def __init__(self, refuse=False):
@@ -274,9 +274,9 @@ class _FakeShellCentral:
 
 
 def test_close_takes_a_long_wait_as_the_longest():
-    from shellcentral.embed_client import ShellCentralProcess
-    fake = _FakeShellCentral()
-    gui = ShellCentralProcess(fake)
+    from shellcentral.embed_client import NikShBridgeProcess
+    fake = _FakeNikShBridge()
+    gui = NikShBridgeProcess(fake)
     assert gui.close(wait=100, timeout=5) == 0
     assert [r["args"] for r in fake.requests if r["cmd"] == "shutdown"] == [{"wait": 60.0}]
     assert not fake.killed
@@ -284,9 +284,9 @@ def test_close_takes_a_long_wait_as_the_longest():
 
 def test_close_ends_it_cleanly_even_when_shutdown_is_refused():
     """The refusal was swallowed and the process killed after the timeout."""
-    from shellcentral.embed_client import ShellCentralProcess
-    fake = _FakeShellCentral(refuse=True)
-    gui = ShellCentralProcess(fake)
+    from shellcentral.embed_client import NikShBridgeProcess
+    fake = _FakeNikShBridge(refuse=True)
+    gui = NikShBridgeProcess(fake)
     assert gui.close(wait=0, timeout=1) == 0
     assert fake.hung_up and not fake.killed
 

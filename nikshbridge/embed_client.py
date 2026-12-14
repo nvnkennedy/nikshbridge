@@ -1,16 +1,16 @@
 """Put the NikShBridge GUI inside any application — Tk, wxPython, PyQt5, PyQt6,
 PySide6, a test framework's window — and drive it. No Qt needed on this side.
 
-    from shellcentral.embed_client import ShellCentralProcess
+    from shellcentral.embed_client import NikShBridgeProcess
 
-    gui = ShellCentralProcess.launch(parent=frame.winfo_id())   # fills that window
+    gui = NikShBridgeProcess.launch(parent=frame.winfo_id())   # fills that window
     session = gui.connect_ssh("10.0.0.5", username="root", password="…")
     gui.wait_for("session_connected", session)
     gui.send_line(session, "uname -a")
     …
     gui.close()
 
-NikShBridge runs as a process of its own (``python -m shellcentral.gui``, or the
+NikShBridge runs as a process of its own (``python -m nikshbridge``, or the
 bundled exe where this Python has no PySide6) started with ``--embed`` and
 ``--control stdio``; this module speaks the JSON-lines protocol described in
 EMBEDDING.md. Hosts in other languages speak the same protocol directly.
@@ -46,10 +46,10 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Union
 
 PROTOCOL = 1
 
-__all__ = ["ShellCentralProcess", "ShellCentralError", "gui_command", "PROTOCOL"]
+__all__ = ["NikShBridgeProcess", "NikShBridgeError", "gui_command", "PROTOCOL"]
 
 
-class ShellCentralError(RuntimeError):
+class NikShBridgeError(RuntimeError):
     """NikShBridge refused or failed a request, did not answer, or is not running.
     ``type`` is the name of the error on NikShBridge's side, when there was one."""
 
@@ -63,12 +63,12 @@ def gui_command() -> List[str]:
     PySide6, otherwise the Windows app bundled in the wheel (unpacked once per
     version, see bundled.py)."""
     if not getattr(sys, "frozen", False) and importlib.util.find_spec("PySide6"):
-        return [sys.executable, "-m", "shellcentral.gui"]
+        return [sys.executable, "-m", "nikshbridge"]
     from . import bundled
     exe = bundled.ensure_app()
     if exe:
         return [exe]
-    raise ShellCentralError('the NikShBridge GUI needs PySide6 (pip install "shellcentral[gui]") '
+    raise NikShBridgeError('the NikShBridge GUI needs PySide6 (pip install nikshbridge) '
                         "or the bundled Windows app")
 
 
@@ -196,7 +196,7 @@ class _Pending:
 
 
 # --------------------------------------------------------------------------- #
-class ShellCentralProcess:
+class NikShBridgeProcess:
     """A running NikShBridge GUI, embedded in (or next to) your application."""
 
     def __init__(self, process: subprocess.Popen,
@@ -233,12 +233,12 @@ class ShellCentralProcess:
                hosting: Optional[str] = None, layout: Optional[str] = None,
                font_family: Optional[str] = None, font_size: Optional[float] = None,
                on_event: Optional[Callable[[dict], None]] = None,
-               frameless: bool = False) -> "ShellCentralProcess":
+               frameless: bool = False) -> "NikShBridgeProcess":
         """Start NikShBridge. ``parent`` is the native handle of the window it should
         fill (an HWND on Windows: ``frame.winfo_id()``, ``int(widget.winId())``,
         ``panel.Handle``); without one it opens as a window of its own. ``hide``
         names parts not to show (menu_bar, ribbon, sidebar, log_dock,
-        status_bar, home, settings_entry); ``theme`` as for ShellCentralWidget.
+        status_bar, home, settings_entry); ``theme`` as for NikShBridgeWidget.
 
         ``hosting``: ``"child"`` (the default: a child window of the parent) or
         ``"owned"`` (Windows: a window of its own kept exactly over the parent,
@@ -252,7 +252,7 @@ class ShellCentralProcess:
         process is read: it misses no event, ``ready`` included.
 
         It waits for ``ready``, up to *timeout* seconds: call it from a worker
-        thread (``embed_qt.ShellCentralHost`` does), as :meth:`close`."""
+        thread (``embed_qt.NikShBridgeHost`` does), as :meth:`close`."""
         argv = list(command or gui_command()) + ["--control", "stdio"]
         if parent:
             argv += ["--embed", str(int(parent))]
@@ -278,12 +278,12 @@ class ShellCentralProcess:
         gui = cls(process, on_event)
         try:
             gui.ready = gui.wait_for("ready", timeout=timeout)
-        except ShellCentralError:
+        except NikShBridgeError:
             gui.kill()
             raise
         if gui.ready.get("protocol") != PROTOCOL:
             gui.kill()
-            raise ShellCentralError(f"NikShBridge speaks protocol {gui.ready.get('protocol')}, "
+            raise NikShBridgeError(f"NikShBridge speaks protocol {gui.ready.get('protocol')}, "
                                 f"this client {PROTOCOL}")
         gui._remember_crash_log()
         return gui
@@ -425,11 +425,11 @@ class ShellCentralProcess:
     def _outcome(message: dict):
         if message.get("ok"):
             return message.get("result")
-        return ShellCentralError(message.get("error", "failed"), message.get("type", ""))
+        return NikShBridgeError(message.get("error", "failed"), message.get("type", ""))
 
     def _send(self, cmd: str, args: dict, callback=None) -> _Pending:
         if not self.is_running:
-            raise ShellCentralError("NikShBridge is not running" + (
+            raise NikShBridgeError("NikShBridge is not running" + (
                 f":\n{self.stderr_tail()}" if self._stderr else ""))
         if cmd == "shutdown":
             self._asked_to_end = True
@@ -446,12 +446,12 @@ class ShellCentralProcess:
         except (OSError, ValueError) as exc:    # ValueError: stdin closed (close())
             with self._lock:
                 self._pending.pop(rid, None)
-            raise ShellCentralError(f"NikShBridge is not listening: {exc}") from exc
+            raise NikShBridgeError(f"NikShBridge is not listening: {exc}") from exc
         return pending
 
     # ---- requests ----
     def call(self, cmd: str, *, timeout: float = 30.0, **args):
-        """Send one request and return its result (``ShellCentralError`` if refused)."""
+        """Send one request and return its result (``NikShBridgeError`` if refused)."""
         return self._request(cmd, args, timeout)
 
     def _request(self, cmd: str, args: dict, timeout: float):
@@ -459,14 +459,14 @@ class ShellCentralProcess:
         if not _wait(pending.done, timeout):
             with self._lock:
                 self._pending.pop(pending.rid, None)
-            raise ShellCentralError(f"{cmd}: no answer within {timeout} s")
+            raise NikShBridgeError(f"{cmd}: no answer within {timeout} s")
         outcome = self._outcome(pending.message)
-        if isinstance(outcome, ShellCentralError):
+        if isinstance(outcome, NikShBridgeError):
             raise outcome
         return outcome
 
     def call_async(self, cmd: str, callback: Optional[Callable] = None, **args) -> None:
-        """Send a request without waiting. ``callback(result_or_ShellCentralError)``
+        """Send a request without waiting. ``callback(result_or_NikShBridgeError)``
         runs on the callback thread (with the events, in order); it also runs,
         with an error, if NikShBridge exits first."""
         self._send(cmd, args, callback)
@@ -496,10 +496,10 @@ class ShellCentralProcess:
                         (session is None or message.get("session") == session):
                     return message
                 if message.get("event") == "exited" and event != "exited":
-                    raise ShellCentralError(f"NikShBridge exited while waiting for {event}"
+                    raise NikShBridgeError(f"NikShBridge exited while waiting for {event}"
                                         + (f":\n{self.stderr_tail()}" if self._stderr else ""))
             if time.monotonic() >= deadline:
-                raise ShellCentralError(f"no {event} event within {timeout} s")
+                raise NikShBridgeError(f"no {event} event within {timeout} s")
             _pump()
             time.sleep(0.01)
 
@@ -507,7 +507,7 @@ class ShellCentralProcess:
     def connect_ssh(self, host: str, **options) -> str:
         """Open an SSH tab; returns its session id at once. Watch for its
         ``session_connected`` / ``session_failed`` event. Options as
-        ShellCentralWidget.connect_ssh (username, password, port, key_file, …)."""
+        NikShBridgeWidget.connect_ssh (username, password, port, key_file, …)."""
         return self.call("connect_ssh", host=host, **options)["session"]
 
     def open_serial(self, device: str, **options) -> str:
@@ -651,7 +651,7 @@ class ShellCentralProcess:
         (``ask=False`` is refused) and does not tell the editors (None)."""
         if "confirm_close_detail" not in self.features:
             if not ask:
-                raise ShellCentralError("confirm_close: this NikShBridge cannot answer without "
+                raise NikShBridgeError("confirm_close: this NikShBridge cannot answer without "
                                         "asking (it lacks the feature confirm_close_detail)")
             sessions = self._request("sessions", {}, 30.0)
             fine = bool(self._request("confirm_close", {}, timeout))
@@ -689,7 +689,7 @@ class ShellCentralProcess:
         if self.is_running:
             try:
                 self.call("shutdown", wait=wait, timeout=5.0)
-            except ShellCentralError as exc:
+            except NikShBridgeError as exc:
                 if exc.type != "Exited":
                     # refused, or no answer: closing its stdin ends it as cleanly
                     self._hang_up()
@@ -722,7 +722,7 @@ class ShellCentralProcess:
         except OSError:
             pass
 
-    def __enter__(self) -> "ShellCentralProcess":
+    def __enter__(self) -> "NikShBridgeProcess":
         return self
 
     def __exit__(self, *exc) -> None:

@@ -1,0 +1,68 @@
+"""How the program is started: commands, shortcuts."""
+
+import os
+import subprocess
+import sys
+
+from conftest import ROOT
+
+from nikshbridge.ssh import cli
+
+
+def run(*args):
+    return subprocess.run([sys.executable, "-m", "nikshbridge", *args], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          encoding="utf-8", timeout=60)
+
+
+def test_version_and_help():
+    from nikshbridge import __version__
+    assert run("--version").stdout.strip() == f"nikshbridge {__version__}"
+    done = run("--help")
+    assert done.returncode == 0 and "nikshbridge ssh" in done.stdout and "nikshbridge adb" in done.stdout
+
+
+def test_the_ssh_command_says_how_it_is_called():
+    done = run("ssh", "--help")
+    assert done.returncode == 0 and "nikshbridge ssh" in done.stdout and "shellcentral" not in done.stdout.lower()
+
+
+def test_shortcuts_start_the_package_outside_site_packages(tmp_path, monkeypatch):
+    """python -m puts the folder it starts in before the standard library: never site-packages."""
+    folder = os.path.dirname(sys.executable)
+    monkeypatch.setattr(cli, "__file__", str(tmp_path / "Lib" / "site-packages" / "nikshbridge" / "ssh" / "cli.py"))
+    spec = cli.shortcut_spec()
+    assert (spec["workdir"], spec["args"]) == (folder, "-m nikshbridge")
+    monkeypatch.setattr(cli, "__file__", str(tmp_path / "src" / "nikshbridge" / "ssh" / "cli.py"))
+    assert cli.shortcut_spec()["workdir"] == str(tmp_path / "src")
+
+
+def test_passwords_of_the_command_line_have_a_name_of_their_own(monkeypatch):
+    import keyring
+    vault = {}
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: vault.get((service, name)))
+    monkeypatch.setattr(keyring, "set_password", lambda service, name, value: vault.__setitem__((service, name), value))
+    monkeypatch.setattr(cli, "prompt_password", lambda _prompt: cli.Secret("good"))
+    assert cli.main(["store-credential", "--user", "u", "--host", "h"]) == 0
+    assert vault == {("nikshbridge", "u@h"): "good"}
+
+
+def test_no_text_or_command_names_an_old_tool():
+    """Outside the engines (and the list of what they left on a PC) no string says the old tools' names: they would be shown or run."""
+    import ast
+    import re
+    from pathlib import Path
+    inner = re.compile(r"shellcentral[.-](127|indicator|target|no-such|sshd|\\w+$)|^[\\w.-]*shellcentral[\\w.-]*$|_shellcentral|shellcentral_", re.I)
+    found = []
+    package = Path(ROOT) / "nikshbridge"
+    for path in package.rglob("*.py"):
+        name = path.relative_to(package).as_posix()
+        if name.startswith(("ssh/engine/", "adb/")) or name in ("old_tools.py", "embed_client.py", "embed_qt.py", "bundled.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef)) and n.body
+                and isinstance(n.body[0], ast.Expr)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                if re.search("shellcentral|shell central|adbcentral|adb central", node.value, re.I) and not inner.search(node.value):
+                    found.append(f"{name}:{node.lineno} {node.value[:60]!r}")
+    assert not found, "\n".join(found)

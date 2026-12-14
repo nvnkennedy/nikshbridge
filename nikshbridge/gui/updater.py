@@ -3,7 +3,7 @@
 We ask PyPI for the latest ``shellcentral`` version in a background thread, so the
 UI never blocks and startup stays instant. If a newer one exists we offer to
 update: the GUI closes, a detached helper waits for it to exit, runs
-``pip install shellcentral==<version>`` with the interpreter that owns this install,
+``pip install nikshbridge==<version>`` with the interpreter that owns this install,
 checks the result, and relaunches the app.
 
 The logic (version comparison, finding the owning interpreter, the helper script)
@@ -36,7 +36,7 @@ def _relaunch_target():
         from .. import bundled
         source = bundled.source_of_running_app()
         if source:
-            return source["pythonw"], "-m shellcentral.bundled"
+            return source["pythonw"], "-m nikshbridge"
     except Exception:
         pass
     return sys.executable, ""
@@ -105,7 +105,7 @@ def _on_result(window, latest: str, manual: bool = False):
                 f"    Installed:  {__version__}\n    Latest:     {latest}")
     if not getattr(sys, "frozen", False):
         box.setInformativeText("You're running from source — update with "
-                               "'pip install -U shellcentral' (or git pull).")
+                               "'pip install -U nikshbridge' (or git pull).")
         box.setStandardButtons(QMessageBox.Ok)
         box.exec()
         return
@@ -117,7 +117,7 @@ def _on_result(window, latest: str, manual: bool = False):
         box.setInformativeText(
             "This copy isn't managed by pip, so it can't update itself. "
             f"Download the new version from:\n{update.RELEASES_URL}\n\n"
-            "(or install with 'pip install -U shellcentral').")
+            "(or install with 'pip install -U nikshbridge').")
         box.setStandardButtons(QMessageBox.Ok)
         box.exec()
         return
@@ -138,4 +138,4 @@ def _on_result(window, latest: str, manual: bool = False):
     if not update.spawn_update(latest, python, program, relaunch_args=arguments):
         QMessageBox.warning(None, "NikShBridge update",
                             "Could not start the updater. Run "
-                            "'pip install -U shellcentral' manually.")
+                            "'pip install -U nikshbridge' manually.")

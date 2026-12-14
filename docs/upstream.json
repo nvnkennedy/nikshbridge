@@ -67,7 +67,16 @@
     "commit": "ea4724dab5d255751fd1de30509011996d099033",
     "version": "v1.3.0",
     "words": [
-      ["Shell Central", "NikShBridge"]
+      ["Shell Central", "NikShBridge"],
+      ["ShellCentral", "NikShBridge"],
+      ["shellcentral_minimum", "nikshbridge_minimum"],
+      ["File transfer", "Files"],
+      ["pip install -U shellcentral", "pip install -U nikshbridge"],
+      ["python -m shellcentral setup-server", "python -m nikshbridge ssh setup-server"],
+      ["github.com/nvnkennedy/shellcentral", "github.com/nvnkennedy/nikshbridge"],
+      ["pypi.org/project/shellcentral", "pypi.org/project/nikshbridge"],
+      ["pypi.org/pypi/shellcentral", "pypi.org/pypi/nikshbridge"],
+      ["shellcentral==", "nikshbridge=="]
     ],
     "map": [
       ["shellcentral/README.md", false],

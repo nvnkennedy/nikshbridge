@@ -1,4 +1,4 @@
-"""ShellCentralHost (shellcentral.embed_qt) and what the control channel offers a host
+"""NikShBridgeHost (shellcentral.embed_qt) and what the control channel offers a host
 on top of the open / drive commands of test_control.py: start hints, saving
 sessions, the window's parts and minimum, the menus, questions to the user, the end.
 Offscreen; tests/test_real_windows.py has the native side."""
@@ -73,11 +73,11 @@ def test_a_host_font_scales_the_style_and_never_the_terminal(qapp):
 
 def test_the_hosts_layout_is_for_this_run_only(qapp):
     from shellcentral.gui import settings
-    from shellcentral.gui.embed import ShellCentralWidget
+    from shellcentral.gui.embed import NikShBridgeWidget
     with pytest.raises(ValueError, match="unknown layout"):
-        ShellCentralWidget(layout="tiny")
+        NikShBridgeWidget(layout="tiny")
     saved = settings.get("compact_ribbon")
-    widget = ShellCentralWidget(layout="compact")
+    widget = NikShBridgeWidget(layout="compact")
     try:
         win = widget.main_window
         assert win.compact_layout() and widget.ui()["layout"] == "compact"
@@ -293,16 +293,16 @@ def view(qapp, tmp_path):
     """Makes hosts. Offscreen no native window can be given to the process, so
     each NikShBridge is one of its own (the commands and the end are the same)."""
     from shellcentral import embed_qt
-    from shellcentral.embed_client import ShellCentralProcess
-    real, made = ShellCentralProcess.launch, []
+    from shellcentral.embed_client import NikShBridgeProcess
+    real, made = NikShBridgeProcess.launch, []
     patch = pytest.MonkeyPatch()
-    patch.setattr(ShellCentralProcess, "launch", classmethod(
+    patch.setattr(NikShBridgeProcess, "launch", classmethod(
         lambda cls, parent=None, *, hosting=None, **kw: real(None, cwd=ROOT, **kw)))
 
     def make(**options):
         options.setdefault("env", dict(_child_env(), SHELLCENTRAL_HOME=str(tmp_path / "state"),
                                        PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring"))
-        widget = embed_qt.ShellCentralHost(**options)
+        widget = embed_qt.NikShBridgeHost(**options)
         told = _Told(widget)
         made.append(widget)
         return widget, told
@@ -325,7 +325,7 @@ def test_a_host_from_the_start_to_stop(view):
     assert told.order == ["started"]
     assert wait_until(told.names, 5) and told.names()[0] == "ready"     # (from another thread)
     assert wait_until(lambda: told.minimums, 10)
-    assert told.minimums[-1] == widget.shellcentral_minimum
+    assert told.minimums[-1] == widget.nikshbridge_minimum
     client = widget.client
     assert (client.ui()["layout"], client.ui()["theme"]) == ("compact", "light")
     assert "ui" in client.features
@@ -421,11 +421,11 @@ def test_stopping_or_deleting_while_it_starts_leaves_nothing(view):
 
 
 def test_wrong_options_are_refused_at_once(qapp):
-    from shellcentral.embed_qt import ShellCentralHost
+    from shellcentral.embed_qt import NikShBridgeHost
     for options in ({"hosting": "beside"}, {"layout": "tiny"},
                     {"command": ["a"], "exe": "b"}):
         with pytest.raises(ValueError):
-            ShellCentralHost(**options)
+            NikShBridgeHost(**options)
 
 
 def test_the_host_module_brings_no_gui_and_takes_the_hosts_qt():
@@ -460,8 +460,8 @@ def test_a_stuck_window_thread_does_not_outlive_the_host():
             "control._QUIT_WAIT, control._END_LIMIT = 0.5, 1.0\n"
             "control.ControlBridge.cmd_ping = lambda self, rid: time.sleep(600)\n"
             "from shellcentral.gui.app import main; sys.exit(main())")
-    from shellcentral.embed_client import ShellCentralProcess
-    gui = ShellCentralProcess.launch(command=[sys.executable, "-c", code], env=_child_env(),
+    from shellcentral.embed_client import NikShBridgeProcess
+    gui = NikShBridgeProcess.launch(command=[sys.executable, "-c", code], env=_child_env(),
                                      cwd=ROOT)
     gui.call_async("ping")
     time.sleep(0.5)

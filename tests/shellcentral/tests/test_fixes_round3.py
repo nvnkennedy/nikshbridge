@@ -408,8 +408,8 @@ def test_an_ftp_download_into_a_folder_that_takes_no_new_files(monkeypatch, tmp_
 # ---------------------------------------------------------------- embed client
 def test_a_call_after_close_hung_up_raises_shellcentral_error():
     """After close() closed stdin, a call from another thread raised ValueError
-    ("write to closed file"), not ShellCentralError, and its entry stayed."""
-    from shellcentral.embed_client import ShellCentralError, ShellCentralProcess
+    ("write to closed file"), not NikShBridgeError, and its entry stayed."""
+    from shellcentral.embed_client import NikShBridgeError, NikShBridgeProcess
 
     class Closed(io.RawIOBase):
         def write(self, data):
@@ -432,9 +432,9 @@ def test_a_call_after_close_hung_up_raises_shellcentral_error():
         def kill(self):
             pass
     proc = Proc()
-    gui = ShellCentralProcess(proc)
+    gui = NikShBridgeProcess(proc)
     try:
-        with pytest.raises(ShellCentralError):
+        with pytest.raises(NikShBridgeError):
             gui.call("ping", timeout=1)
         assert not gui._pending
     finally:

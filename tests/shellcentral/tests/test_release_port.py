@@ -13,7 +13,7 @@ pytest.importorskip("pyte")
 
 from PySide6.QtTest import QTest  # noqa: E402
 
-from shellcentral.gui import ShellCentralWidget  # noqa: E402
+from shellcentral.gui import NikShBridgeWidget  # noqa: E402
 from shellcentral.gui import session_widgets as sw  # noqa: E402
 
 from test_control import bridge  # noqa: E402,F401 - a fixture
@@ -70,7 +70,7 @@ def ports(monkeypatch):
 def central(qapp, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("asked the user"))
-    widget = ShellCentralWidget()
+    widget = NikShBridgeWidget()
     widget.resize(900, 500)
     widget.show()
     yield widget

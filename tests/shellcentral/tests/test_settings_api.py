@@ -164,8 +164,8 @@ def test_a_settings_file_that_cannot_be_read_is_reported_not_written(store):
 
 # ------------------------------------------------------------------ the widget
 def test_the_widget_offers_the_api_and_says_what_changed(qapp, store):
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget()
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget()
     heard = []
     widget.settings_changed.connect(heard.append)
     try:
@@ -188,8 +188,8 @@ def test_the_widget_offers_the_api_and_says_what_changed(qapp, store):
 
 def test_the_widget_applies_the_theme_it_is_given(qapp, store):
     from shellcentral.gui import theme
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget()
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget()
     try:
         assert widget.apply_settings({"theme": "light"})["ok"]
         assert widget.current_theme() == "light" and on_disk(store)["theme"] == "light"
@@ -201,8 +201,8 @@ def test_the_widget_applies_the_theme_it_is_given(qapp, store):
 
 
 def test_settings_entry_false_leaves_the_menu_item_out(qapp, store):
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget(settings_entry=False)
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget(settings_entry=False)
     try:
         entry = widget.action("settings")
         assert not entry.isVisible()
@@ -213,7 +213,7 @@ def test_settings_entry_false_leaves_the_menu_item_out(qapp, store):
     finally:
         widget.shutdown()
         widget.deleteLater()
-    shown = ShellCentralWidget()
+    shown = NikShBridgeWidget()
     try:
         assert shown.action("settings").isVisible()          # the default: as before
     finally:
@@ -251,7 +251,7 @@ def test_the_protocol_has_the_same_calls_and_the_event(qapp, store):
     pytest.importorskip("pyte")
     from shellcentral.gui import qtutil
     from shellcentral.gui.control import ControlBridge
-    from shellcentral.gui.embed import ShellCentralWidget
+    from shellcentral.gui.embed import NikShBridgeWidget
 
     class Out:
         def __init__(self):
@@ -265,7 +265,7 @@ def test_the_protocol_has_the_same_calls_and_the_event(qapp, store):
         def flush(self):
             pass
 
-    widget = ShellCentralWidget()
+    widget = NikShBridgeWidget()
     out = Out()
     bridge = ControlBridge(widget, out)
     rids = iter(range(1, 100))
@@ -323,8 +323,8 @@ def test_a_run_only_value_passed_back_unchanged_stays_run_only(store):
 
 
 def test_the_layout_for_this_run_only_is_not_written(qapp, store):
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget()
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget()
     try:
         assert widget.apply_settings({"compact_ribbon": True}, persist=False)["ok"]
         assert widget.main_window.compact_layout() is True
@@ -349,8 +349,8 @@ def test_a_saved_jump_host_change_keeps_what_is_saved_not_the_runs(store):
 
 def test_the_hosts_theme_changes_only_once_everything_is_written(qapp, store):
     from shellcentral.gui import theme
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget(theme="light")                    # the host decides it
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget(theme="light")                    # the host decides it
     original = store._read_for_save
     store._read_for_save = lambda: (None, "settings.json could not be read (locked)")
     try:

@@ -27,8 +27,8 @@ from typing import Optional
 
 from . import __version__
 
-PYPI_JSON = "https://pypi.org/pypi/shellcentral/json"
-RELEASES_URL = "https://github.com/nvnkennedy/shellcentral/releases/latest"
+PYPI_JSON = "https://pypi.org/pypi/nikshbridge/json"
+RELEASES_URL = "https://github.com/nvnkennedy/nikshbridge/releases/latest"
 
 
 def version_tuple(version: str) -> tuple:
@@ -55,7 +55,7 @@ def latest_version(timeout: float = 5.0) -> Optional[str]:
     """The newest release on PyPI, or None if it could not be fetched."""
     try:
         request = urllib.request.Request(
-            PYPI_JSON, headers={"User-Agent": f"shellcentral/{__version__}"})
+            PYPI_JSON, headers={"User-Agent": f"nikshbridge/{__version__}"})
         with urllib.request.urlopen(request, timeout=timeout) as reply:
             return str(json.load(reply)["info"]["version"])
     except Exception:
@@ -88,7 +88,7 @@ def owning_python(exe_path: Optional[str] = None) -> Optional[str]:
         pass
     package = os.path.dirname(os.path.dirname(exe_path))       # …/shellcentral
     site_packages = os.path.dirname(package)
-    if (os.path.basename(package).lower() != "shellcentral"
+    if (os.path.basename(package).lower() != "nikshbridge"
             or os.path.basename(site_packages).lower() != "site-packages"):
         return None
     prefix = os.path.dirname(os.path.dirname(site_packages))   # above Lib/
@@ -117,7 +117,7 @@ def build_update_script(python: str, version: str, relaunch: str, wait_pid: int,
     start = f"Start-Process -FilePath {_ps_quote(relaunch)}"
     if relaunch_args:
         start += f" -ArgumentList {_ps_quote(relaunch_args)}"
-    manual = "Open a terminal and run:`n`n    pip install -U shellcentral"
+    manual = "Open a terminal and run:`n`n    pip install -U nikshbridge"
     return f"""
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName PresentationFramework
@@ -126,13 +126,13 @@ $py = {_ps_quote(python)}
 # before installing the new one - so wait for the app itself, not a fixed delay.
 try {{ Wait-Process -Id {int(wait_pid)} -Timeout 120 }} catch {{}}
 if (Get-Process -Id {int(wait_pid)}) {{
-  {message}("NikShBridge is still running, so it was not updated. Close it, then:`n`n    pip install -U shellcentral","NikShBridge update") | Out-Null
+  {message}("NikShBridge is still running, so it was not updated. Close it, then:`n`n    pip install -U nikshbridge","NikShBridge update") | Out-Null
   exit 1
 }}
-& $py -m pip install --upgrade --no-input {_ps_quote("shellcentral==" + version)}
+& $py -m pip install --upgrade --no-input {_ps_quote("nikshbridge==" + version)}
 $code = $LASTEXITCODE
 # pip's exit code is not proof: read the installed version back
-$installed = (& $py -c "import shellcentral; print(shellcentral.__version__)" | Out-String).Trim()
+$installed = (& $py -c "import nikshbridge; print(nikshbridge.__version__)" | Out-String).Trim()
 if ($code -eq 0 -and $installed -eq {_ps_quote(version)}) {{
   {message}("NikShBridge has been updated to {version}.","NikShBridge update") | Out-Null
   {start}

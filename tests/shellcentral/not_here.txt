@@ -21,11 +21,21 @@ test_clarity.py::test_the_type_cards_and_the_icon_choice                  New se
 test_embed.py::test_the_start_page_shows_while_nothing_is_open            four kinds on the start page
 test_embed_host.py::test_the_menus_with_their_state                       File, View, Session, Tools, Help
 test_embed_host.py::test_confirm_close_tells_what_is_open_and_need_not_ask   a console tab is named after its shell
-test_fixes_terminal.py::test_new_tab_adds_a_closable_file_browser_that_follows_reconnects   the page is called Files
 test_fixes_window.py::test_a_session_keeps_its_own_jump_password_only_when_it_differs       its stand-in for the form lacks the new parts; same check in tests/app
 test_pages_and_start.py::test_the_four_tiles                              four kinds on the start page
 test_pages_and_start.py::test_the_shortcuts_are_the_windows_own           the four shortcuts of the layout
-test_pinned_grid.py::test_the_cells_icons_open_the_sessions_pages         the page is called Files
 test_pinned_grid.py::test_closing_pinned_sessions                         a console tab is named after its shell
 test_second_session.py::test_a_double_click_on_a_saved_session_opens_it_once   an open session is listed under Open now only
 test_sessions_drawer.py::test_the_status_bars_text_ends_with_dots_where_it_is_cut   no version in the status bar
+test_split_sessions.py::test_a_local_terminal_lends_its_terminal_page     a console tab is named after its shell
+test_turboadb_layout.py::test_open_now_and_saved                          an open session is listed under Open now only
+test_turboadb_layout.py::test_the_new_menu_has_a_row_for_each_way_in_and_no_camera   the kinds in New
+test_turboadb_layout.py::test_save_a_session_does_not_connect             its stand-in for the form lacks the new parts; same check in tests/app
+test_shortcuts.py::test_the_bundled_app_makes_shortcuts_through_the_python_that_unpacked_it   no packed app in the package
+test_start_page_fit.py::test_a_hosts_slots_in_segoe_ui_at_100_and_125_percent   it names the layouts of a page without pinned sessions; the other tests of that file hold
+test_shortcuts.py::test_shortcuts_start_outside_site_packages             the commands are one folder deeper here; same check in tests/app/test_start.py
+test_start_page_fit.py::test_the_tiles_stack_in_one_column_when_two_would_cut_their_titles   it knows no layout with pinned sessions; the rest of it holds
+test_cli.py::test_store_credential_then_use_it                            passwords of the command line are kept under NikShBridge's own name (tests/app/test_start.py)
+test_cli.py::test_app_commands_dispatch                                   the command is called nikshbridge (tests/app/test_start.py)
+test_fixes_cli.py::test_install_ssh_remote_takes_the_password_like_every_command   the same name in the password store (tests/app/test_start.py)
+test_library.py::test_owning_python_is_found_from_where_the_exe_lives     no program file inside the package

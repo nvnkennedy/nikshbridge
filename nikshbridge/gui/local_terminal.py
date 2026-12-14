@@ -101,7 +101,7 @@ class LocalTerminalWidget(StripPage):
     def _start(self):
         from .terminal import ReaderThread, Writer
         folder = os.path.expanduser(self.session.get("folder") or "")
-        shell = LocalShell(self.which.currentText() or None, folder if os.path.isdir(folder) else None)
+        shell = LocalShell(self.which.currentText() or None, **({"cwd": folder} if os.path.isdir(folder) else {}))
         try:
             shell.start()
         except Exception as exc:

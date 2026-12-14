@@ -3,9 +3,9 @@
 (An application on another Qt binding — PyQt5, PyQt6 — or another toolkit
 embeds NikShBridge as a process of its own instead: shellcentral.embed_client.)
 
-    from shellcentral.gui import ShellCentralWidget
+    from nikshbridge.gui import NikShBridgeWidget
 
-    central = ShellCentralWidget(parent=self, log_dock=False)
+    central = NikShBridgeWidget(parent=self, log_dock=False)
     tabs.addTab(central, "SSH")                    # an ordinary QWidget
 
     session = central.connect_ssh("10.0.0.5", username="root", password="…")
@@ -38,7 +38,7 @@ from . import theme as theme_mod
 from .main_window import INHERIT_THEME, MainWindow, WindowOptions
 from .options import LAYOUTS
 
-__all__ = ["ShellCentralWidget", "EmbeddedSession", "INHERIT_THEME"]
+__all__ = ["NikShBridgeWidget", "EmbeddedSession", "INHERIT_THEME"]
 
 _QUIT_WAIT = 6.0        # seconds a quitting host gives remote ports to be released
 _PARKED_WAIT = 3.0      # and then the workers that outlived their sessions
@@ -47,7 +47,7 @@ _PARKED_WAIT = 3.0      # and then the workers that outlived their sessions
 # purpose: its sessions own QThreads, and Qt aborts the whole process if one is
 # destroyed while running — which is what would happen if a host simply dropped
 # its last reference, or deleted a parent, with sessions open.
-_LIVE: Dict[int, "ShellCentralWidget"] = {}
+_LIVE: Dict[int, "NikShBridgeWidget"] = {}
 _hooked_app = None
 # True once the last shutdown has waited for the teardowns as long as its caller
 # chose (``shutdown(wait=…)``, or control.py ending the process): quitting then
@@ -76,7 +76,7 @@ def _quit_wait_done() -> None:
     _teardowns_waited = True
 
 
-def _settings_listener(widget: "ShellCentralWidget"):
+def _settings_listener(widget: "NikShBridgeWidget"):
     """Emits *widget*'s ``settings_changed`` with the schema's keys among those
     that changed; holds the widget weakly (the settings module outlives it)."""
     ref = weakref.ref(widget)
@@ -126,14 +126,14 @@ def _install_crash_guard() -> None:
 
 class EmbeddedSession(QObject):
     """One open tab: returned by the ``open_*`` / ``connect_*`` methods of
-    :class:`ShellCentralWidget` and delivered by its ``session_opened`` signal."""
+    :class:`NikShBridgeWidget` and delivered by its ``session_opened`` signal."""
 
     connected = Signal()            # the link is up (again, after a reconnect)
     disconnected = Signal(str)      # the link dropped; SSH retries by itself
     failed = Signal(str)            # it could not connect at all
     closed = Signal()               # the tab is gone
 
-    def __init__(self, owner: "ShellCentralWidget", page: QWidget, name: str):
+    def __init__(self, owner: "NikShBridgeWidget", page: QWidget, name: str):
         super().__init__()
         self._owner = owner
         self._page = page
@@ -312,7 +312,7 @@ def _saved_row(session: dict) -> dict:
             "port": (session.get("port") or 22) if remote else None}
 
 
-class ShellCentralWidget(QWidget):
+class NikShBridgeWidget(QWidget):
     """The entire NikShBridge GUI as a QWidget for another PySide6 application.
 
     ``menu_bar``, ``ribbon``, ``sidebar``, ``log_dock``, ``status_bar`` and
@@ -651,7 +651,7 @@ class ShellCentralWidget(QWidget):
 
     def _require_running(self) -> None:
         if self._is_shut_down:
-            raise RuntimeError("this ShellCentralWidget has been shut down")
+            raise RuntimeError("this NikShBridgeWidget has been shut down")
 
     # ---- Qt ----
     def sizeHint(self) -> QSize:

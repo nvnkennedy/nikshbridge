@@ -348,7 +348,7 @@ class SshSessionWidget(StripPage):
         self._ct = None
         self._closed = False
 
-        # the pages (Terminal | File transfer | Logs, and more File transfer pages) down the page
+        # the pages (Terminal | Files | Logs, and more Files pages) down the page
         # bar on the left; the pages' own tab bar is hidden
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)

@@ -1,4 +1,4 @@
-"""ShellCentralHost on a real Windows desktop, both hosting ways, at 100 % and 125 %.
+"""NikShBridgeHost on a real Windows desktop, both hosting ways, at 100 % and 125 %.
 
 Opt-in (it opens windows, moves the mouse, types and takes the keyboard for a few
 seconds each): set SHELLCENTRAL_REAL_WINDOWS=1 and leave the PC alone meanwhile.
@@ -88,13 +88,13 @@ def test_a_host_window(tmp_path, hosting, scale):
 
 def test_a_frameless_window_goes_where_the_host_puts_it(tmp_path):
     from ctypes import wintypes
-    from shellcentral.embed_client import ShellCentralProcess
+    from shellcentral.embed_client import NikShBridgeProcess
     user32 = ctypes.WinDLL("user32")
     # real pixels, not those Windows tells a program that knows of no scaling
     user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
     user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
     before = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
-    gui = ShellCentralProcess.launch(frameless=True, env=_env(tmp_path, 125), cwd=ROOT)
+    gui = NikShBridgeProcess.launch(frameless=True, env=_env(tmp_path, 125), cwd=ROOT)
     try:
         window = wintypes.HWND(gui.window)
         assert gui.ready["hosting"] == "frameless" and not user32.IsWindowVisible(window)

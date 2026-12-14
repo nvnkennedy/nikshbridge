@@ -53,7 +53,7 @@ def _single_page(session):
 
 def page_names(session) -> list:
     """The names of *session*'s pages, in their order ("Terminal", "File
-    transfer", "File transfer 2", "Logs"; a serial or local terminal: "Terminal")."""
+    transfer", "Files 2", "Logs"; a serial or local terminal: "Terminal")."""
     inner = getattr(session, "inner", None)
     if isinstance(inner, QTabWidget):
         return [inner.tabText(i) for i in range(inner.count())]
@@ -78,7 +78,7 @@ def page_of(session, name):
 def ready(session, name) -> bool:
     """Whether page *name* of *session* can go into a split now: it is there,
     the session is open, and the page is not waiting for the connection (an
-    File transfer page says "Connecting…" until its session has connected)."""
+    Files page says "Connecting…" until its session has connected)."""
     name = page_name(name)
     try:
         if getattr(session, "_closed", False):
@@ -674,7 +674,7 @@ class _Chooser(QFrame):
         column.setContentsMargins(16, 14, 16, 14)
         column.setSpacing(6)
         hint = QLabel("Choose the page to show beside it: any open session's Terminal, "
-                      "File transfer or Logs. (Right-click a session's tab › Add to split does "
+                      "Files or Logs. (Right-click a session's tab › Add to split does "
                       "the same.)" if offer else
                       "Nothing else is open to put beside it. Open another session (New "
                       "or the Sessions panel): its pages show here.")

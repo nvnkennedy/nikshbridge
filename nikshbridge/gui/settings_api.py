@@ -5,7 +5,7 @@ from :func:`schema`, shows the values from :func:`values`, and changes them
 through :func:`apply`, which checks every change first and then applies all of
 them or none. NikShBridge stays the owner: the values are saved where it keeps
 them (``settings.json``; the jump password in the system's password vault, never
-read back). ``ShellCentralWidget`` offers these as ``settings_schema()``,
+read back). ``NikShBridgeWidget`` offers these as ``settings_schema()``,
 ``settings()``, ``apply_settings()`` and ``run_settings_action()``, with the
 ``settings_changed`` signal; the ``--control`` protocol as commands of the same
 names and a ``settings_changed`` event (see EMBEDDING.md).

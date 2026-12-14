@@ -32,7 +32,7 @@ REFUSE, EDIT, OPEN = "refuse", "edit", "open"
 # a RemoteCopy's stamp when the remote file could not be looked at after a
 # save: the next save asks before it replaces the file
 UNCHECKED = "unchecked"
-_PREFIX = "shellcentral-open-"        # the folders made here; only these are tidied
+_PREFIX = "nikshbridge-open-"        # the folders made here; only these are tidied
 
 # What Windows would run, install, load or apply rather than show, and the
 # binaries a Linux or Android target runs: never started from the Files tab.

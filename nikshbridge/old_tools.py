@@ -1,4 +1,4 @@
-"""Takes over saved sessions, quick commands and settings of ADB Central and Shell Central. It only reads there; both go on working.
+"""Takes over saved sessions, quick commands and settings of ADB Central and NikShBridge. It only reads there; both go on working.
 
 Passwords stay where they are unless the user says yes: then each is read from the old entry of the system's password store and written to one of
 NikShBridge's.
@@ -10,8 +10,8 @@ import json
 import os
 from dataclasses import dataclass, field
 
-ADB, SHELL = "ADB Central", "Shell Central"
-_VAULT = "shellcentral-sessions"            # Shell Central's entries in the password store
+ADB, SHELL = "ADB Central", "NikShBridge"
+_VAULT = "shellcentral-sessions"            # NikShBridge's entries in the password store
 
 # settings that mean the same here: old name -> ours
 _SETTINGS = {
@@ -23,7 +23,7 @@ _SETTINGS = {
                          "apps_view", "screen_backend", "auto_update_tools", "auto_save_targets", "stop_adb_on_exit", "keep_adb_server",
                          "deploy_user")},
 }
-# taken from ADB Central only where Shell Central has no say
+# taken from ADB Central only where NikShBridge has no say
 _SHARED = {n: n for n in ("theme", "term_font", "term_font_size", "save_format")}
 
 
@@ -79,7 +79,7 @@ def sessions_of(tool: str) -> list:
 
 def settings_of(tools) -> dict:
     values = {}
-    for tool in (ADB, SHELL):                   # the later one wins: the terminal here is Shell Central's
+    for tool in (ADB, SHELL):                   # the later one wins: the terminal here is NikShBridge's
         if tool in tools:
             old = _read(tool, "settings.json", dict)
             names = {**_SETTINGS[tool], **(_SHARED if tool == ADB else {})}

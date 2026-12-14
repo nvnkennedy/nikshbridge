@@ -18,13 +18,13 @@ Structure
                          screen, scrollback, fast text path
     qtutil.py          - worker-thread / teardown helpers
     updater.py         - "Check updates" dialog (logic in shellcentral.update)
-    embed.py           - ShellCentralWidget: the whole GUI inside another application
+    embed.py           - NikShBridgeWidget: the whole GUI inside another application
 
-Launch with `shellcentral-gui` or `python -m shellcentral.gui`. To put it inside your own
-PySide6 application: `from shellcentral.gui import ShellCentralWidget` (see EMBEDDING.md).
+Launch with `nikshbridge-gui` or `python -m nikshbridge`. To put it inside your own
+PySide6 application: `from nikshbridge.gui import NikShBridgeWidget` (see EMBEDDING.md).
 """
 
-_EMBED_API = ("ShellCentralWidget", "EmbeddedSession")
+_EMBED_API = ("NikShBridgeWidget", "EmbeddedSession")
 
 
 def main(*args, **kwargs):

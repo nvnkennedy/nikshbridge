@@ -704,7 +704,7 @@ class MainWindow(QMainWindow):
                 f"Couldn't install OpenSSH on {host} over WinRM:\n\n{msg}\n\n"
                 f"Check that WinRM (port 5985) is enabled on it and the account is a "
                 f"local admin. If WinRM isn't available, run NikShBridge (or "
-                f"'shellcentral-setup') directly on that machine instead.")
+                f"'nikshbridge ssh setup-server') directly on that machine instead.")
 
     _SSHD_POLL_MS = 2000        # how often the setup's result file is looked for
     _SSHD_POLLS = 90            # … and for how long (~3 min)
@@ -756,7 +756,7 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.warning(self, "SSH server setup",
                                     "Couldn't launch the setup. Run "
-                                    "'shellcentral-setup' from a terminal instead.")
+                                    "'nikshbridge ssh setup-server' from a terminal instead.")
         except Exception as exc:
             QMessageBox.warning(self, "SSH server setup", f"Setup failed: {exc}")
 
@@ -829,7 +829,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self, "SSH server ready",
                 f"✓ OpenSSH Server is installed, running, and listening on port "
-                f"{port} on this machine.\n\nShellCentral (and other machines) can now "
+                f"{port} on this machine.\n\nNikShBridge (and other machines) can now "
                 f"SSH in — including to reach its COM ports."
                 + (f"\n\nPlease check: {warning}" if warning else ""))
         else:
@@ -846,7 +846,7 @@ class MainWindow(QMainWindow):
                 + f"\n\nsshd service: {sshd}, port {port}."
                 + (f"\n{warning}" if warning else "")
                 + "\n\nTo install it again from scratch, run in a terminal:  "
-                  "shellcentral-setup -Force")
+                  "nikshbridge ssh setup-server -Force")
 
     # ---- View › Layout: Standard / Compact ----
     def compact_layout(self) -> bool:
@@ -978,7 +978,7 @@ class MainWindow(QMainWindow):
         check_now(self)
 
     def _show_inner(self, name):
-        """Switch the CURRENT session to its Terminal/File transfer/Logs page: in
+        """Switch the CURRENT session to its Terminal/Files/Logs page: in
         its tab, or the Split tab's pane while the page is there ("SFTP", the
         page's old name, still finds it)."""
         from . import split_view
@@ -2058,10 +2058,10 @@ class MainWindow(QMainWindow):
         return found[0] if found else None
 
     def add_to_split(self, session, page="Terminal"):
-        """Put *session*'s page *page* ("Terminal", "File transfer", "Logs", …) into a
+        """Put *session*'s page *page* ("Terminal", "Files", "Logs", …) into a
         pane of the Split tab (opened if there is none, with a chooser beside
         it for the next one) and show it. Returns the Split tab, or None when
-        that page cannot go there now (a File transfer page still connecting)."""
+        that page cannot go there now (a Files page still connecting)."""
         from .page_bar import page_name
         page = page_name(page)
         from . import split_view
@@ -2470,7 +2470,7 @@ class MainWindow(QMainWindow):
 
     def _open_docs(self):
         import webbrowser
-        webbrowser.open("https://pypi.org/project/shellcentral/")
+        webbrowser.open("https://pypi.org/project/nikshbridge/")
 
     def showEvent(self, event):
         super().showEvent(event)

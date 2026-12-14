@@ -1,4 +1,4 @@
-"""The tests of Shell Central 1.3.0, as they are there, against the same code here.
+"""The tests of NikShBridge 1.3.0, as they are there, against the same code here.
 
 They say ``shellcentral``; the package beside this folder answers with the module's place in NikShBridge (tests/alias.py).
 Tests that cannot hold here are listed with the reason in ../not_here.txt.

@@ -1,6 +1,6 @@
 """The GUI's command-line options (no Qt in here).
 
-Shared by ``shellcentral-gui`` / ``python -m shellcentral.gui`` / the bundled exe, by
+Shared by ``nikshbridge-gui`` / ``python -m nikshbridge`` / the bundled exe, by
 ``shellcentral gui`` (cli.py), and by :mod:`shellcentral.embed_client`, which builds the
 command line for an application that embeds NikShBridge. One definition, so the
 three can never disagree.
@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 from typing import List, Optional, Sequence
 
-# what --hide accepts: the parts around the tabs (ShellCentralWidget's options)
+# what --hide accepts: the parts around the tabs (NikShBridgeWidget's options)
 PARTS = ("menu_bar", "ribbon", "sidebar", "log_dock", "status_bar", "home",
          "settings_entry")
 CONTROLS = ("stdio",)
@@ -104,7 +104,7 @@ def add_gui_options(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="shellcentral-gui", description="The NikShBridge desktop app.")
+        prog="nikshbridge-gui", description="The NikShBridge desktop app.")
     add_gui_options(parser)
     return parser
 

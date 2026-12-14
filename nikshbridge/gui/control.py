@@ -47,7 +47,7 @@ from ..embed_client import keyboard_inside, move_keyboard
 from . import embed as embed_mod
 from . import qtutil
 from . import theme as theme_mod
-from .embed import INHERIT_THEME, EmbeddedSession, ShellCentralWidget
+from .embed import INHERIT_THEME, EmbeddedSession, NikShBridgeWidget
 from .main_window import unsaved_editor_count
 from .options import PARTS
 
@@ -835,7 +835,7 @@ def claim_stdio():
     return proto_in, proto_out
 
 
-def end_process(widget: ShellCentralWidget, wait: float = _QUIT_WAIT) -> None:
+def end_process(widget: NikShBridgeWidget, wait: float = _QUIT_WAIT) -> None:
     """Close every session, give remote ports *wait* seconds to be released, and
     quit. Quitting then adds no wait of its own: it used to block another 6 s
     after the host's own wait, with the window unpainted."""
@@ -896,7 +896,7 @@ class ControlBridge(QObject):
     _line = Signal(bytes)        # from the reader thread
     host_gone = Signal()         # the host closed its end (or went away)
 
-    def __init__(self, widget: ShellCentralWidget, out, native: NativeParent = None):
+    def __init__(self, widget: NikShBridgeWidget, out, native: NativeParent = None):
         super().__init__()
         self.widget = widget
         self.native = native
@@ -904,7 +904,7 @@ class ControlBridge(QObject):
         # Written by a thread of its own: a host that stops reading must not
         # freeze this process's UI on a full pipe. Log lines are dropped first.
         self._outbox: queue.Queue = queue.Queue()
-        self._writer = threading.Thread(target=self._write_loop, name="shellcentral-out",
+        self._writer = threading.Thread(target=self._write_loop, name="nikshbridge-out",
                                         daemon=True)
         self._writer.start()
         self._broken = False
@@ -960,7 +960,7 @@ class ControlBridge(QObject):
             if self.ends_process:
                 _end_for_sure(_QUIT_WAIT + _END_LIMIT, unless=lambda: self._finished)
             self.host_gone.emit()
-        threading.Thread(target=pump, name="shellcentral-control", daemon=True).start()
+        threading.Thread(target=pump, name="nikshbridge-control", daemon=True).start()
 
     def write(self, message: dict) -> None:
         if self._broken:
@@ -1625,7 +1625,7 @@ _MINIMUM_EVENTS = tuple(getattr(QEvent, name) for name in (
     "LayoutRequest", "Resize", "Show", "DevicePixelRatioChange") if hasattr(QEvent, name))
 
 
-class _HostedWidget(ShellCentralWidget):
+class _HostedWidget(NikShBridgeWidget):
     """NikShBridge's whole window when it is a process of its own for a host.
 
     As a window of its own (``--control`` without ``--embed``), closing it asks
@@ -1673,11 +1673,11 @@ def _install_error_hook(bridge_ref: list) -> None:
 def run_hosted(args) -> int:
     """``shellcentral-gui --embed … / --control …``: NikShBridge for another application."""
     if args.embed and not _native().alive(args.embed):
-        sys.stderr.write(f"shellcentral-gui: no window with handle {args.embed} "
+        sys.stderr.write(f"nikshbridge-gui: no window with handle {args.embed} "
                          f"to embed into\n") if sys.stderr else None
         return 2
     if args.hosting == "owned" and os.name != "nt":
-        sys.stderr.write("shellcentral-gui: --hosting owned is for Windows; use child\n") \
+        sys.stderr.write("nikshbridge-gui: --hosting owned is for Windows; use child\n") \
             if sys.stderr else None
         return 2
     proto_in = proto_out = None

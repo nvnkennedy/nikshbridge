@@ -17,7 +17,7 @@ from .. import paths
 from . import qtutil
 from .main_window import MainWindow
 
-DOCS_URL = "https://pypi.org/project/shellcentral/"
+DOCS_URL = "https://pypi.org/project/nikshbridge/"
 _FLAG_DIR = paths.state_dir()
 # how long the way out waits for workers that outlived the window
 _WORKERS_WAIT_S = 3.0
@@ -162,7 +162,7 @@ def _create_shortcuts_once():
             os.makedirs(_FLAG_DIR, exist_ok=True)
             with open(flag, "w") as fh:
                 fh.write("1")
-        if shortcut_spec()["args"] == "-m shellcentral.bundled":
+        if shortcut_spec()["args"] == "-m nikshbridge":
             bundled.ensure_app()
     except Exception as exc:
         _crash_log(f"shortcut creation failed: {exc}")

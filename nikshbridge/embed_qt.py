@@ -1,19 +1,19 @@
 """NikShBridge as a widget of your own Qt program, in a process of its own: PyQt5,
 PySide6, PyQt6 or PySide2.
 
-    from shellcentral.embed_qt import ShellCentralHost
+    from shellcentral.embed_qt import NikShBridgeHost
 
-    view = ShellCentralHost(hide=("menu_bar",))          # put it in any layout
+    view = NikShBridgeHost(hide=("menu_bar",))          # put it in any layout
     view.started.connect(lambda: view.client.connect_ssh("10.0.0.5", username="root"))
     view.event_received.connect(lambda e: print(e["event"], e))
     layout.addWidget(view)
 
 Its Qt never meets your program's, so a PyQt5 program holds it as well as a PySide6
-one, and a crash in it ends that process, not yours: :attr:`ShellCentralHost.crashed`
-says so, and the widget offers to start it again. (``ShellCentralWidget``, the other
+one, and a crash in it ends that process, not yours: :attr:`NikShBridgeHost.crashed`
+says so, and the widget offers to start it again. (``NikShBridgeWidget``, the other
 way in, runs in your own process: there a native crash ends your program.)
 
-:attr:`ShellCentralHost.client` is the :class:`shellcentral.embed_client.ShellCentralProcess`
+:attr:`NikShBridgeHost.client` is the :class:`shellcentral.embed_client.NikShBridgeProcess`
 for everything the protocol offers. The signals and the widget's behaviour are those
 of ADB Central's ``ADBCentralWidget``, so one piece of code in a host can hold both.
 
@@ -30,10 +30,10 @@ import sys
 import threading
 from typing import Optional
 
-from .embed_client import (ShellCentralError, ShellCentralProcess, keyboard_inside,
+from .embed_client import (NikShBridgeError, NikShBridgeProcess, keyboard_inside,
                            move_keyboard)
 
-__all__ = ["ShellCentralHost", "BINDING"]
+__all__ = ["NikShBridgeHost", "BINDING"]
 
 _BINDINGS = ("PyQt5", "PySide6", "PyQt6", "PySide2")
 
@@ -76,7 +76,7 @@ def _signed(code: int) -> int:
     return code - 0x100000000 if code >= 0x80000000 else code
 
 
-def _describe_end(client: ShellCentralProcess, code: int) -> str:
+def _describe_end(client: NikShBridgeProcess, code: int) -> str:
     """Everything known about an end nobody asked for."""
     number = code & 0xFFFFFFFF
     if number < 0x80000000:
@@ -98,31 +98,31 @@ class _Life:
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.client: Optional[ShellCentralProcess] = None
+        self.client: Optional[NikShBridgeProcess] = None
         self.over = False                # nobody wants it any more
         self.exited = False              # its last event has come
 
-    def took(self, client: ShellCentralProcess) -> bool:
+    def took(self, client: NikShBridgeProcess) -> bool:
         """It is up. True when it has ended again already: its last event came
         before there was a client, and the caller reports the end."""
         with self.lock:
             self.client = client
             return self.exited
 
-    def heard_exited(self) -> Optional[ShellCentralProcess]:
+    def heard_exited(self) -> Optional[NikShBridgeProcess]:
         """Its last event: the client whose end is to be reported, or None while
         it was never up (``took`` then tells, or the start fails)."""
         with self.lock:
             self.exited = True
             return self.client
 
-    def end(self) -> Optional[ShellCentralProcess]:
+    def end(self) -> Optional[NikShBridgeProcess]:
         with self.lock:
             self.over = True
             return self.client
 
 
-def _close(client: ShellCentralProcess) -> None:
+def _close(client: NikShBridgeProcess) -> None:
     try:
         threading.Thread(target=client.close, name="shellcentral-host-close",
                          daemon=True).start()
@@ -138,7 +138,7 @@ def _widget_gone(lives: list, *_args) -> None:
             _close(client)
 
 
-class ShellCentralHost(QtWidgets.QWidget):
+class NikShBridgeHost(QtWidgets.QWidget):
     """A widget that holds a whole NikShBridge (see the module's notes).
 
     It starts NikShBridge the first time it is shown (or on :meth:`start`), off your
@@ -150,7 +150,7 @@ class ShellCentralHost(QtWidgets.QWidget):
     ``command`` (a list) or ``exe`` (a path) is how to start NikShBridge, when not as
     :func:`shellcentral.embed_client.gui_command` finds it. ``hide``, ``theme``,
     ``layout``, ``font_family``, ``font_size``, ``hosting``, ``env`` and ``timeout``
-    are those of :meth:`ShellCentralProcess.launch`. ``follow_minimum=True`` gives the
+    are those of :meth:`NikShBridgeProcess.launch`. ``follow_minimum=True`` gives the
     widget NikShBridge's own minimum size, so your layout makes room instead of
     cutting it off.
 
@@ -189,7 +189,7 @@ class ShellCentralHost(QtWidgets.QWidget):
         self.setAttribute(_qt("WidgetAttribute", "WA_NativeWindow"), True)
         self.setAttribute(_qt("WidgetAttribute", "WA_DontCreateNativeAncestors"), True)
         self.setMinimumSize(*self.BASE_MINIMUM)
-        self.client: Optional[ShellCentralProcess] = None
+        self.client: Optional[NikShBridgeProcess] = None
         self._options = {
             "command": [str(exe)] if exe else (list(command) if command else None),
             "hide": tuple(hide), "theme": theme, "layout": layout,
@@ -206,7 +206,7 @@ class ShellCentralHost(QtWidgets.QWidget):
         self._quitting = False
         self._page = None               # the message with the Restart button
         self._reported = None           # NikShBridge's last minimum (ui, min_size)
-        self.shellcentral_minimum = None    # (width, height) in this widget's pixels
+        self.nikshbridge_minimum = None    # (width, height) in this widget's pixels
         self._settle = QtCore.QTimer(self)
         self._settle.setSingleShot(True)
         self._settle.setInterval(self.SETTLE_MS)
@@ -258,9 +258,9 @@ class ShellCentralHost(QtWidgets.QWidget):
 
         def work():
             try:
-                client = ShellCentralProcess.launch(parent, on_event=on_event, **options)
-            except Exception as exc:    # noqa: BLE001 - ShellCentralError, a missing exe …
-                text = str(exc) if isinstance(exc, ShellCentralError) \
+                client = NikShBridgeProcess.launch(parent, on_event=on_event, **options)
+            except Exception as exc:    # noqa: BLE001 - NikShBridgeError, a missing exe …
+                text = str(exc) if isinstance(exc, NikShBridgeError) \
                     else f"{type(exc).__name__}: {exc}"
                 tell("failed", text)
                 return
@@ -273,7 +273,7 @@ class ShellCentralHost(QtWidgets.QWidget):
             else:
                 try:
                     tell("minimum", client.ui())
-                except ShellCentralError:
+                except NikShBridgeError:
                     pass                # an older NikShBridge: no minimum to tell
 
         threading.Thread(target=work, name="shellcentral-host-start", daemon=True).start()
@@ -307,7 +307,7 @@ class ShellCentralHost(QtWidgets.QWidget):
             if client is not None and client.is_running:
                 try:
                     client.call_async("shutdown")
-                except ShellCentralError:
+                except NikShBridgeError:
                     pass
 
     # ---- from the worker threads ----
@@ -382,8 +382,8 @@ class ShellCentralHost(QtWidgets.QWidget):
                          for key in ("min_width_px", "min_height_px"))
         except (KeyError, TypeError, ValueError):
             return
-        if size != self.shellcentral_minimum:
-            self.shellcentral_minimum = size
+        if size != self.nikshbridge_minimum:
+            self.nikshbridge_minimum = size
             if self._follow_minimum:
                 self.setMinimumSize(max(self.BASE_MINIMUM[0], size[0]),
                                     max(self.BASE_MINIMUM[1], size[1]))
@@ -475,7 +475,7 @@ class ShellCentralHost(QtWidgets.QWidget):
                 # (coming back: to whatever had it in NikShBridge, if it can tell)
                 keep = back and "focus_keep" in self.client.features
                 self.client.call_async("focus", **({"keep": True} if keep else {}))
-            except ShellCentralError:
+            except NikShBridgeError:
                 pass                    # it is ending
 
     def closeEvent(self, event):

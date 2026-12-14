@@ -26,8 +26,8 @@ _START = "from shellcentral.gui.app import main; sys.exit(main())"
 
 
 def _launch(code):
-    from shellcentral.embed_client import ShellCentralProcess
-    return ShellCentralProcess.launch(command=[sys.executable, "-c", code], env=_child_env(),
+    from shellcentral.embed_client import NikShBridgeProcess
+    return NikShBridgeProcess.launch(command=[sys.executable, "-c", code], env=_child_env(),
                                       cwd=ROOT)
 
 
@@ -128,16 +128,16 @@ def test_a_widget_deleted_as_python_ends_raises_nothing(monkeypatch):
 
 
 def test_a_refused_host_widget_is_not_left_in_its_parent(qapp):
-    from shellcentral.embed_qt import ShellCentralHost
+    from shellcentral.embed_qt import NikShBridgeHost
     parent = QWidget()
     with pytest.raises(ValueError):
-        ShellCentralHost(parent, hosting="beside")
+        NikShBridgeHost(parent, hosting="beside")
     assert parent.children() == []
 
 
 # ------------------------------------------------------------------ the first protocol version
 def test_coming_back_gives_an_older_shell_central_the_keyboard(qapp):
-    from shellcentral.embed_qt import ShellCentralHost
+    from shellcentral.embed_qt import NikShBridgeHost
 
     class Client:
         window, features = 0, []
@@ -150,7 +150,7 @@ def test_coming_back_gives_an_older_shell_central_the_keyboard(qapp):
 
         def call_async(self, cmd, callback=None, **args):
             self.sent.append((cmd, args))
-    view = ShellCentralHost(autostart=False)
+    view = NikShBridgeHost(autostart=False)
     view.client = client = Client()
     back = QFocusEvent(QFocusEvent.Type.FocusIn, Qt.FocusReason.ActiveWindowFocusReason)
     view.focusInEvent(back)
@@ -163,8 +163,8 @@ def test_coming_back_gives_an_older_shell_central_the_keyboard(qapp):
 
 
 def test_confirm_close_with_an_older_shell_central(monkeypatch):
-    from shellcentral.embed_client import ShellCentralError, ShellCentralProcess
-    old, sent = ShellCentralProcess.__new__(ShellCentralProcess), []
+    from shellcentral.embed_client import NikShBridgeError, NikShBridgeProcess
+    old, sent = NikShBridgeProcess.__new__(NikShBridgeProcess), []
     old.ready = {"protocol": 1}
     rows = [{"session": "s1"}]
 
@@ -175,7 +175,7 @@ def test_confirm_close_with_an_older_shell_central(monkeypatch):
     assert old.confirm_close() == {"ok": True, "asked": True, "sessions": rows,
                                    "unsaved_editors": None}
     assert sent == [("sessions", {}), ("confirm_close", {})]
-    with pytest.raises(ShellCentralError, match="confirm_close_detail"):
+    with pytest.raises(NikShBridgeError, match="confirm_close_detail"):
         old.confirm_close(ask=False)             # it cannot but ask
     assert len(sent) == 2
 
@@ -191,7 +191,7 @@ def test_a_line_that_is_no_object_does_not_stop_the_reader():
 
 def test_events_nobody_polls_do_not_pile_up_for_ever():
     from shellcentral import embed_client
-    gui = embed_client.ShellCentralProcess.__new__(embed_client.ShellCentralProcess)
+    gui = embed_client.NikShBridgeProcess.__new__(embed_client.NikShBridgeProcess)
 
     class Process:
         stdout = stderr = ()

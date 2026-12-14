@@ -12,7 +12,7 @@
     .\openssh\ next to this script.
 
 .PARAMETER InstallPip
-    Also run `pip install -U shellcentral` (needs Python+pip on PATH).
+    Also run `pip install -U nikshbridge` (needs Python+pip on PATH).
 
 .PARAMETER Port
     SSH port to open in the firewall (default 22).
@@ -354,7 +354,7 @@ function Invoke-Setup {
     if ($InstallPip) {
         Write-Host "Installing shellcentral (pip)..."
         $said = ''
-        try { $said = Invoke-Program { python -m pip install -U shellcentral }; $code = $LASTEXITCODE }
+        try { $said = Invoke-Program { python -m pip install -U nikshbridge }; $code = $LASTEXITCODE }
         catch { $said = $_.Exception.Message; $code = 1 }
         if ($code -ne 0) { Add-SetupWarning "pip install failed: $said" }
     }

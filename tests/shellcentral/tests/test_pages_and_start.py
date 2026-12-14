@@ -31,7 +31,7 @@ def strip(qapp):
     holder.setStyleSheet(theme.stylesheet("dark"))
     tabs = PageTabs(holder)
     bar = PageBar(tabs, parent=holder)
-    for name in ("Terminal", "File transfer", "Logs"):
+    for name in ("Terminal", "Files", "Logs"):
         tabs.addTab(QWidget(), name)
     holder.resize(400, 600)
     bar.setGeometry(0, 0, bar.width(), 600)
@@ -58,9 +58,9 @@ def test_pages_and_actions_stand_under_their_own_headings(strip):
     assert bar.pages_caption.isVisible() and bar.actions_caption.isVisible()
     assert [b.text() for b in bar.buttons()] == ["Terminal", "Files", "Logs"]
     # the name hosts and the pages use stays, also for a screen reader
-    assert [b.property("label") for b in bar.buttons()] == ["Terminal", "File transfer", "Logs"]
-    assert bar.buttons()[1].accessibleName() == "File transfer"
-    assert "File transfer" in bar.buttons()[1].toolTip()
+    assert [b.property("label") for b in bar.buttons()] == ["Terminal", "Files", "Logs"]
+    assert bar.buttons()[1].accessibleName() == "Files"
+    assert "Files" in bar.buttons()[1].toolTip()
     assert shown_actions(bar) == ["Split", "More"]
     top = {w: w.mapTo(bar, QPoint(0, 0)).y() for w in
            [bar.pages_caption, *bar.buttons(), bar.rule, bar.actions_caption, bar.split_button]}
@@ -72,9 +72,9 @@ def test_pages_and_actions_stand_under_their_own_headings(strip):
 
 def test_a_second_files_page_is_files_2(strip):
     bar, tabs = strip
-    tabs.insertTab(2, QWidget(), "File transfer 2")
+    tabs.insertTab(2, QWidget(), "Files 2")
     assert bar.buttons()[2].text() == "Files 2"
-    assert bar.buttons()[2].property("label") == "File transfer 2"
+    assert bar.buttons()[2].property("label") == "Files 2"
 
 
 @pytest.mark.parametrize("name", ["dark", "light"])

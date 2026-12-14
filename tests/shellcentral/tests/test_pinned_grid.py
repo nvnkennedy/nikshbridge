@@ -162,7 +162,7 @@ def test_the_cells_icons_open_the_sessions_pages(two):
     window, pi, router = two
     window.toggle_pin(pi)
     cell = window._grid.cell(pi)
-    assert [b.toolTip() for b in cell.page_buttons] == ["Terminal", "File transfer", "Logs"]
+    assert [b.toolTip() for b in cell.page_buttons] == ["Terminal", "Files", "Logs"]
     assert [b.isChecked() for b in cell.page_buttons] == [True, False, False]
     names = {b.accessibleName() for _o, b in cell.actions.pairs}
     assert {"Ctrl-C", "Paste", "Clear"} <= names and pi.toolbar.isHidden()
@@ -175,7 +175,7 @@ def test_the_cells_icons_open_the_sessions_pages(two):
     # another file page comes with its icon, and goes with it
     browser = pi.add_files_tab()
     assert [b.toolTip() for b in cell.page_buttons] == [
-        "Terminal", "File transfer", "File transfer 2", "Logs"]
+        "Terminal", "Files", "Files 2", "Logs"]
     assert cell.page_buttons[2].isChecked()
     pi.close_files_tab(browser, ask=False)
     assert len(cell.page_buttons) == 3
@@ -508,7 +508,7 @@ def test_a_pinned_session_reconnects_in_its_cell(two):
     window.toggle_pin(pi)
     window.toggle_pin(router)
     cell = window._grid.cell(pi)
-    cell.page_buttons[1].click()                           # its File transfer page is replaced
+    cell.page_buttons[1].click()                           # its Files page is replaced
     old = pi.handler
     pi._manual_reconnect()
     assert wait_until(lambda: pi.handler is not None and pi.handler is not old
@@ -620,10 +620,10 @@ def test_a_pinned_session_with_a_page_in_the_split_closes_whole(two):
 # --------------------------------------------------------------------------- #
 @pytest.fixture()
 def hosted(qapp):
-    from shellcentral.gui import ShellCentralWidget, qtutil
+    from shellcentral.gui import NikShBridgeWidget, qtutil
     host = QWidget()
     host.resize(1700, 1000)
-    central = ShellCentralWidget(host, theme="dark")
+    central = NikShBridgeWidget(host, theme="dark")
     central.setGeometry(0, 0, 1200, 800)
     host.show()
     central.main_window._room_timer.setInterval(40)

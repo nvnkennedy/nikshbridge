@@ -117,9 +117,9 @@ def bridge(qapp):
     pytest.importorskip("pyte")
     from shellcentral.gui import qtutil, settings, theme
     from shellcentral.gui.control import ControlBridge
-    from shellcentral.gui.embed import ShellCentralWidget
+    from shellcentral.gui.embed import NikShBridgeWidget
     before = settings.load()
-    widget = ShellCentralWidget()
+    widget = NikShBridgeWidget()
     out = _Out()
     b = ControlBridge(widget, out)
     counter = iter(range(1, 10_000))
@@ -304,14 +304,14 @@ def test_every_command_event_and_client_method_is_in_the_reference():
     Read from the source, not imported: this check also runs where PySide6 is not
     installed (the library and Python 3.8 CI jobs)."""
     import re
-    from shellcentral.embed_client import ShellCentralProcess
+    from shellcentral.embed_client import NikShBridgeProcess
     with open(os.path.join(ROOT, "EMBEDDING.md"), encoding="utf-8") as fh:
         text = fh.read()
     with open(os.path.join(ROOT, "shellcentral", "gui", "control.py"), encoding="utf-8") as fh:
         source = fh.read()
     commands = re.findall(r"^    def cmd_([a-z_]+)\(", source, flags=re.M)
     events = set(re.findall(r'send_event\("([a-z_]+)"', source))
-    methods = [n for n, v in vars(ShellCentralProcess).items()
+    methods = [n for n, v in vars(NikShBridgeProcess).items()
                if not n.startswith("_") and (callable(v) or isinstance(v, (property, classmethod)))]
     assert len(commands) > 25 and len(events) > 10
     missing = [n for n in commands + sorted(events) + methods if f"`{n}" not in text]
@@ -327,15 +327,15 @@ def _child_env():
 
 
 def _launch(**kwargs):
-    from shellcentral.embed_client import ShellCentralProcess
+    from shellcentral.embed_client import NikShBridgeProcess
     command = os.environ.get("SHELLCENTRAL_TEST_EXE")
-    return ShellCentralProcess.launch(command=[command] if command else None,
+    return NikShBridgeProcess.launch(command=[command] if command else None,
                                   env=_child_env(), cwd=ROOT, **kwargs)
 
 
 def test_child_process_end_to_end(ssh_server):
     pytest.importorskip("PySide6")
-    from shellcentral.embed_client import ShellCentralError
+    from shellcentral.embed_client import NikShBridgeError
     gui = _launch(hide=["log_dock"], theme="light")
     try:
         assert gui.ready["protocol"] == 1 and gui.window
@@ -351,7 +351,7 @@ def test_child_process_end_to_end(ssh_server):
         assert "from-the-host" in gui.screen_text(sid)
         assert gui.run(sid, "uname -s")["stdout"].strip() == "Linux"
         assert gui.sessions()[0]["session"] == sid
-        with pytest.raises(ShellCentralError, match="unknown theme") as info:
+        with pytest.raises(NikShBridgeError, match="unknown theme") as info:
             gui.set_theme("neon")
         assert info.value.type == "ProtocolError"
         events = []
@@ -363,7 +363,7 @@ def test_child_process_end_to_end(ssh_server):
         code = gui.close(wait=3)
     assert code == 0
     assert gui.wait_for("exited", timeout=5)
-    with pytest.raises(ShellCentralError, match="not running"):
+    with pytest.raises(NikShBridgeError, match="not running"):
         gui.call("ping")
 
 
@@ -378,8 +378,8 @@ def test_a_window_handle_that_does_not_exist_is_reported():
     pytest.importorskip("PySide6")
     if os.name != "nt":
         pytest.skip("handle checking is Windows-only")
-    from shellcentral.embed_client import ShellCentralError
-    with pytest.raises(ShellCentralError, match="no window with handle 1234567"):
+    from shellcentral.embed_client import NikShBridgeError
+    with pytest.raises(NikShBridgeError, match="no window with handle 1234567"):
         _launch(parent=1234567)
 
 
@@ -411,9 +411,9 @@ def test_a_host_that_reads_slowly_never_blocks_the_ui(bridge):
 
 
 def test_a_child_that_cannot_start_is_reported():
-    from shellcentral.embed_client import ShellCentralError, ShellCentralProcess
-    with pytest.raises(ShellCentralError, match="exited"):
-        ShellCentralProcess.launch(command=[sys.executable, "-c", "import sys; "
+    from shellcentral.embed_client import NikShBridgeError, NikShBridgeProcess
+    with pytest.raises(NikShBridgeError, match="exited"):
+        NikShBridgeProcess.launch(command=[sys.executable, "-c", "import sys; "
                                         "sys.stderr.write('broken install'); sys.exit(3)"],
                                timeout=20)
 
@@ -429,7 +429,7 @@ def test_lives_inside_a_tk_window_and_follows_it(tmp_path):
     import ctypes
     import tkinter as tk
     from ctypes import wintypes
-    from shellcentral.embed_client import ShellCentralProcess
+    from shellcentral.embed_client import NikShBridgeProcess
     user32 = ctypes.WinDLL("user32")
     user32.GetParent.argtypes = [wintypes.HWND]
     user32.GetParent.restype = wintypes.HWND
@@ -455,7 +455,7 @@ def test_lives_inside_a_tk_window_and_follows_it(tmp_path):
     env.pop("QT_QPA_PLATFORM", None)
     env["PYTHONPATH"] = ROOT
     command = os.environ.get("SHELLCENTRAL_TEST_EXE")
-    gui = ShellCentralProcess.launch(parent=box.winfo_id(), env=env, cwd=ROOT,
+    gui = NikShBridgeProcess.launch(parent=box.winfo_id(), env=env, cwd=ROOT,
                                  command=[command] if command else None)
     try:
         pump(1.0)

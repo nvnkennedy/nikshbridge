@@ -18,7 +18,7 @@ from ctypes import wintypes as w
 if os.environ.get("HOST_QT"):
     __import__(os.environ["HOST_QT"] + ".QtWidgets")
 from shellcentral import embed_qt                                    # noqa: E402
-from shellcentral.embed_qt import QtCore, QtWidgets, ShellCentralHost  # noqa: E402
+from shellcentral.embed_qt import QtCore, QtWidgets, NikShBridgeHost  # noqa: E402
 
 u = ctypes.WinDLL("user32")
 k = ctypes.WinDLL("kernel32")
@@ -153,7 +153,7 @@ def main(hosting, hold):
     win.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, True)   # until it is in front
     entry = QtWidgets.QLineEdit()
     tabs = QtWidgets.QTabWidget()
-    view = ShellCentralHost(hosting=hosting, theme="dark", autostart=False)
+    view = NikShBridgeHost(hosting=hosting, theme="dark", autostart=False)
     tabs.addTab(view, "NikShBridge")
     tabs.addTab(QtWidgets.QLabel("another page"), "Other")
     box = QtWidgets.QWidget()

@@ -121,7 +121,7 @@ def open_session(central, server):
 @pytest.mark.parametrize("theme_of_tool", ["own", "inherit"])
 def test_soak_inside_a_host(qapp, quiet_settings, flooding, host_styles, theme_of_tool,
                             monkeypatch):
-    from shellcentral.gui import ShellCentralWidget, qtutil
+    from shellcentral.gui import NikShBridgeWidget, qtutil
     errors = []                          # what escapes a slot ends here
     monkeypatch.setattr(sys, "excepthook", lambda *exc: errors.append(repr(exc[1])))
     dice = random.Random(20261212)
@@ -138,7 +138,7 @@ def test_soak_inside_a_host(qapp, quiet_settings, flooding, host_styles, theme_o
     slowest, grids = 0.0, 0
     try:
         for turn in range(ROUNDS):
-            central = ShellCentralWidget(page, theme="dark" if theme_of_tool == "own" else "inherit")
+            central = NikShBridgeWidget(page, theme="dark" if theme_of_tool == "own" else "inherit")
             layout.addWidget(central)
             sessions = [open_session(central, flooding) for _ in range(2)]
             sessions.append(central.open_local_terminal())

@@ -166,14 +166,14 @@ def test_view_sessions_and_its_keys_do_the_same(window):
 def slot_failures(widths=(617, 700, 800, 1001, 1120)):
     """Inside a host, in its slot: the list open and closed, the start page and a
     session open. What is wider than the slot, outside the window or cut off."""
-    from shellcentral.gui import ShellCentralWidget
+    from shellcentral.gui import NikShBridgeWidget
     failures = []
     settings.save({"sessions_shown": True})
     for width in widths:
         slot = QWidget()
         lay = QVBoxLayout(slot)
         lay.setContentsMargins(0, 0, 0, 0)
-        widget = ShellCentralWidget(slot)
+        widget = NikShBridgeWidget(slot)
         lay.addWidget(widget)
         slot.resize(width, 460)
         slot.show()

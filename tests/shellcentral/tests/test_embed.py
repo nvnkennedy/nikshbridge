@@ -1,4 +1,4 @@
-"""ShellCentralWidget: the whole GUI as a child widget of somebody else's
+"""NikShBridgeWidget: the whole GUI as a child widget of somebody else's
 application. Sessions run against the loopback SSH server."""
 
 from __future__ import annotations
@@ -69,11 +69,11 @@ def host(qapp):
 
 @pytest.fixture()
 def embed(host):
-    from shellcentral.gui import ShellCentralWidget, qtutil
+    from shellcentral.gui import NikShBridgeWidget, qtutil
     made = []
 
     def make(**options):
-        widget = ShellCentralWidget(host.centralWidget(), **options)
+        widget = NikShBridgeWidget(host.centralWidget(), **options)
         host.centralWidget().layout().addWidget(widget)
         made.append(widget)
         QApplication.processEvents()
@@ -767,9 +767,9 @@ def test_set_theme_is_the_users_choice_when_the_host_set_none(embed):
 
 
 def test_unknown_theme_is_refused_up_front(qapp):
-    from shellcentral.gui import ShellCentralWidget
+    from shellcentral.gui import NikShBridgeWidget
     with pytest.raises(ValueError, match="unknown theme"):
-        ShellCentralWidget(theme="nonsense")
+        NikShBridgeWidget(theme="nonsense")
 
 
 # ------------------------------------------------------------------ sessions
@@ -782,10 +782,10 @@ def test_a_host_that_deletes_the_widget_ends_every_session(ssh_server, host, qap
     """No shutdown() first: every open session ends and the host's theme choice
     goes, with no error (the first session's ``session_closed``, sent from a
     widget already half gone, raised and left the others as they were)."""
-    from shellcentral.gui import ShellCentralWidget, qtutil, theme
+    from shellcentral.gui import NikShBridgeWidget, qtutil, theme
     errors = []
     monkeypatch.setattr(sys, "excepthook", lambda *exc: errors.append(exc[1]))
-    turbo = ShellCentralWidget(host.centralWidget(), theme="light")
+    turbo = NikShBridgeWidget(host.centralWidget(), theme="light")
     sessions = [_connect(turbo, ssh_server), _connect(turbo, ssh_server),
                 turbo.open_local_terminal()]
     assert wait_until(lambda: all(s.state in ("connected", "open") for s in sessions))
@@ -943,10 +943,10 @@ def test_shutdown_closes_everything_and_is_final(ssh_server, embed):
 
 
 def _hosted(qapp, ssh_server):
-    from shellcentral.gui import ShellCentralWidget
+    from shellcentral.gui import NikShBridgeWidget
     parent = QWidget()
     QVBoxLayout(parent)
-    turbo = ShellCentralWidget(parent)
+    turbo = NikShBridgeWidget(parent)
     parent.layout().addWidget(turbo)
     session = _connect(turbo, ssh_server)
     assert wait_until(lambda: session.state == "connected")
@@ -990,8 +990,8 @@ def test_dropping_the_last_reference_to_a_parent_closes_the_sessions(qapp, ssh_s
 def test_a_parentless_widget_the_host_forgot_is_kept_alive(qapp, ssh_server):
     """Its sessions own running QThreads: collecting it would abort the process."""
     import gc
-    from shellcentral.gui import ShellCentralWidget, embed
-    turbo = ShellCentralWidget()
+    from shellcentral.gui import NikShBridgeWidget, embed
+    turbo = NikShBridgeWidget()
     session = _connect(turbo, ssh_server)
     assert wait_until(lambda: session.state == "connected")
     handler, key = session.handler, id(turbo)
@@ -1020,8 +1020,8 @@ def test_about_to_quit_is_hooked_once(qapp, embed):
 
 
 def test_close_event_on_a_stand_alone_widget_shuts_it_down(qapp):
-    from shellcentral.gui import ShellCentralWidget
-    turbo = ShellCentralWidget()
+    from shellcentral.gui import NikShBridgeWidget
+    turbo = NikShBridgeWidget()
     turbo.show()
     turbo.close()
     assert turbo.is_shut_down
@@ -1065,11 +1065,11 @@ def test_the_package_exports_the_api_without_importing_qt_eagerly():
     import subprocess
     code = ("import sys, shellcentral.gui; assert 'PySide6' not in sys.modules; "
             "from shellcentral.gui import settings; assert 'PySide6' not in sys.modules; "
-            "print(shellcentral.gui.ShellCentralWidget.__name__); assert 'PySide6' in sys.modules")
+            "print(shellcentral.gui.NikShBridgeWidget.__name__); assert 'PySide6' in sys.modules")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
                          text=True, timeout=60)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.strip() == "ShellCentralWidget"
+    assert out.stdout.strip() == "NikShBridgeWidget"
 
 
 def test_unknown_attribute_is_still_an_attribute_error():
@@ -1090,10 +1090,10 @@ def _public_names(cls):
 
 def test_every_public_name_is_in_the_reference():
     """EMBEDDING.md is the contract: it cannot drift from the code."""
-    from shellcentral.gui import EmbeddedSession, ShellCentralWidget
+    from shellcentral.gui import EmbeddedSession, NikShBridgeWidget
     with open(os.path.join(ROOT, "EMBEDDING.md"), encoding="utf-8") as fh:
         text = fh.read()
-    names = [n for cls in (ShellCentralWidget, EmbeddedSession) for n in _public_names(cls)]
+    names = [n for cls in (NikShBridgeWidget, EmbeddedSession) for n in _public_names(cls)]
     assert len(names) > 30
     missing = [n for n in names if f"`{n}" not in text]
     assert not missing, f"not documented in EMBEDDING.md: {missing}"

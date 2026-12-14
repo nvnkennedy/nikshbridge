@@ -460,14 +460,14 @@ def test_new_tab_adds_a_closable_file_browser_that_follows_reconnects(ssh_tab, m
     _, first = ssh_tab.connect_fake()
     extra = ssh_tab.add_files_tab("/var", str(tmp_path))
     index = ssh_tab.inner.indexOf(extra)
-    assert ssh_tab.inner.tabText(index) == "File transfer 2"
+    assert ssh_tab.inner.tabText(index) == "Files 2"
     assert ssh_tab.inner.currentWidget() is extra
     assert ssh_tab.inner.tabBar().tabButton(index, QTabBar.RightSide) is not None
     assert ssh_tab.inner.indexOf(ssh_tab.logs_tab) == index + 1   # Logs stays last
     # its own New tab opens a third, numbered on
     extra.new_tab_requested.emit("/", str(tmp_path))
     third = ssh_tab._more_files[-1]
-    assert ssh_tab.inner.tabText(ssh_tab.inner.indexOf(third)) == "File transfer 3"
+    assert ssh_tab.inner.tabText(ssh_tab.inner.indexOf(third)) == "Files 3"
 
     _, second = ssh_tab.connect_fake()                   # a reconnect
     assert sorted(id(page) for page, h in rebound if h is second) == \

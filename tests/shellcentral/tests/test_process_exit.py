@@ -95,7 +95,7 @@ def test_the_hosted_process_ended_while_a_worker_still_runs_exits_with_0(tmp_pat
     """The same for the process a host program starts: the host reads its exit
     code, and got the abort's."""
     pytest.importorskip("PySide6")
-    from shellcentral.embed_client import ShellCentralProcess
+    from shellcentral.embed_client import NikShBridgeProcess
     code = textwrap.dedent("""
         import sys
         from shellcentral.gui import app, control
@@ -108,7 +108,7 @@ def test_the_hosted_process_ended_while_a_worker_still_runs_exits_with_0(tmp_pat
         control.build_hosted = build
         sys.exit(app.main(sys.argv[1:]))
         """) % textwrap.indent(_PARK_A_WORKER.strip(), "    ")
-    gui = ShellCentralProcess.launch(command=[sys.executable, "-c", code],
+    gui = NikShBridgeProcess.launch(command=[sys.executable, "-c", code],
                                    env=child_env(tmp_path), cwd=ROOT)
     started = time.monotonic()
     returncode = gui.close(wait=0)
@@ -117,7 +117,7 @@ def test_the_hosted_process_ended_while_a_worker_still_runs_exits_with_0(tmp_pat
 
 
 def test_a_host_that_quits_while_a_connect_is_still_trying_ends_normally(tmp_path):
-    """A program with NikShBridge in its own window (ShellCentralWidget) quit
+    """A program with NikShBridge in its own window (NikShBridgeWidget) quit
     while an SSH tab was still connecting to a machine that did not answer:
     the connect went on, and Qt aborted the host's process at its end."""
     pytest.importorskip("PySide6")
@@ -132,9 +132,9 @@ def test_a_host_that_quits_while_a_connect_is_still_trying_ends_normally(tmp_pat
         threading.Thread(target=lambda: [held.append(silent.accept()) for _ in range(5)],
                          daemon=True).start()
         app = QApplication([])
-        from shellcentral.gui.embed import ShellCentralWidget
+        from shellcentral.gui.embed import NikShBridgeWidget
         window = QMainWindow()
-        widget = ShellCentralWidget()
+        widget = NikShBridgeWidget()
         window.setCentralWidget(widget)
         window.show()
         widget.connect_ssh("127.0.0.1", port=silent.getsockname()[1], username="u",
@@ -187,9 +187,9 @@ def test_a_window_deleted_at_once_does_not_report_on_its_deleted_self(tmp_path):
         from PySide6.QtWidgets import QApplication
         app = QApplication([])
         from shellcentral.gui import settings
-        from shellcentral.gui.embed import ShellCentralWidget
+        from shellcentral.gui.embed import NikShBridgeWidget
         settings.save_problem = "settings.json could not be read (locked)"
-        widget = ShellCentralWidget()
+        widget = NikShBridgeWidget()
         widget.shutdown()
         widget.deleteLater()
         app.sendPostedEvents(None, QEvent.DeferredDelete)

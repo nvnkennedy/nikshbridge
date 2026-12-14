@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QLabel, QMessageBox
 from .. import __version__
 from . import theme
 
-PROJECT_URL = "https://github.com/nvnkennedy/shellcentral"
+PROJECT_URL = "https://github.com/nvnkennedy/nikshbridge"
 PYPI_PROFILE_URL = "https://pypi.org/user/nvnkennedy"
 LINKEDIN_URL = "https://www.linkedin.com/in/nvnkennedy"
 CREATED_BY = ("Created by Naveen Daniel Kennedy — Test Automation Lead & Architect, "

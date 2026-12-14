@@ -1,5 +1,5 @@
 """Regressions for the 2.1.0 review of the window and its hosts: the desktop
-window, ShellCentralWidget, the JSON control channel and its Python client, and the
+window, NikShBridgeWidget, the JSON control channel and its Python client, and the
 settings / sessions files they share. Each test names what used to go wrong."""
 
 from __future__ import annotations
@@ -71,10 +71,10 @@ def window(qapp):
 
 @pytest.fixture()
 def embed(qapp):
-    """ShellCentralWidgets on a host window's page, shut down afterwards."""
+    """NikShBridgeWidgets on a host window's page, shut down afterwards."""
     pytest.importorskip("pyte")
     from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
-    from shellcentral.gui import ShellCentralWidget, qtutil
+    from shellcentral.gui import NikShBridgeWidget, qtutil
     host = QMainWindow()
     page = QWidget()
     QVBoxLayout(page)
@@ -84,7 +84,7 @@ def embed(qapp):
     made = []
 
     def make(**options):
-        widget = ShellCentralWidget(page, **options)
+        widget = NikShBridgeWidget(page, **options)
         page.layout().addWidget(widget)
         made.append(widget)
         QApplication.processEvents()     # its start-up report runs now, not mid-test
@@ -136,8 +136,8 @@ def bridge(qapp):
     pytest.importorskip("pyte")
     from shellcentral.gui import qtutil
     from shellcentral.gui.control import ControlBridge
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget()
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget()
     out = _Out()
     b = ControlBridge(widget, out)
     b.request, b.out = _requester(b), out
@@ -805,8 +805,8 @@ def test_an_unreadable_sessions_file_is_set_aside_once_not_per_poll(embed, monke
 
 
 # ------------------------------------------------------------------ 14: the Python client
-class _FakeShellCentral:
-    """Just enough of an NikShBridge process for ShellCentralProcess: it answers ping at
+class _FakeNikShBridge:
+    """Just enough of an NikShBridge process for NikShBridgeProcess: it answers ping at
     once and stays silent to anything else; the test sends its events."""
 
     def __init__(self):
@@ -850,9 +850,9 @@ class _FakeShellCentral:
 def test_a_callback_can_call_shellcentral():
     """Callbacks ran on the reader thread, which alone delivers answers: a call()
     from an on_event or call_async callback waited the whole timeout, then failed."""
-    from shellcentral.embed_client import ShellCentralError, ShellCentralProcess
-    fake = _FakeShellCentral()
-    gui = ShellCentralProcess(fake)
+    from shellcentral.embed_client import NikShBridgeError, NikShBridgeProcess
+    fake = _FakeNikShBridge()
+    gui = NikShBridgeProcess(fake)
     got, order, from_async, after_exit = [], [], [], []
 
     def on_event(event):
@@ -876,7 +876,7 @@ def test_a_callback_can_call_shellcentral():
     deadline = time.monotonic() + 5
     while not after_exit and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert after_exit and isinstance(after_exit[0], ShellCentralError)
+    assert after_exit and isinstance(after_exit[0], NikShBridgeError)
 
 
 # ------------------------------------------------------------------ quitting with unsaved edits
@@ -907,11 +907,11 @@ def test_confirm_close_for_hosts_includes_unsaved_editors(qapp, monkeypatch):
     import sys as _sys
     import types
     from PySide6.QtWidgets import QMessageBox
-    from shellcentral.gui import ShellCentralWidget
+    from shellcentral.gui import NikShBridgeWidget
     monkeypatch.setitem(_sys.modules, "shellcentral.gui.remote_edit",
                         types.SimpleNamespace(unsaved_editors=lambda: ["editor"]))
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
-    turbo = ShellCentralWidget()
+    turbo = NikShBridgeWidget()
     try:
         assert turbo.confirm_close() is False          # no session, but an edit
     finally:

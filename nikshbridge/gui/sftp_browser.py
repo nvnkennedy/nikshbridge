@@ -47,11 +47,11 @@ _COLUMNS = ("Name", "Size", "Date Modified", "Permissions", "Owner")
 DIR_SIZE = "<DIR>"       # what a folder shows in the Size column
 # what a drag out of the remote list carries: the names of the dragged entries,
 # one per line (the local pane turns a drop of this into downloads)...
-REMOTE_MIME = "application/x-shellcentral-remote"
+REMOTE_MIME = "application/x-nikshbridge-remote"
 # ...and where they are: "<browser token>\n<folder>". The names mean nothing
 # without it — in split view, ECU B's rows dropped on ECU A's local pane were
 # looked up in A's folder, and A's file of that name was downloaded.
-REMOTE_SOURCE_MIME = "application/x-shellcentral-remote-source"
+REMOTE_SOURCE_MIME = "application/x-nikshbridge-remote-source"
 _PROGRESS_EVERY = 0.1    # s between progress signals: a fast link calls back
                          # thousands of times a second, a label needs ~10
 _CLOSE_WAIT = 2.0        # s a closing browser lets a busy worker finish before

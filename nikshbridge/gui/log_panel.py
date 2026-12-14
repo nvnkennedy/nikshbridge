@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QGroupBox, QVBoxLayout, QHBoxLayout, QPushButton,
 
 from . import theme
 
-DOCS_URL = "https://pypi.org/project/shellcentral/"
+DOCS_URL = "https://pypi.org/project/nikshbridge/"
 
 # severity rank used by the level filter
 _RANK = {"DEBUG": 0, "INFO": 1, "SUCCESS": 1, "OK": 1,

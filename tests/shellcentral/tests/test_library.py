@@ -149,7 +149,7 @@ def test_update_script_waits_pins_verifies_and_quotes():
     script = update.build_update_script(r"C:\Users\O'Brien\py\python.exe", "1.7.0",
                                         r"C:\app\shellcentral-gui.exe", 4242)
     assert "Wait-Process -Id 4242" in script
-    assert "'shellcentral==1.7.0'" in script
+    assert "'nikshbridge==1.7.0'" in script
     assert "shellcentral.__version__" in script
     assert r"'C:\Users\O''Brien\py\python.exe'" in script
     assert "Start-Sleep" not in script

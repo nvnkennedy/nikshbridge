@@ -144,7 +144,7 @@ def test_a_pc_that_cannot_shows_the_way_that_works(dialog, monkeypatch):
     d.remote_desktop.click()
     d.copy.click()
     assert opened == ["BENCH-PC"]
-    assert copied == ["python -m pip install -U shellcentral\npython -m shellcentral setup-server"]
+    assert copied == ["python -m pip install -U nikshbridge\npython -m nikshbridge ssh setup-server"]
     d.reconnect.click()
     assert d.result() == d.RECONNECT
 

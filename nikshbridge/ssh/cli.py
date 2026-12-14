@@ -1,10 +1,10 @@
 """
 Standalone command-line entry point.
 
-    python -m shellcentral run   --host H --user U [--domain CORP] CMD...
-    python -m shellcentral push  --host H --user U LOCAL REMOTE [--recursive]
-    python -m shellcentral pull  --host H --user U REMOTE LOCAL [--recursive]
-    python -m shellcentral info  --host H --user U
+    nikshbridge ssh run   --host H --user U [--domain CORP] CMD...
+    nikshbridge ssh push  --host H --user U LOCAL REMOTE [--recursive]
+    nikshbridge ssh pull  --host H --user U REMOTE LOCAL [--recursive]
+    nikshbridge ssh info  --host H --user U
 
 Credentials (password never echoed, never stored in plaintext):
     --password           prompt interactively (hidden)
@@ -34,7 +34,7 @@ from .engine.exceptions import SSHError
 from ..results import CommandResult, TransferResult
 
 # NB: .core (and with it paramiko, ~0.5 s to import) is imported inside
-# _connect(), not here — this module also hosts the `shellcentral-gui` entry point,
+# _connect(), not here — this module also hosts the `nikshbridge ssh gui` entry point,
 # which must not pay for paramiko before the window is on screen.
 
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -225,11 +225,11 @@ def launch_setup_server(install_pip: bool = False, port: int = 22) -> bool:
         return False
 
 
-DOCS_URL = "https://pypi.org/project/shellcentral/"
+DOCS_URL = "https://pypi.org/project/nikshbridge/"
 
 
 def open_docs(argv=None) -> int:
-    """Console entry point (`shellcentral-docs`): open the rendered docs in a
+    """Console entry point (`nikshbridge ssh docs`): open the rendered docs in a
     browser, falling back to the README bundled in the package."""
     import webbrowser
     try:
@@ -355,7 +355,7 @@ def shortcut_spec() -> dict:
     ``target``, ``args``, ``workdir``, ``icon`` — every one a file that outlasts
     this process and an update.
 
-    * a pip install: ``pythonw -m shellcentral.bundled``, which starts the bundled
+    * a pip install: ``pythonw -m nikshbridge``, which starts the bundled
       app (a program of its own, its icon in Task Manager) of whatever version
       is installed then, or the GUI from source where there is no bundled app;
       the icon is the package's;
@@ -426,8 +426,8 @@ def _shortcut_broken(info: dict) -> bool:
 
 
 def _module_and_rest(args) -> tuple:
-    """A shortcut's arguments as ("-m module", the rest): '-m shellcentral.gui
-    --theme light' -> ('-m shellcentral.gui', '--theme light')."""
+    """A shortcut's arguments as ("-m module", the rest): '-m nikshbridge
+    --theme light' -> ('-m nikshbridge', '--theme light')."""
     words = (args or "").split(None, 2)
     if len(words) >= 2 and words[0] == "-m":
         return " ".join(words[:2]), (words[2] if len(words) > 2 else "")
@@ -466,7 +466,7 @@ def refresh_shortcuts(name: str = "NikShBridge") -> list:
         module, rest = _module_and_rest(info.get("args"))
         if _shortcut_broken(info):
             wrote = _write_shortcut(path, spec)
-        elif same_python and module != spec["args"] and spec["args"] == "-m shellcentral.bundled":
+        elif same_python and module != spec["args"] and spec["args"] == "-m nikshbridge":
             wrote = _write_shortcut(path, dict(spec, args=f"{spec['args']} {rest}".strip()))
         elif info.get("app_id") != bundled.APP_ID:
             wrote = _write_shortcut(path, {key: info.get(key) or ""
@@ -492,7 +492,7 @@ def ensure_shortcuts(name: str = "NikShBridge") -> bool:
 
 
 def create_shortcut(argv=None) -> int:
-    """Console entry point (`shellcentral-shortcut`)."""
+    """Console entry point (`nikshbridge ssh shortcut`)."""
     if os.name != "nt":
         print("Shortcut creation is Windows-only.", file=sys.stderr)
         return 2
@@ -505,7 +505,7 @@ def create_shortcut(argv=None) -> int:
 
 def launch_gui(argv=None, bundled_app=True) -> int:
     """
-    Console entry point (`shellcentral-gui`): launch the Qt (PySide6) application.
+    Console entry point (`nikshbridge ssh gui`): launch the Qt (PySide6) application.
 
     Runs from SOURCE when PySide6 is importable (on Windows pip installs it with
     the package). Without it (a Windows with no PySide6 wheels: 32-bit Python,
@@ -535,21 +535,21 @@ def launch_gui(argv=None, bundled_app=True) -> int:
             print(f"The bundled app could not be started: {exc}", file=sys.stderr)
             return 1
     print("The GUI needs PySide6 (or the bundled Windows app). On a platform "
-          "with PySide6 wheels: pip install \"shellcentral[gui]\".", file=sys.stderr)
+          "with PySide6 wheels: pip install \"nikshbridge\".", file=sys.stderr)
     return 1
 
 
 def setup_server_main(argv=None) -> int:
     """
-    Console entry point (`shellcentral-setup`): run the bundled PowerShell script
+    Console entry point (`nikshbridge ssh setup`): run the bundled PowerShell script
     that installs & starts OpenSSH Server, opens the firewall, and optionally
     pip-installs the package. Self-elevates to Administrator. Windows only.
 
     Any extra args are forwarded to the script, e.g.:
-        shellcentral-setup --InstallPip --Port 22
+        nikshbridge ssh setup-server --InstallPip --Port 22
     """
     if os.name != "nt":
-        print("shellcentral-setup only runs on Windows (it sets up OpenSSH Server).",
+        print("It only runs on Windows (it sets up OpenSSH Server).",
               file=sys.stderr)
         return 2
     script = _setup_script_path()
@@ -586,7 +586,7 @@ def _add_conn_args(p: argparse.ArgumentParser) -> None:
                         "SHELLCENTRAL_PASSWORD in the environment also works)")
     g.add_argument("--use-stored", action="store_true",
                    help="read password from the OS credential vault")
-    g.add_argument("--service", default="shellcentral",
+    g.add_argument("--service", default="nikshbridge",
                    help="credential-vault namespace")
     g.add_argument("--passwordless", action="store_true",
                    help="keys / agent only; never send a password")
@@ -624,7 +624,7 @@ def _resolve_password(args, login_user: str, host: str | None) -> Secret | None:
         if sec is None:
             raise _UsageError(
                 f"No stored credential for {login_user!r} on {host!r} in "
-                f"service {args.service!r}. Save one with: shellcentral "
+                f"service {args.service!r}. Save one with: nikshbridge ssh "
                 f"store-credential --user {login_user} --host {host}")
         return sec
     if args.password:
@@ -704,7 +704,7 @@ def _saved_session(name: str) -> dict:
     session = SessionStore().get(name)
     if session is None:
         raise _UsageError(f"No saved session named {name!r}. "
-                          f"`shellcentral sessions` lists them.")
+                          f"`nikshbridge ssh sessions` lists them.")
     if session.get("type") == "serial" and not session.get("via_ssh"):
         raise _UsageError(f"{name!r} is a local serial session, not an SSH one.")
     return session
@@ -773,7 +773,7 @@ def _build_config(args) -> SSHConfig:
 
 def _command_line(words) -> str:
     """The remote command from a REMAINDER argument. argparse keeps the "--" that
-    ends the options (`shellcentral run --host h -- ls -la`), which would otherwise
+    ends the options (`nikshbridge ssh run --host h -- ls -la`), which would otherwise
     be sent to the remote host as part of the command."""
     words = list(words or [])
     if words[:1] == ["--"]:
@@ -851,11 +851,11 @@ def build_parser() -> argparse.ArgumentParser:
     """The whole command line. CLI.md documents exactly this (a test compares
     the two), so a new command or flag belongs in both."""
     parser = argparse.ArgumentParser(
-        prog="shellcentral", description="Extensive SSH/SFTP/SCP handler CLI",
+        prog="nikshbridge ssh", description="Extensive SSH/SFTP/SCP handler CLI",
         epilog="Exit codes: 0 ok, 1 failed, 2 usage, 130 interrupted; `run` "
                "returns the remote command's exit code.")
     parser.add_argument("-V", "--version", action="version",
-                        version=f"shellcentral {__version__}")
+                        version=f"nikshbridge {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     # store-credential (no connection)
@@ -865,7 +865,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--host", default=None,
                     help="store it for this host only (recommended); without it "
                          "the entry is shared by every host for that user")
-    sc.add_argument("--service", default="shellcentral")
+    sc.add_argument("--service", default="nikshbridge")
 
     p_run = sub.add_parser(
         "run", help="execute a remote command (arguments are joined with "
@@ -950,7 +950,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "SHELLCENTRAL_PASSWORD in the environment also works)")
     p_inst.add_argument("--use-stored", action="store_true",
                         help="read the password from the OS credential vault")
-    p_inst.add_argument("--service", default="shellcentral",
+    p_inst.add_argument("--service", default="nikshbridge",
                         help="credential-vault namespace")
     p_inst.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
                         help="how long the remote install step may run "
@@ -970,7 +970,7 @@ def build_parser() -> argparse.ArgumentParser:
                              help="install & start OpenSSH Server on THIS Windows "
                                   "machine (self-elevates to Administrator)")
     p_setup.add_argument("--install-pip", action="store_true",
-                         help="also pip-install shellcentral[winrm]")
+                         help="also pip-install nikshbridge[ssh]")
     p_setup.add_argument("--port", type=int, default=22)
 
     # --- more remote commands ---
@@ -1027,7 +1027,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_key = sub.add_parser("keygen", help="generate an RSA key pair (FILE and FILE.pub)")
     p_key.add_argument("path", help="private-key file to write")
     p_key.add_argument("--bits", type=int, default=3072)
-    p_key.add_argument("--comment", default="shellcentral")
+    p_key.add_argument("--comment", default="nikshbridge")
     p_key.add_argument("--passphrase-stdin", action="store_true",
                        help="read a passphrase for the key from standard input")
     p_key.add_argument("--force", action="store_true",
@@ -1040,11 +1040,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     from ..gui.options import add_gui_options
     add_gui_options(sub.add_parser(
-        "gui", help="open the graphical app (same as shellcentral-gui), or run it "
+        "gui", help="open the graphical app (same as nikshbridge ssh gui), or run it "
                     "inside another application with --embed / --control"))
-    sub.add_parser("docs", help="open the documentation (same as shellcentral-docs)")
+    sub.add_parser("docs", help="open the documentation (same as nikshbridge ssh docs)")
     sub.add_parser("shortcut", help="create Desktop / Start-Menu shortcuts "
-                                    "(same as shellcentral-shortcut; Windows)")
+                                    "(same as nikshbridge ssh shortcut; Windows)")
     sub.add_parser("version", help="print the version (same as --version)")
     return parser
 
@@ -1073,7 +1073,7 @@ def _setting_value(field: dict, text: str):
 
 
 def _settings(args) -> int:
-    """`shellcentral settings`: the GUI's settings without the GUI (no Qt needed).
+    """`nikshbridge ssh settings`: the GUI's settings without the GUI (no Qt needed).
     A password is never printed, only whether one is set."""
     from ..gui import settings_api
     fields = {f["key"]: f for s in settings_api.schema()["sections"] for f in s["fields"]}
@@ -1129,7 +1129,7 @@ def _main(argv=None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.cmd == "version":
-        print(f"shellcentral {__version__}")
+        print(f"nikshbridge {__version__}")
         return 0
     if args.cmd == "gui":
         from ..gui import options as gui_options
@@ -1151,7 +1151,7 @@ def _main(argv=None) -> int:
         if args.json:
             print(json.dumps(rows, indent=2))
         elif not rows:
-            print("No saved sessions. Create one in the GUI (shellcentral gui).",
+            print("No saved sessions. Create one in the GUI (nikshbridge).",
                   file=sys.stderr)
         else:
             for r in rows:
@@ -1197,10 +1197,10 @@ def _main(argv=None) -> int:
         elif latest is None:
             print("Could not reach PyPI to check for updates.", file=sys.stderr)
         elif newer:
-            print(f"shellcentral {latest} is available (installed: {__version__}). "
-                  f"Update with: pip install -U shellcentral")
+            print(f"nikshbridge {latest} is available (installed: {__version__}). "
+                  f"Update with: pip install -U nikshbridge")
         else:
-            print(f"shellcentral {__version__} is the latest version.")
+            print(f"nikshbridge {__version__} is the latest version.")
         return 1 if latest is None else 0
 
     # setup-server takes no connection args and runs the bundled PowerShell script
@@ -1394,7 +1394,7 @@ def _main(argv=None) -> int:
                         break
             if not public:
                 raise _UsageError("no public key found; pass --public-key FILE "
-                                  "(create one with: shellcentral keygen FILE).")
+                                  "(create one with: nikshbridge ssh keygen FILE).")
             if not ssh.copy_id(public_key_file=public):
                 print("The remote host did not accept the key install.",
                       file=sys.stderr)

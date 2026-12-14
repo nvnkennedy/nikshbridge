@@ -412,8 +412,8 @@ def test_cancel_stops_the_work_shown_when_it_was_pressed(window):
 def test_show_log_is_offered_only_while_the_log_is_the_windows(qapp):
     """A host that turned the log off: Show log on a card opened it anyway, and
     with its chip hidden the user could not close it again."""
-    from shellcentral.gui.embed import ShellCentralWidget
-    widget = ShellCentralWidget(log_dock=False)
+    from shellcentral.gui.embed import NikShBridgeWidget
+    widget = NikShBridgeWidget(log_dock=False)
     try:
         host = widget.main_window._toasts
         assert host.show_log is None

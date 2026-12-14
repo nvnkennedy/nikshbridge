@@ -102,3 +102,45 @@ def test_closing_while_it_connects_leaves_no_worker(gui, ssh_session, monkeypatc
         widget.close_session()
         widget.deleteLater()
     assert gui(lambda: made and not any(w.alive for w in made), 20)
+
+
+# ---- serial: a port whose lines are joined, so what is sent comes back ----
+@pytest.fixture
+def joined_port(monkeypatch):
+    from nikshbridge.worker import client
+    monkeypatch.setattr(client, "_START", "import serial; serial.Serial = lambda port, baud, **kw: serial.serial_for_url('loop://', baud, **kw); "
+                        + client._START)
+
+
+def test_a_serial_port_in_its_worker(gui, joined_port):
+    from nikshbridge.ssh.gui.session_widgets import SerialSessionWidget
+    widget = SerialSessionWidget({"name": "Boot", "type": "serial", "device": "COM5", "baud": 115200})
+    said = []
+    widget.connected.connect(lambda ok, _msg: said.append(ok))
+    widget.resize(900, 600)
+    widget.show()
+    assert gui(lambda: said) and said == [True]
+    assert isinstance(widget.handler, core._SerialHandler)
+    widget._send(b"one and another\r")
+    assert gui(lambda: "one and another" in text_of(widget.term))
+    worker = widget.handler.worker
+    worker.process.kill()
+    assert gui(lambda: said == [True, False]), "a port whose worker is gone still says it is open"
+    widget.close_session()
+    assert gui(lambda: not worker.alive)
+
+
+def test_the_logs_page_follows_and_stops(session, gui):
+    widget = session()
+    logs = widget.logs_tab
+    widget.inner.setCurrentWidget(logs)
+    assert gui(lambda: logs.handler is not None)
+    edit = next(getattr(logs, n) for n in ("cmd", "command", "cmd_edit", "source") if hasattr(logs, n))
+    (edit.setEditText if hasattr(edit, "setEditText") else edit.setText)("echo hello")
+    logs._start()
+    assert gui(lambda: "ok" in logs.view.toPlainText()), logs.view.toPlainText()
+    (edit.setEditText if hasattr(edit, "setEditText") else edit.setText)("hang")
+    logs._start()
+    gui(lambda: False, 1)
+    logs._stop()
+    assert gui(lambda: not logs._running(logs._stopping), 10)

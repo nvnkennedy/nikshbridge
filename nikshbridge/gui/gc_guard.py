@@ -11,7 +11,7 @@ crash "sometimes" while output comes in.
 :func:`install` switches the automatic collection off and runs the same
 generations from a timer on the GUI thread. NikShBridge does that in every
 process of its own (the desktop app, and ``--embed`` / ``--control``). In a host
-program that has :class:`~shellcentral.gui.ShellCentralWidget` in its own process,
+program that has :class:`~shellcentral.gui.NikShBridgeWidget` in its own process,
 the collector is the host's: it calls :func:`install` itself, once its
 QApplication exists, if it wants this too.
 """

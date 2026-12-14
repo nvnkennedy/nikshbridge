@@ -249,14 +249,14 @@ def desktop_window():
 def host_window():
     """A host application's window: menu bar, tool bar, status bar, and SSH
     Central in the middle."""
-    from shellcentral.gui import ShellCentralWidget
+    from shellcentral.gui import NikShBridgeWidget
     host = QMainWindow()
     host.menuBar().addMenu("File")
     tools = QToolBar("tools")
     tools.addAction("Run")
     host.addToolBar(tools)
     host.setStatusBar(QStatusBar())
-    widget = ShellCentralWidget(host)
+    widget = NikShBridgeWidget(host)
     host.setCentralWidget(widget)
     host.show()
     QTest.qWait(20)
@@ -473,11 +473,11 @@ def test_a_host_with_its_own_look_cuts_nothing(tmp_path, scale):
 
 
 def inherit_failures():
-    from shellcentral.gui import ShellCentralWidget
+    from shellcentral.gui import NikShBridgeWidget
     failures = []
     for saved in (0, 4):
         host = QMainWindow()
-        widget = ShellCentralWidget(host, theme="inherit")
+        widget = NikShBridgeWidget(host, theme="inherit")
         host.setCentralWidget(widget)
         widget._win.store.sessions = some_sessions(saved)
         widget._win.refresh_sessions()

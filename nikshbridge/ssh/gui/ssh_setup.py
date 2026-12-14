@@ -16,8 +16,8 @@ from ...gui import glyphs, qtutil, theme
 
 WINRM_PORT = 5985
 # what to run on the PC itself, in PowerShell
-SETUP_COMMANDS = ("python -m pip install -U shellcentral\n"
-                  "python -m shellcentral setup-server")
+SETUP_COMMANDS = ("python -m pip install -U nikshbridge\n"
+                  "python -m nikshbridge ssh setup-server")
 
 
 def winrm_answers(host: str) -> bool:
