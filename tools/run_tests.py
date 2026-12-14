@@ -80,7 +80,7 @@ def main(args):
     began, failed, count = time.monotonic(), [], 0
 
     def batch(files):
-        home = tempfile.mkdtemp(prefix="nsb-run-")
+        home = tempfile.mkdtemp(prefix="nikshbridge-run-")
         try:
             done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--no-header", "--tb=short", *more, *files],
                                   cwd=ROOT, env=environment(home), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

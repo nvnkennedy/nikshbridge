@@ -998,7 +998,14 @@ def _get_stoppable(sftp, remote: str, local: str, callback) -> None:
             try:
                 size = 0
                 while True:
-                    data = fr.read(_CHUNK)
+                    # never past the end in one read: once everything is there, the
+                    # read-ahead is told so. Its thread may be late to say it is
+                    # done, and the read for the end then waited for an answer to
+                    # a request nobody had sent, until the time limit
+                    left = file_size - size
+                    if ahead is not None and left <= 0:
+                        ahead.stop()
+                    data = fr.read(min(_CHUNK, left) if left > 0 else _CHUNK)
                     fl.write(data)
                     size += len(data)
                     if not data:
