@@ -171,7 +171,7 @@ function Find-Python {
         }
     }
     foreach ($one in $all) {
-        try { $said = (& $one -c "import sys; print('PY', sys.version_info >= (3, 8))" 2>$null | Out-String) } catch { $said = '' }
+        try { $said = (& $one -c "import sys; print('PY', sys.version_info >= (3, 10))" 2>$null | Out-String) } catch { $said = '' }
         if ($said -match 'PY True') { return $one }
     }
 }
