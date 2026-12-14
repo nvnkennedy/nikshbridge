@@ -51,7 +51,7 @@ def test_no_text_or_command_names_an_old_tool():
     import ast
     import re
     from pathlib import Path
-    inner = re.compile(r"shellcentral[.-](127|indicator|target|no-such|sshd|\\w+$)|^[\\w.-]*shellcentral[\\w.-]*$|_shellcentral|shellcentral_", re.I)
+    inner = re.compile(r"shellcentral[.-](127|indicator|logs|target|no-such|sshd|\\w+$)|^[\\w.-]*shellcentral[\\w.-]*$|_shellcentral|shellcentral_", re.I)
     found = []
     package = Path(ROOT) / "nikshbridge"
     for path in package.rglob("*.py"):

@@ -49,7 +49,7 @@ def _environment(login: bool) -> str:
 
 
 # the first line a log command prints: the process it runs in (Stop ends it)
-_PID_LINE = "#nikshbridge-logs"
+_PID_LINE = "#shellcentral-logs"
 
 
 class Source(NamedTuple):

@@ -76,7 +76,12 @@
       ["github.com/nvnkennedy/shellcentral", "github.com/nvnkennedy/nikshbridge"],
       ["pypi.org/project/shellcentral", "pypi.org/project/nikshbridge"],
       ["pypi.org/pypi/shellcentral", "pypi.org/pypi/nikshbridge"],
-      ["shellcentral==", "nikshbridge=="]
+      ["shellcentral==", "nikshbridge=="],
+      ["import shellcentral; print(shellcentral.__version__)", "import nikshbridge; print(nikshbridge.__version__)"],
+      [
+        "\"shellcentral.__version__\"",
+        "\"nikshbridge.__version__\""
+      ]
     ],
     "map": [
       ["shellcentral/README.md", false],
