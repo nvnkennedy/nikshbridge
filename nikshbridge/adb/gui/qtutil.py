@@ -6,6 +6,8 @@ from PySide6.QtCore import (QEvent, QEasingCurve, QPropertyAnimation, QRect, QSi
                             QTimer, Signal)
 from PySide6.QtWidgets import QFrame, QSizePolicy, QStackedWidget, QTabWidget
 
+from ...gui.qtutil import while_wanted
+
 # Threads parked here stay referenced until they finish, so their QThread C++
 # object is never destroyed mid-run (which hard-crashes Qt with
 # "QThread: Destroyed while thread is still running").
@@ -407,9 +409,9 @@ def run_job(jobs, fn, on_done=None, on_fail=None):
     """
     job = FunctionThread(fn)
     if on_done is not None:
-        job.done.connect(on_done)
+        job.done.connect(while_wanted(on_done, job, jobs))
     if on_fail is not None:
-        job.fail.connect(on_fail)
+        job.fail.connect(while_wanted(on_fail, job, jobs))
 
     def _forget(j=job):
         try:

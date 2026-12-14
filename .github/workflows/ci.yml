@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ inputs.ref || github.ref }}
+  group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -26,3 +26,20 @@ def test_the_servers_starter_is_kept_until_it_has_ended(gui, monkeypatch):
     go_on.set()
     assert gui(lambda: not [t for t in qtutil._parked if isinstance(t, Slow)])
     watch.stop()
+
+
+def test_a_result_that_arrives_after_the_page_closed_is_dropped(gui):
+    """The worker has sent it, the page closes before it is read: it used to reach the deleted page."""
+    from nikshbridge.adb.gui import qtutil as adb_qtutil
+    from nikshbridge.gui import qtutil
+    for module, jobs in ((qtutil, set()), (adb_qtutil, [])):
+        got = []
+        job = module.run_job(jobs, lambda: 5, on_done=got.append)
+        assert job.wait(5000)                   # sent, and not read yet
+        module.close_jobs(jobs)
+        gui(lambda: False, seconds=0.3)
+        assert got == []
+        module.run_job(jobs, lambda: 5, on_done=got.append)
+        module.run_job(jobs, lambda: 6, on_done=lambda: got.append("no argument"))
+        module.run_job(jobs, lambda: 1 / 0, on_fail=got.append)
+        assert gui(lambda: len(got) == 3) and 5 in got and "no argument" in got

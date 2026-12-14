@@ -15,6 +15,7 @@ Three rules they exist to enforce:
 
 from __future__ import annotations
 
+import inspect
 import os
 import threading
 import time
@@ -227,14 +228,27 @@ class FunctionThread(QThread):
             self.done.emit(result)
 
 
+def while_wanted(call, thread, jobs):
+    """*call*, as long as *thread* is in *jobs*: a result that was on its way when the widget closed still arrives, and the widget may
+    be deleted by then."""
+    try:
+        inspect.signature(call).bind(None)
+        takes = 1
+    except TypeError:
+        takes = 0                            # (a slot may leave the result out)
+    except ValueError:
+        takes = 1
+    return lambda result=None: call(*(result,)[:takes]) if thread in jobs else None
+
+
 def run_job(jobs: set, fn, on_done=None, on_fail=None) -> FunctionThread:
     """Start *fn* on a worker thread tracked in *jobs* (a set owned by the
     widget). Call :func:`close_jobs` on that set when the widget closes."""
     thread = FunctionThread(fn)
     if on_done is not None:
-        thread.done.connect(on_done)
+        thread.done.connect(while_wanted(on_done, thread, jobs))
     if on_fail is not None:
-        thread.fail.connect(on_fail)
+        thread.fail.connect(while_wanted(on_fail, thread, jobs))
     jobs.add(thread)
     thread.finished.connect(lambda t=thread: jobs.discard(t))
     thread.start()
