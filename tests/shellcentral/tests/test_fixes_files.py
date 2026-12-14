@@ -349,7 +349,13 @@ def test_save_asks_when_the_file_changed_on_the_remote(remote, ssh_server, monke
     monkeypatch.setattr(QMessageBox, "question",
                         lambda *a, **k: (asked.append(a[2]), QMessageBox.No)[1])
     dialog.save()
-    assert wait_until(lambda: path.read_bytes() == b"again\n")
+
+    def content():
+        try:
+            return path.read_bytes()
+        except PermissionError:          # Windows, while the new file takes its place
+            return b""
+    assert wait_until(lambda: content() == b"again\n")
     assert not asked, "it asked about its own save"
     dialog.close()
 
