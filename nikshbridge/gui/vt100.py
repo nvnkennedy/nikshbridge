@@ -158,11 +158,14 @@ class _Pump(QObject):
     slice at a time, round-robin (starting with a different one each tick, so
     none is starved), until their backlogs are empty or the budget is spent."""
 
+    # ms between ticks; with a backlog the next one comes as soon as what the window has to do in between is done
+    _PACE, _HURRY = 33, 2
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._terms: list = []           # weak references: a deleted tab drops out
         self._views: list = []           # (weak) others that follow the text size
-        self._turn = 0
+        self._turn = self._undrawn = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         # a zoom is written to the settings once the wheel has stopped
@@ -200,7 +203,7 @@ class _Pump(QObject):
     def add(self, term) -> None:
         self._terms.append(weakref.ref(term))
         if not self._timer.isActive():
-            self._timer.start(33)
+            self._timer.start(self._PACE)
 
     def remove(self, term) -> None:
         self._terms = [ref for ref in self._terms if ref() not in (None, term)]
@@ -238,6 +241,13 @@ class _Pump(QObject):
                     out_of_time = True
                     break
             busy = more
+        pace = self._HURRY if out_of_time else self._PACE
+        if self._timer.interval() != pace:
+            self._timer.setInterval(pace)
+        # in a flood every third screenful is drawn: more than that nobody sees, and drawing takes as long as reading
+        self._undrawn = (self._undrawn + 1) % 3 if out_of_time else 0
+        if self._undrawn:
+            return
         for term in terms:
             try:
                 term._after_feed()

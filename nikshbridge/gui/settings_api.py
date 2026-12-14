@@ -76,6 +76,9 @@ def _sections():
                     "always tabs. Pinned: always side by side.",
                     choices=[{"value": value, "label": label}
                              for value, label in settings_mod.SESSIONS_LAYOUTS]),
+             _field("parts", "Parts in use", "list",
+                    "Which kinds of session are offered besides Console: \"adb\" and \"ssh\" "
+                    "(SSH and Serial). None: not chosen yet, all of them."),
              _field("sessions_shown", "Show the Sessions panel beside the page", "bool",
                     "As its handle and Ctrl+B leave it."),
              _field("term_font", "Terminal font", "font",

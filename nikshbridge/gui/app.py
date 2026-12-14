@@ -257,6 +257,8 @@ def main(argv=None):
 
     global _window
     _window = MainWindow()
+    if settings_mod.get("parts") is None:
+        _window.first_start()
     _window.show()
 
     # Run one-time housekeeping AFTER the window is on screen, so startup feels

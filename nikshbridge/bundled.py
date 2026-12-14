@@ -42,7 +42,7 @@ STAMP = "shellcentral-app.json"       # written last into a folder being unpacke
 SOURCE = "shellcentral-source.json"   # the Python and package that unpacked it
 # the GUI's AppUserModelID: the process sets it, the shortcuts carry it (so the
 # taskbar takes a running window and a pinned shortcut for the same app)
-APP_ID = "ShellCentral.Terminal.1"
+APP_ID = "NikShBridge.Window.1"
 _STALE_PART_S = 3600                # an unpacking folder this old was abandoned
 _RENAME_RETRIES = (0.1, 0.2, 0.4, 0.8, 1.5, 2.0, None)   # s between tries; None: give up
 

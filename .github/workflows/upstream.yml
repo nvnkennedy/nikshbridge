@@ -19,6 +19,7 @@ jobs:
       issues: write
     outputs:
       branch: ${{ steps.take.outputs.branch }}
+      commit: ${{ steps.take.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +38,7 @@ jobs:
     if: needs.take.outputs.branch != ''
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ needs.take.outputs.branch }}
+      ref: ${{ needs.take.outputs.commit }}
 
   finish:
     needs: [take, test]
@@ -57,6 +58,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ needs.take.outputs.branch }}
+          COMMIT: ${{ needs.take.outputs.commit }}
           RESULT: ${{ needs.test.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python tools/upstream_job.py finish

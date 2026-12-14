@@ -22,8 +22,8 @@ def about_html() -> str:
         return f'<a href="{url}" style="color:{colour}">{text}</a>'
     return (
         f"<p><b>NikShBridge {__version__}</b></p>"
-        "<p>SSH, serial and file transfer in one window, for embedded targets "
-        "and test benches.</p>"
+        "<p>Native Interface Kit for Shells &amp; Hardware: the console of this PC, phones and head units "
+        "over ADB, Linux and QNX over SSH, and serial ports in one window.</p>"
         f"<p>{CREATED_BY.replace('&', '&amp;')}<br>"
         f"{link(PYPI_PROFILE_URL, 'PyPI')} &nbsp;·&nbsp; {link(LINKEDIN_URL, 'LinkedIn')} "
         f"&nbsp;·&nbsp; {link(PROJECT_URL, 'GitHub')}</p>"

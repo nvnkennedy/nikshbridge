@@ -122,3 +122,103 @@ def test_open_and_save_only(window, monkeypatch):
     dialog.save_only.click()
     assert dialog.result() == 1 and not dialog.opens
     assert dialog.result_session()["name"] == "192.168.1.50"
+
+
+# ---- settings, parts ----
+def test_settings_have_the_pages_of_the_mock_and_keep_everything(window):
+    from nikshbridge.gui.settings_dialog import SettingsDialog
+    dialog = SettingsDialog(window)
+    assert [dialog.nav.item(i).text() for i in range(dialog.nav.count())] == ["Parts", "Look", "Terminal", "SSH and Serial", "Startup", "About"]
+    before = dict(settings.load())
+    settings.save(dialog.result_settings())
+    assert settings.load() == before
+    dialog.parts["adb"].setChecked(False)
+    assert dialog.result_settings()["parts"] == ["ssh"]
+    dialog.done(0)
+
+
+def test_the_first_start_asks_and_then_shows_the_start_page(window, gui):
+    page = window.first_start()
+    assert window._content.currentWidget() is page
+    page.tiles["ssh"].click()
+    assert window._content.currentWidget() is window._home and list(window._home.tiles) == ["local", "ssh", "serial"]
+    assert [row.source.isVisible() for row in window._new_rows[:4]] == [True, False, True, True]
+    settings.save({"parts": None})
+
+
+def test_a_session_keeps_its_own_jump_password_only_when_it_differs(window, monkeypatch):
+    """The shared jump password is not copied into each session: the copy would go stale."""
+    import keyring
+    vault = {}
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: vault.get(name))
+    monkeypatch.setattr(keyring, "set_password", lambda service, name, value: vault.__setitem__(name, value))
+    monkeypatch.setattr(keyring, "delete_password", lambda service, name: vault.pop(name, None))
+    from nikshbridge.gui import main_window
+    from nikshbridge.gui.sessions import SessionStore
+    settings.set_jump_password("shared-pw")
+    settings.save({"jump_host": "j", "jump_user": ""})
+    opened, current = [], {}
+    monkeypatch.setattr(window, "open_session_config", lambda s, pw="", jpw="": opened.append((s["name"], jpw)))
+
+    class Dialog(main_window.SessionDialog):
+        def exec(self):
+            return 1
+
+        def result_session(self):
+            return dict(current["session"])
+
+        def jump_password_value(self):
+            return current["entered"]
+    monkeypatch.setattr(main_window, "SessionDialog", Dialog)
+    for name, use_jump, entered, stored, used in (("plain", False, "shared-pw", None, ""), ("hop", True, "shared-pw", None, "shared-pw"),
+                                                  ("own", True, "own-pw", "own-pw", "own-pw")):
+        current.update(session={"name": name, "type": "ssh", "host": "h", "use_jump": use_jump, "jhost": "j"}, entered=entered)
+        window.new_session()
+        assert SessionStore.jump_password(name) == stored and opened[-1] == (name, used)
+    settings.set_jump_password("")
+    settings.save({"jump_host": ""})
+
+
+def test_ctrl_tab_goes_round_the_tabs(window, gui):
+    first, second = window.open_local_terminal(), window.open_local_terminal()
+    assert window.tabs.currentWidget() is second
+    window._step_tab(1)
+    assert window.tabs.currentWidget() is first
+    window._step_tab(-1)
+    assert window.tabs.currentWidget() is second
+
+
+def test_an_open_session_is_listed_once(window, tmp_path):
+    window.store.save({"name": "Once", "type": "local", "folder": str(tmp_path)})
+    window.open_session_named("Once")
+    window.refresh_sessions()
+    rows = window._sessions_panel.session_list
+    assert [rows.item(i).text() for i in range(rows.count())].count("Once") == 1
+
+
+def test_a_flood_is_shown_soon_and_never_holds_the_window(app):
+    import time
+
+    from nikshbridge.gui.vt100 import Vt100Terminal
+    data, at, done = b"".join(b"12-14 07:00:00.000  1234  5678 I Tag: line number %d\r\n" % i for i in range(20000)), [0], []
+
+    def pull(size=262144):
+        piece = data[at[0]:at[0] + size]
+        at[0] += len(piece)
+        return piece
+    terminal = Vt100Terminal(lambda _data: None)
+    terminal.resize(1000, 620)
+    terminal.show()
+    for _ in range(50):                         # what earlier tests left to do is not its doing
+        app.processEvents()
+    terminal.set_source(pull)
+    terminal.after_output(lambda: done.append(1))
+    began, longest = time.monotonic(), 0
+    while not done and time.monotonic() - began < 60:
+        start = time.perf_counter()
+        app.processEvents()
+        longest = max(longest, time.perf_counter() - start)
+    assert done and "19999" in "".join(terminal.screen.row_text(i) for i in range(terminal.screen.total_rows - 3, terminal.screen.total_rows))
+    assert longest < 0.5                        # (a busy PC; alone it is under 50 ms)
+    terminal.cleanup()
+    terminal.deleteLater()

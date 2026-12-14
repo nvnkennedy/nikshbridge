@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, Q
 from PySide6.QtGui import QAction, QShortcut
 
 from . import glyphs, theme, qtutil
-from .. import __version__, kinds
+from .. import kinds
 from .log_panel import LogPanel
 from .sessions import SessionStore, jump_password_for, jump_secret_to_store
 from .session_dialog import SessionDialog
@@ -539,6 +539,24 @@ class MainWindow(QMainWindow):
                 self._new_rows.append(holder)
         self._new_menu = menu
         self._follow_parts()
+
+    def first_start(self):
+        """The page that asks for the parts, until they are chosen."""
+        from .first_start import FirstStart
+        page = FirstStart(self.store)
+
+        def chosen(words):
+            self._content.removeWidget(page)
+            page.deleteLater()
+            self._follow_parts()
+            self.refresh_sessions()
+            self._sync_content()
+            if words:
+                self.notify(words, "ok")
+        page.chosen.connect(chosen)
+        self._content.addWidget(page)
+        self._content.setCurrentWidget(page)
+        return page
 
     def _follow_parts(self):
         """Only the kinds whose part is on are offered, here and on the start page."""
@@ -2373,6 +2391,8 @@ class MainWindow(QMainWindow):
             name = theme.current_name()
             self.apply_theme(name)              # full immediate update everywhere
             self.apply_sessions_layout()
+            self._follow_parts()
+            self.refresh_sessions()
             self.log_panel.append(f"[OK] Settings saved — theme: {name}")
 
     def _dispose(self, w):

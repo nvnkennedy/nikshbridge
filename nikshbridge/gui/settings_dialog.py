@@ -5,15 +5,16 @@ table lives in its own MachinesDialog opened from a button.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
+from PySide6.QtWidgets import (QDialog, QGroupBox, QScrollArea, QVBoxLayout, QHBoxLayout, QFormLayout,
                                QComboBox, QSpinBox, QFontComboBox, QCheckBox,
                                QDialogButtonBox, QLabel, QLineEdit, QPushButton,
                                QTableWidget, QTableWidgetItem, QHeaderView, QWidget,
                                QListWidget, QListWidgetItem, QStackedWidget,
                                QApplication)
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontInfo
 
+from .. import kinds
 from . import settings as settings_mod
 from . import theme
 
@@ -104,12 +105,29 @@ class SettingsDialog(QDialog):
         self.pages = QStackedWidget()
         body.addWidget(self.pages, 1)
 
-        self._add_page("Appearance", self._page_appearance())
-        self._add_page("Defaults", self._page_defaults())
-        self._add_page("Jump host", self._page_jump())
-        self._add_page("Saved machines", self._page_machines())
+        self._add_page("Parts", self._page_parts())
+        look, terminal = self._page_appearance()
+        self._add_page("Look", look)
+        self._add_page("Terminal", terminal)
+        # (built in any case: OK saves what they hold)
+        ssh = QWidget()
+        column = QVBoxLayout(ssh)
+        column.setContentsMargins(0, 0, 0, 0)
+        for title, content in (("Sessions", self._page_defaults()), ("Jump host", self._page_jump()), ("Saved machines", self._page_machines())):
+            box = QGroupBox(title)
+            inner = QVBoxLayout(box)
+            inner.addWidget(content)
+            column.addWidget(box)
+        self._add_page("SSH and Serial", ssh)
+        if "ssh" not in kinds.parts_on():
+            self.nav.item(self.nav.count() - 1).setHidden(True)
         if not self._embedded:          # first-run shortcuts / docs are the app's own
             self._add_page("Startup", self._page_startup())
+        from .about import about_html
+        about = QLabel(about_html())
+        about.setWordWrap(True)
+        about.setOpenExternalLinks(True)
+        self._add_page("About", about)
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.nav.setCurrentRow(0)
 
@@ -126,10 +144,33 @@ class SettingsDialog(QDialog):
         v.addWidget(title)
         v.addWidget(content)
         v.addStretch(1)
-        self.pages.addWidget(page)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(page)
+        scroll.setMinimumWidth(page.minimumSizeHint().width() + 20)
+        self.pages.addWidget(scroll)
 
     # ---- pages ----
+    def _page_parts(self):
+        w = QWidget(); v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        on = kinds.parts_on()
+        self.parts = {}
+        for part in kinds.PARTS:
+            box = QCheckBox(part.name)
+            box.setChecked(part.key in on)
+            absent = kinds.missing(part)
+            box.setEnabled(not absent)
+            v.addWidget(box)
+            v.addWidget(_wrap(part.line if not absent else f"{part.line}. Not installed yet: pip install {part.extra}"))
+            self.parts[part.key] = box
+        v.addWidget(_wrap("Console is always there. A part that is off is offered nowhere; its saved sessions are kept."))
+        return w
+
     def _page_appearance(self):
+        """(look, terminal)"""
         w = QWidget(); f = QFormLayout(w)
         self.theme = QComboBox()
         for name in theme.THEME_NAMES:
@@ -177,6 +218,8 @@ class SettingsDialog(QDialog):
             "room up, else as tabs")
         f.addRow("Theme", self.theme)
         f.addRow("Sessions", self.sessions_layout)
+        look = w
+        w = QWidget(); f = QFormLayout(w)
         f.addRow("Terminal font", self.font)
         f.addRow("Terminal font size", self.font_size)
         f.addRow("Terminal scrollback (lines)", self.scrollback)
@@ -187,7 +230,7 @@ class SettingsDialog(QDialog):
                            "every terminal (Ctrl + mouse wheel changes it there "
                            "too); font, scrollback and colouring apply to "
                            "sessions opened from now on."))
-        return w
+        return look, w
 
     def _page_defaults(self):
         w = QWidget(); f = QFormLayout(w)
@@ -301,6 +344,15 @@ class SettingsDialog(QDialog):
         return self._font_setting if family == self._font_shown else family
 
     def result_settings(self) -> dict:
+        return dict(self._result(), parts=self._chosen_parts())
+
+    def _chosen_parts(self):
+        """The parts as ticked; one that is not installed keeps what was chosen for it."""
+        before = self.cfg.get("parts")
+        chosen = [k for k, box in self.parts.items() if (box.isChecked() if box.isEnabled() else before is None or k in before)]
+        return None if before is None and len(chosen) == len(self.parts) else chosen
+
+    def _result(self) -> dict:
         """The settings to save. The shared jump host is saved here already, and
         only if it was changed in this dialog: its host, user, domain and
         password together (see settings.set_shared_jump). Pressing OK with the

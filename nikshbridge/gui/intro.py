@@ -4,7 +4,7 @@ coloured chips inside it, and what NikShBridge is in its bottom edge::
 
     ┌──────── • NikShBridge 1.0.0 • ────────┐
     │ SSH session  target-ecu  myuser@10.0.0.12:22  Linux │
-    └───── SSH / serial / SFTP toolkit ─────┘
+    └───── Native Interface Kit for Shells & Hardware ─────┘
 
 Nothing is sent to the target; Save all output keeps it as plain text. In a
 terminal narrower than the frame the chips on the right are left out (the
@@ -20,7 +20,7 @@ GREY = "#3a3f47"          # the fill of an address chip
 _FRAME = "#5c6370"
 _TITLE = "#74dbe6"
 _BOTTOM = "#8a8a8a"
-BOTTOM = "SSH / serial / SFTP toolkit"
+BOTTOM = "Native Interface Kit for Shells & Hardware"
 
 
 def _rgb(color: str) -> str:

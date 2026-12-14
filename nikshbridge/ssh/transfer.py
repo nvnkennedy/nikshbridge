@@ -8,13 +8,11 @@ from .engine._transfer import S_IFLNK, TEMP_SUFFIX, UNKNOWN, NotInPlace, temp_na
 
 
 def _there(name):
-    function = getattr(_transfer, name)
-
     def call(sftp, *args, **kwargs):
         if kwargs.get("existing") is UNKNOWN:       # that default is only itself in its own process
             del kwargs["existing"]
-        return beside(sftp, function, sftp, *args, **kwargs)
-    call.__name__, call.__doc__ = name, function.__doc__
+        return beside(sftp, getattr(_transfer, name), sftp, *args, **kwargs)
+    call.__name__, call.__doc__ = name, getattr(_transfer, name).__doc__
     return call
 
 

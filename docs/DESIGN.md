@@ -37,10 +37,12 @@ open file, a shell) stays there and a `Remote` comes back, which is used like th
 
 - **Ends with the window:** the window's end of the pipe closes, the worker gets two seconds to close its connections, then it is gone.
 - **Crash:** every waiting call raises `WorkerGone`; the session shows "stopped" with its text kept and Shift+R opens it again.
-- **Hang:** no call is made on the window's thread. Closing the tab waits three seconds at most on a helper thread, then ends that process by its
-  handle, never by name.
-- **Not a way in:** the pipes are private to the two processes, and the window accepts only errors, results and configurations from a worker. A
-  worker taken over by a hostile server cannot make the window run code.
+- **Hang:** no call is made on the window's thread (a call from there is an error in the tests and gives up after a second in the program). A worker
+  that has been silent is asked for a sign of life and ended after 30 seconds without one. Closing the tab waits three seconds at most on a helper
+  thread, then ends that process by its handle, never by name.
+- **Not a way in:** the pipes are private to the two processes. The window takes from a worker only answers and calls of the callbacks it has handed
+  out: no attribute, no method, no other object. A message holds plain values, errors, and classes of a fixed table that is looked up before
+  anything is imported. A worker taken over by a hostile server cannot make the window run code (tests/app/test_worker.py).
 - **Passwords** go to the worker through the pipe, never on a command line or in the environment.
 - `NIKSHBRIDGE_WORKERS=0` keeps the engines in the window's process (tests, a search for a fault).
 
@@ -81,7 +83,7 @@ thin ones that translate their API to this one, once NikShBridge passes their te
 
 ## Versions
 
-Windows 10 1809 or later (pseudo console), Linux, macOS. Python 3.8 to 3.14, as the old tools; PySide6-Essentials 6.5 or later.
+Windows 10 1809 or later (pseudo console), Linux, macOS. Python 3.9 to 3.14, each end tested; PySide6-Essentials 6.5 or later.
 
 ## What is not proven yet
 

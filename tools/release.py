@@ -39,8 +39,12 @@ def main():
         venv.create(folder, with_pip=True)
         python = Path(folder) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         run(python, "-m", "pip", "install", "-q", "--disable-pip-version-check", f"{wheel}[all]")
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", NIKSHBRIDGE_HOME=os.path.join(folder, "state"))
-        env.pop("PYTHONPATH", None)
+        from run_tests import environment
+        home = os.path.join(folder, "home")
+        os.mkdir(home)
+        env = environment(home)
+        env.pop("PYTHONPATH")
+        env.pop("NIKSHBRIDGE_TESTS")
         run(python, "-m", "nikshbridge", "--version", cwd=folder, env=env)
         run(python, ROOT / "tools" / "check_installed.py", cwd=folder, env=env)
     finally:

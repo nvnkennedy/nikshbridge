@@ -54,6 +54,8 @@ def batches(places):
     for folder in places:
         path = (ROOT / folder).resolve()
         files = [path] if path.is_file() else sorted(path.glob("test_*.py"))
+        if not files:
+            sys.exit(f"no tests in {folder}")
         for i in range(0, len(files), BATCH):
             yield [f.relative_to(ROOT).as_posix() for f in files[i:i + BATCH]]
 
@@ -88,7 +90,7 @@ def main(args):
         for files, code, text in pool.map(batch, batches(places)):
             count += 1
             print(f"== {files[0]} .. {files[-1]}\n{text}", file=out, flush=True)
-            if code not in (0, 5):
+            if code and not (code == 5 and more):       # 5: nothing ran, right only where something was asked for with -k
                 failed.append((files, code))
     print(f"== {count - len(failed)} of {count} batches passed in {time.monotonic() - began:.0f} s", file=out, flush=True)
     for files, code in failed:

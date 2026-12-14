@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import takeover
@@ -44,7 +45,15 @@ def newest(repo):
     return tag
 
 
+def asleep():
+    """GitHub switches timed jobs off after 60 days without a commit: say so in time."""
+    days = (time.time() - int(run("git", "log", "-1", "--format=%ct"))) / 86400
+    if days > 50:
+        issue(f"No commit for {days:.0f} days. After 60 GitHub switches this daily job off; any commit to main keeps it going.")
+
+
 def take():
+    asleep()
     run("git", "config", "user.name", NAME)
     run("git", "config", "user.email", MAIL)
     names, red = [], []
@@ -52,6 +61,9 @@ def take():
         tag = newest(tool["repo"])
         if tag == tool["version"]:
             print(f"{name} {tag}: contained here")
+            continue
+        if run("git", "ls-remote", "--heads", "origin", f"upstream/*{name}-{tag}*"):
+            print(f"{name} {tag}: was tried, its branch is a person's now")
             continue
         with tempfile.TemporaryDirectory() as clone:
             run("git", "clone", "-q", f"https://github.com/{tool['repo']}", clone)
@@ -75,23 +87,24 @@ def take():
         return 0
     branch = "upstream/" + "_".join(names)
     if names:
-        run("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}")
+        run("git", "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
     if red:
         issue("\n\n".join(red) + (f"\n\nWhat went in is on the branch `{branch}`." if names else ""))
         output("branch", "")            # main stays as it is
         return 0
     output("branch", branch)
+    output("commit", run("git", "rev-parse", "HEAD"))
     return 0
 
 
 def finish():
-    branch = os.environ["BRANCH"]
+    branch, commit = os.environ["BRANCH"], os.environ["COMMIT"]      # the commit that was tested, whatever the branch is now
     run("git", "fetch", "-q", "origin", branch)
     if os.environ["RESULT"] != "success":
         issue(f"`{branch}`: everything went in, but the tests are red. main stays as it is.\n\n{os.environ['RUN']}")
         return 0
-    if subprocess.run(["git", "merge", "-q", "--ff-only", "FETCH_HEAD"], cwd=takeover.ROOT).returncode:
-        issue(f"`{branch}` is green, but main has moved on meanwhile. It is tried again tomorrow.")
+    if subprocess.run(["git", "merge", "-q", "--ff-only", commit], cwd=takeover.ROOT).returncode:
+        issue(f"`{branch}` is green, but main has moved on meanwhile. Merge it by hand, or delete the branch: then it is tried again.")
         return 0
     run("git", "push", "-q", "origin", "HEAD:main")
     text = run("git", "log", "-1", "--format=%B")

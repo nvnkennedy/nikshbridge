@@ -7,7 +7,7 @@ name = "nikshbridge"
 dynamic = ["version"]
 description = "NikShBridge - Native Interface Kit for Shells & Hardware: one window for the local console, ADB devices, SSH targets and serial ports. Window, commands and Python API."
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [{ name = "Naveen Daniel Kennedy" }]
@@ -59,7 +59,7 @@ filterwarnings = ["ignore::pytest.PytestUnhandledThreadExceptionWarning", "ignor
 
 [tool.ruff]
 line-length = 140
-target-version = "py38"
+target-version = "py39"
 extend-exclude = ["work"]
 
 [tool.ruff.lint]
