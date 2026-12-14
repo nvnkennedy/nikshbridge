@@ -1,0 +1,1 @@
+# Tests of ADB Central that cannot hold in NikShBridge, and why. Each line is a debt or a decision, not a way around a failure.

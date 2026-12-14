@@ -3,7 +3,7 @@
 ``pip install`` puts in Scripts), a script with a ``#!`` line elsewhere.
 
 What it does is in a scenario file (JSON) the test writes; its path is in the
-``ADBCENTRAL_FAKE_ADB`` environment variable, which the clients inherit.  A
+``NIKSHBRIDGE_FAKE_ADB`` environment variable, which the clients inherit.  A
 scenario is a list of rules; the first whose ``match`` is in the command (the
 arguments after adb's own options: ``shell getprop x``) answers::
 
@@ -48,7 +48,7 @@ def _lock(path):
 
 
 def main():
-    scenario_path = os.environ["ADBCENTRAL_FAKE_ADB"]
+    scenario_path = os.environ["NIKSHBRIDGE_FAKE_ADB"]
     folder = os.path.dirname(scenario_path)
     args = sys.argv[1:]
     while args and args[0] in ("-s", "-H", "-P", "-L", "-t"):

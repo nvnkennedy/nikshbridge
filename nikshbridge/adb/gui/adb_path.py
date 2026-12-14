@@ -21,16 +21,16 @@ PREWARM_TIMEOUT_S = 20.0
 
 
 def gui_adb_path() -> str | None:
-    """Return the ADB the GUI pins: ``ADBCENTRAL_ADB``, else the newest release
+    """Return the ADB the GUI pins: ``NIKSHBRIDGE_ADB``, else the newest release
     of the Settings path's adb and NikShBridge's own copies (the Settings one
     alone when "Use exactly this copy" is ticked).
 
     That is :func:`adbcentral.tools.find_adb`'s order, so the GUI and a CLI
     started from the same environment use the same adb.  The GUI used to
-    ignore ``ADBCENTRAL_ADB`` once the managed copy existed, and the two adbs
+    ignore ``NIKSHBRIDGE_ADB`` once the managed copy existed, and the two adbs
     then kept restarting each other's server.  None while the only adb is a
     system one (PATH, SDK): workers then find it themselves."""
-    env = (os.environ.get("ADBCENTRAL_ADB") or "").strip()
+    env = (os.environ.get("NIKSHBRIDGE_ADB") or "").strip()
     if env:
         try:
             from ..tools import _path_candidate

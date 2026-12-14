@@ -4,7 +4,7 @@ errors when they are missing.
 
 Search order:
   1. an explicit path argument
-  2. the ``ADBCENTRAL_ADB`` / ``ADBCENTRAL_SCRCPY`` environment variables
+  2. the ``NIKSHBRIDGE_ADB`` / ``NIKSHBRIDGE_SCRCPY`` environment variables
   3. the NEWEST release (read from the executables themselves) of:
      the GUI's ``adb_path`` / ``scrcpy_path`` setting (``~/.adbcentral/settings.json``)
      and NikShBridge's own copies, what winget installed (``Google.PlatformTools``,
@@ -581,7 +581,7 @@ def _gui_pinned(name: str) -> bool:
         return False
 
 
-_ENV_VARS = {"adb": "ADBCENTRAL_ADB", "scrcpy": "ADBCENTRAL_SCRCPY"}
+_ENV_VARS = {"adb": "NIKSHBRIDGE_ADB", "scrcpy": "NIKSHBRIDGE_SCRCPY"}
 
 
 def _choose(name: str, explicit: str | None = None) -> dict:
@@ -660,10 +660,10 @@ def _log_choice(name: str, choice: dict) -> None:
 def stale_setting_note(name: str = "adb") -> str | None:
     """The warning :func:`find_adb` / :func:`find_scrcpy` log when the Settings
     path of *name* names no executable and they use another copy, or None when
-    that path is fine, empty or not consulted (``ADBCENTRAL_ADB`` /
-    ``ADBCENTRAL_SCRCPY`` wins).  The GUI shows it in its log panel: the log
+    that path is fine, empty or not consulted (``NIKSHBRIDGE_ADB`` /
+    ``NIKSHBRIDGE_SCRCPY`` wins).  The GUI shows it in its log panel: the log
     file alone was easy to miss."""
-    env_var = "ADBCENTRAL_ADB" if name == "adb" else "ADBCENTRAL_SCRCPY"
+    env_var = "NIKSHBRIDGE_ADB" if name == "adb" else "NIKSHBRIDGE_SCRCPY"
     if (os.environ.get(env_var) or "").strip():
         return None
     setting = _gui_setting(name)
@@ -724,7 +724,7 @@ def locate(name: str, explicit: str | None = None) -> dict:
     purpose is not used (``path`` is None then); *note* why the Settings path
     does not run: it names nothing, or another copy is newer.  *pinned* is
     True for a copy that runs because it was set on purpose (an explicit
-    path, ``ADBCENTRAL_ADB`` / ``ADBCENTRAL_SCRCPY``, or the Settings path with
+    path, ``NIKSHBRIDGE_ADB`` / ``NIKSHBRIDGE_SCRCPY``, or the Settings path with
     "Use exactly this copy"), whatever else is newer.  The same decision as
     :func:`find_adb` / :func:`find_scrcpy`, read now."""
     return _choose(name, explicit)
@@ -736,7 +736,7 @@ def resolved() -> dict:
     ``{"adb": {"path", "version", "source", "error"}, "scrcpy": {…}}``.
 
     The GUI's order, read now (no NikShBridge window needs to run):
-    ``ADBCENTRAL_ADB`` / ``ADBCENTRAL_SCRCPY``, then the newest release of the
+    ``NIKSHBRIDGE_ADB`` / ``NIKSHBRIDGE_SCRCPY``, then the newest release of the
     Settings path's copy and NikShBridge's own (the Settings one alone when
     "Use exactly this copy" is on), then the bundled, PATH and SDK copies (see
     :func:`locate`).  *path* and *version* are None where none is found (or
@@ -786,7 +786,7 @@ def all_copies(name: str) -> list:
 def find_adb(explicit: str | None = None) -> str:
     """Return an absolute path to ``adb`` or raise a guided ADBNotFoundError.
 
-    Precedence: *explicit* > ``ADBCENTRAL_ADB`` > the newest release of the
+    Precedence: *explicit* > ``NIKSHBRIDGE_ADB`` > the newest release of the
     Settings path's adb and NikShBridge's own copies (winget's, its tools
     folder's; the Settings one alone when "Use exactly this copy" is ticked)
     > bundled tools > ``PATH`` > SDK locations.  Does not modify the process
@@ -801,7 +801,7 @@ def find_adb(explicit: str | None = None) -> str:
         "    (or in Python:  from adbcentral import fetch_tools; fetch_tools())\n"
         f"  • Or install it yourself: {ADB_DOWNLOAD}\n"
         "    then add platform-tools to your PATH, or pass adb_path=... in\n"
-        "    ADBConfig (or set the ADBCENTRAL_ADB env var)."
+        "    ADBConfig (or set the NIKSHBRIDGE_ADB env var)."
     )
 
 
@@ -817,7 +817,7 @@ def find_scrcpy(explicit: str | None = None) -> str:
         f"  • Or install it: {SCRCPY_DOWNLOAD}\n"
         "    (Windows: winget install scrcpy  •  macOS: brew install scrcpy\n"
         "     Linux: apt install scrcpy)\n"
-        "  • Or pass scrcpy_path=... (or set the ADBCENTRAL_SCRCPY env var)."
+        "  • Or pass scrcpy_path=... (or set the NIKSHBRIDGE_SCRCPY env var)."
     )
 
 
@@ -1664,7 +1664,7 @@ def diagnose() -> dict:
     """Report what tooling is available, for a pre-flight / `adbcentral doctor`.
 
     ``adb_error`` / ``scrcpy_error`` say why a path set on purpose
-    (``ADBCENTRAL_ADB`` / ``ADBCENTRAL_SCRCPY``) is not used: that path is to be
+    (``NIKSHBRIDGE_ADB`` / ``NIKSHBRIDGE_SCRCPY``) is not used: that path is to be
     corrected, and a download would not change it."""
     info = {"adb": None, "adb_path": None, "adb_error": None,
             "scrcpy": None, "scrcpy_path": None, "scrcpy_error": None,

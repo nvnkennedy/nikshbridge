@@ -46,9 +46,9 @@ from . import scrcpy_watch
 _log = logging.getLogger("adbcentral.gui")
 
 # "0": nothing of this module runs; the same as --window-ties off.
-SWITCH_ENV = "ADBCENTRAL_WINDOW_TIES"
+SWITCH_ENV = "NIKSHBRIDGE_WINDOW_TIES"
 # "1": the input of a thread that hangs is parted as well (see parting).
-PART_ENV = "ADBCENTRAL_PART_INPUT"
+PART_ENV = "NIKSHBRIDGE_PART_INPUT"
 
 # The hidden windows of the input method: one of each a thread.
 _INPUT_WINDOWS = ("IME", "MSCTFIME UI")
@@ -590,7 +590,7 @@ def give_owner(hwnd: int, owner: int) -> bool:
 
 # ---- switched on -------------------------------------------------------------------------
 def wanted(options=None, environ=None) -> bool:
-    """Whether this runs at all (``ADBCENTRAL_WINDOW_TIES=0``, ``--window-ties
+    """Whether this runs at all (``NIKSHBRIDGE_WINDOW_TIES=0``, ``--window-ties
     off``)."""
     environ = os.environ if environ is None else environ
     if (environ.get(SWITCH_ENV) or "").strip().lower() in ("0", "off", "no", "false"):
@@ -600,7 +600,7 @@ def wanted(options=None, environ=None) -> bool:
 
 def parting(environ=None) -> bool:
     """Whether the input of a thread that hangs is parted too: only when asked
-    for (``ADBCENTRAL_PART_INPUT=1``)."""
+    for (``NIKSHBRIDGE_PART_INPUT=1``)."""
     environ = os.environ if environ is None else environ
     return (environ.get(PART_ENV) or "").strip() == "1"
 

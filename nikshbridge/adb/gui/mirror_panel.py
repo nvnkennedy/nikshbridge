@@ -1330,7 +1330,8 @@ class _IdleScreen(QWidget):
         for widget in squeezed:
             widget.setVisible(True)
         squeezed = []
-        room = self.height() - 8 - 16  # the outline's least margin, the content's
+        # the outline's least margin, its bezel (the last button lay on it), the content's
+        room = self.height() - 8 - 2 * 10 - 16
         for widget in (self.glyph, self.hint, self.btn_window):
             if self._content_size()[1] <= room:
                 break
@@ -5625,7 +5626,7 @@ class MirrorPanel(QWidget):
     def _scrcpy_needs_installing(self) -> bool:
         """True when no scrcpy can be found and NikShBridge can download one.
 
-        A path set on purpose that names no scrcpy (ADBCENTRAL_SCRCPY) is not
+        A path set on purpose that names no scrcpy (NIKSHBRIDGE_SCRCPY) is not
         replaced by a download: its error says what to correct."""
         if self._install_tried:
             return False  # already tried for this start: report what is wrong
@@ -7042,7 +7043,9 @@ def finish_recordings(window) -> bool:
     if window.isMinimized():
         # a minimized window hides its dialogs with it: show what it waits for
         window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
-    dialog = _SavingDialog(saves, window)
+    from .looks import dress
+
+    dialog = dress(_SavingDialog(saves, window))
     timer = QTimer(dialog)
 
     def look():

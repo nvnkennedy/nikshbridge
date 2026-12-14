@@ -1169,9 +1169,13 @@ class _ZoomEdit(QPlainTextEdit):
     def set_font_size(self, size: int) -> None:
         """Show the log at *size* points (no settings write)."""
         f = self.font()
-        if f.pointSize() != size:
+        if f.pointSizeF() != size:
             f.setPointSize(size)
             self.setFont(f)
+            # (the stylesheet of the page around it names a font, which comes
+            # before one that is set; the view's own comes before that)
+            self.setStyleSheet(f"QPlainTextEdit {{ font-family: '{f.family()}', 'Consolas', monospace;"
+                               f" font-size: {size}pt; }}")
 
 
 class _Remark:
@@ -1423,7 +1427,8 @@ class LogcatPanel(QWidget):
         self.view = _ZoomEdit()
         fam = settings_mod.get("term_font") or "Consolas"
         size = settings_mod.get("term_font_size") or settings_mod.DEFAULTS["term_font_size"]
-        self.view.setFont(QFont(fam, int(size)))
+        self.view.setFont(QFont(fam, 1))
+        self.view.set_font_size(int(size))
         # generous on-screen scrollback; trimmed lines are archived so a long
         # capture is never lost and Save writes the COMPLETE log, not the tail
         self._sb = Scrollback(self.view, display_cap=120000)

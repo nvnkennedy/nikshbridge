@@ -398,41 +398,44 @@ def _said(error) -> str:
     return " ".join(str(error or "").split()) or "adb gave no reason"
 
 
-def _handler():
+def _handler(server=None):
+    """*server*: ``(host, port)`` of an adb server on another PC; None, or no host: this PC's."""
     from ..config import ADBConfig
     from ..core import ADBHandler
-    return ADBHandler(ADBConfig(adb_path=gui_adb_path()), safe=True, quiet=True)
+    host, port = server or (None, None)
+    more = {"adb_server_host": host, "adb_server_port": int(port or 5037)} if host else {}
+    return ADBHandler(ADBConfig(adb_path=gui_adb_path(), **more), safe=True, quiet=True)
 
 
-def connect_wifi(address: str, port=None) -> Result:
+def connect_wifi(address: str, port=None, server=None) -> Result:
     """``adb connect``. *address*: ``host`` or ``host:port`` (else *port*, else 5555). Blocks up to about half a minute."""
     try:
         host, port = _address(address, port)
     except ValueError as exc:
         return Result(False, str(exc))
-    done = _handler().connect_tcp(host, port)
+    done = _handler(server).connect_tcp(host, port)
     if not done.success:
         return Result(False, _said(done.error))
     return Result(True, f"Connected to {done.value}", str(done.value))
 
 
-def pair(address: str, code: str, port=None) -> Result:
+def pair(address: str, code: str, server=None) -> tuple:
     """``adb pair``: Android 11 and later, Wireless debugging > Pair device with pairing code. *address* with the port that dialog shows (it is
-    not the port to connect to). Blocks up to 30 s."""
+    not the port to connect to); *server*: ``(host, port)`` of the adb server that is to do it. ``(ok, text)``. Blocks up to 30 s."""
     from ..config import format_host_port
     text, code = str(address or "").strip(), "".join(str(code or "").split())
     try:
-        host, port = _address(text, port or 0)
+        host, port = _address(text)
     except ValueError as exc:
-        return Result(False, str(exc))
+        return False, str(exc)
     if port == 5555 and not text.endswith(":5555"):
-        return Result(False, "Type the port from the pairing dialog too, for example 192.168.1.50:37123")
+        return (False, "Type the port from the pairing dialog too, for example 192.168.1.50:37123")
     if not (code.isascii() and code.isdigit() and len(code) == 6):
-        return Result(False, "The pairing code has six digits")
-    done = _handler().pair(host, port, code)
+        return False, "The pairing code has six digits"
+    done = _handler(server).pair(host, port, code)
     if not done.success:
-        return Result(False, _said(done.error))
-    return Result(True, f"Paired with {format_host_port(host, port)}. Now connect to the address Wireless debugging shows.", host)
+        return False, _said(done.error)
+    return True, f"Paired with {format_host_port(host, port)}. Now connect to the address Wireless debugging shows."
 
 
 def discover() -> list:

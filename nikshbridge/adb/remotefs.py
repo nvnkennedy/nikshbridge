@@ -80,7 +80,7 @@ def _dir_arg(path: str) -> str:
 # Printed by a device command that did what it was asked.  Before Android 7
 # (no shell protocol) `adb shell` exits 0 whatever the command did, so a
 # change is judged by this mark as well, never by the exit code alone.
-DONE_MARK = "ADBCENTRAL_DONE"
+DONE_MARK = "NIKSHBRIDGE_DONE"
 
 
 def _marked(command: str) -> str:
@@ -275,7 +275,7 @@ def _stamp_cmd(path: str) -> str:
 
 
 # Printed once a copy was written over its target (see _write_over_cmd).
-WRITTEN_MARK = "ADBCENTRAL_WRITTEN"
+WRITTEN_MARK = "NIKSHBRIDGE_WRITTEN"
 
 
 def _write_over_cmd(src: str, dst: str) -> str:

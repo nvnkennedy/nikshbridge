@@ -2043,7 +2043,7 @@ def _cancel_leftover(message: str) -> str:
 # Printed by a device command that did what it was asked.  Before Android 7
 # (no shell protocol) `adb shell` exits 0 whatever the command did, so a
 # change is judged by this mark, never by the exit code.
-_DONE_MARK = "ADBCENTRAL_DONE"
+_DONE_MARK = "NIKSHBRIDGE_DONE"
 
 
 def _marked(command: str) -> str:

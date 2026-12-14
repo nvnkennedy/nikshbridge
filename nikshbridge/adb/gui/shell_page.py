@@ -148,7 +148,7 @@ class ShellPage(QWidget):
     ACCESS_NOTICE_S = 60.0
     QUICK_TERMINAL_MIN = 240         # the least height the terminal keeps with the Quick row above it
 
-    def __init__(self, status: QLabel = None, parent=None):
+    def __init__(self, status: QLabel = None, parent=None, quick: str = ""):
         super().__init__(parent)
         self.handler = None
         self.shell = self.reader = self.writer = None
@@ -200,7 +200,13 @@ class ShellPage(QWidget):
         column.addWidget(self.toolbar)
 
         from .quick_commands import QuickRow
-        self.quick_row = looks.dress(QuickRow())
+        own = [{"name": "", "command": text.strip()} for text in (quick or "").split(",") if text.strip()]
+
+        class SessionRow(QuickRow):
+            def set_commands(self, rows):        # (the session's own first)
+                super().set_commands(own + list(rows))
+
+        self.quick_row = looks.dress(SessionRow())
         self.quick_row.run.connect(self.run_quick_command)
         self.quick_row.wanted_changed.connect(self._place_quick_row)
         self.quick_row.hide()        # (until its room is known)
@@ -304,7 +310,8 @@ class ShellPage(QWidget):
             qtutil.run_teardown(shell.close, "adb-shell-close")
 
     def _say(self, text: str, colour: str, armed: bool = False) -> None:
-        tail = "  press \x1b[1mShift+R\x1b[0m to reconnect" if armed else ""
+        gap = "  " if len(text) + 30 < self.term.cols else "\r\n"
+        tail = f"{gap}press \x1b[1mShift+R\x1b[0m to reconnect" if armed else ""
         self.term.notice(f"\r\n\x1b[{colour}m[{text}]\x1b[0m{tail}\r\n".encode("utf-8"))
         self.term.reconnect_armed = armed
 

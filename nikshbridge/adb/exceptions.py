@@ -64,7 +64,7 @@ class ADBNotFoundError(ADBError):
     """The adb (or scrcpy) executable could not be located on the system.
 
     ``configured`` is the path that was set on purpose (``adb_path``,
-    ``--adb-path``, ``ADBCENTRAL_ADB``…) when it is that path that names no
+    ``--adb-path``, ``NIKSHBRIDGE_ADB``…) when it is that path that names no
     executable, or None when none could be found at all."""
 
     def __init__(self, *args, configured=None):

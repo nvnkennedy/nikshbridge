@@ -46,7 +46,7 @@ _NOTE_MAX = 1000
 
 # Reading the password from the environment (or stdin) keeps it out of argv,
 # where the process table and the shell history expose it to every local user.
-PASSWORD_ENV = "ADBCENTRAL_DEPLOY_PASSWORD"
+PASSWORD_ENV = "NIKSHBRIDGE_DEPLOY_PASSWORD"
 
 
 def resolve_password(
@@ -60,7 +60,7 @@ def resolve_password(
     """The WinRM password, preferring the sources that never reach ``argv``.
 
     Order: an explicit *password*, one line read from **stdin** (*from_stdin*),
-    ``$ADBCENTRAL_DEPLOY_PASSWORD``, then an interactive prompt. A password given
+    ``$NIKSHBRIDGE_DEPLOY_PASSWORD``, then an interactive prompt. A password given
     on the command line is visible in the process table and the shell history —
     and therefore to any local user, on a machine whose admin credential also
     unlocks every target — so callers should offer the other three first.
@@ -198,7 +198,7 @@ def _find_python_ps() -> str:
 # download would be a second adb), so a host with Python and adbcentral but no
 # adb used to fail with "Could not find 'adb'".  The script downloads it first,
 # as the deploying account: only when the host finds none (exit code 3 of the
-# check), and not where downloads are turned off (ADBCENTRAL_AUTO_FETCH=0) or an
+# check), and not where downloads are turned off (NIKSHBRIDGE_AUTO_FETCH=0) or an
 # adb path set on purpose is wrong, which serve then explains.
 #
 # What serve itself warns about (a startup task that runs a Python any user of

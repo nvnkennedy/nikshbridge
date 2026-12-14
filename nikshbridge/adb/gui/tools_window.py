@@ -162,7 +162,7 @@ class _ToolCard(QFrame):
         if state == "older-in-use":
             rows.append(("note", html.escape(
                 "it runs because it is set on purpose (Settings > Tools with \"Use exactly "
-                "this copy\", or ADBCENTRAL_" + self.tool.upper() + "); untick or clear it to "
+                "this copy\", or NIKSHBRIDGE_" + self.tool.upper() + "); untick or clear it to "
                 "run the newest")))
         for other in r.get("others") or []:
             relation = {"older": "older, not used", "same": "same release, not used",

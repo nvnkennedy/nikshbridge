@@ -211,9 +211,9 @@ class _WavTail:
 # --------------------------------------------------------------------------- #
 def pipe_recording_supported() -> bool:
     """Whether scrcpy can record into a pipe NikShBridge owns here (Windows' named
-    pipes, POSIX FIFOs).  ``ADBCENTRAL_AUDIO_PIPE=0`` turns it off: scrcpy then
+    pipes, POSIX FIFOs).  ``NIKSHBRIDGE_AUDIO_PIPE=0`` turns it off: scrcpy then
     records to a file NikShBridge reads as it grows."""
-    if (os.environ.get("ADBCENTRAL_AUDIO_PIPE") or "").strip().lower() in ("0", "no", "off", "false"):
+    if (os.environ.get("NIKSHBRIDGE_AUDIO_PIPE") or "").strip().lower() in ("0", "no", "off", "false"):
         return False
     if os.name == "nt":
         try:

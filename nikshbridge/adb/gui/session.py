@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 from contextlib import contextmanager
 
+import shiboken6
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QMessageBox
@@ -154,7 +155,7 @@ for _name in ("set_handler", "pause_for_device_reboot", "pause_for_adb_restart",
 
 class AdbSession(Device, StripPage):
     """A tab on one device. *session*: ``{"name", "type": "adb", "serial" or "host" + "port", "server_host", "server_port"}``; without
-    any of these, the only device there is."""
+    any of these, the only device there is. Also ``"first_page"`` ("Terminal" or "Remote") and ``"quick_cmds"`` (by commas)."""
 
     session_kind = "adb"
     log = Signal(str)
@@ -162,7 +163,7 @@ class AdbSession(Device, StripPage):
     failed = Signal(str)                 # it could not be connected at all
     notify = Signal(str, str)            # text, kind ("ok", "warn", "error"): a toast of the window
     ssh_setup_asked = Signal(str, dict)  # (what the window listens for on any session; never from here)
-    trace = Signal(str)                  # the engine's own lines: every adb command
+    trace = Signal(str)                  # the engine's own lines, every adb command among them: for the log alone, never a toast
     access_step = Signal(str)            # progress of "make files writable", from its worker
     screen_active = Signal(bool)         # the device's picture shows on Remote
     screen_maximized = Signal(bool)
@@ -174,10 +175,10 @@ class AdbSession(Device, StripPage):
         self._ready = False              # actions on the device can be used
         self._needs_reconnect = False
         self._linked = None
-        self._tools = None
+        self._tools = self._window = None
+        self._going = False
         self._init_device(session)
         self.log.connect(self._tell)
-        self.trace.connect(self._on_trace)
 
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -199,11 +200,15 @@ class AdbSession(Device, StripPage):
         self.term_page = self._new_terminal(self.status)
         self.term = self.term_page.term
         self.inner.addTab(self.term_page, PAGES["shell"])
+        self._pages = {}                 # key -> its place in the strip
         for key, kind, factory in (("logcat", _Page, self._build_logcat), ("files", _FilesPage, self._build_files),
                                    ("controls", _RemotePage, self._build_remote), ("apps", _Page, self._build_apps),
                                    ("phone", _Page, self._build_phone)):
-            page = self._lazy_pages[key] = kind(factory)
+            page = self._pages[key] = kind(factory)
             self.inner.addTab(page, PAGES[key])
+        self._lazy_pages = {key: page for key, page in self._pages.items() if key != "controls"}     # (as ADB Central has them)
+        if (session or {}).get("first_page") == PAGES["controls"]:
+            self.inner.setCurrentIndex(self._index_of(PAGES["controls"]))
         self.inner.currentChanged.connect(self._on_inner_tab)
         # the tab's key while something can be reconnected; a terminal has it by itself
         self._key = QShortcut(QKeySequence("Shift+R"), self, activated=self._manual_reconnect,
@@ -237,11 +242,6 @@ class AdbSession(Device, StripPage):
             # ("[OK] 214 packages": a list was read, nothing the user did)
             if line.startswith(tag) and not (kind == "ok" and text[:1].isdigit()):
                 self.notify.emit(text, kind)
-
-    def _on_trace(self, line: str) -> None:
-        if not line.startswith("[DEBUG]"):
-            with self._quietly():
-                self.log.emit(line)
 
     def _link(self, up: bool, text: str) -> None:
         if up is not self._linked:
@@ -299,7 +299,7 @@ class AdbSession(Device, StripPage):
         self._show_reconnect(True)
         self.status.setText("Connect failed")
         self._linked = False
-        for page in self._lazy_pages.values():
+        for page in self._pages.values():
             page.say("Not connected")
         self.term_page.give_up(f"connect failed: {message}")
         with self._quietly():
@@ -311,7 +311,7 @@ class AdbSession(Device, StripPage):
         if self._busy():
             return
         if self._needs_reconnect:
-            for page in self._lazy_pages.values():
+            for page in self._pages.values():
                 page.say("Connecting…")
             if self.handler is None:
                 for page in self.shell.pages:
@@ -323,18 +323,18 @@ class AdbSession(Device, StripPage):
 
     def _open_pages(self) -> None:
         """The device has answered: the pages can be built."""
-        for page in self._lazy_pages.values():
+        for page in self._pages.values():
             page.open()
-        self._lazy_pages["controls"].ensure_built()
+        self._pages["controls"].ensure_built()
 
     def _build_remote(self, parent):
         self.combo_view = self._build_control_view(self.handler, place=lambda view: view.setParent(parent))
-        self._lazy_pages["controls"].mirror = self.mirror_tab
+        self._pages["controls"].mirror = self.mirror_tab
         return self.combo_view
 
     # ---- the terminals ----
     def _new_terminal(self, status=None) -> ShellPage:
-        page = ShellPage(status)
+        page = ShellPage(status, quick=(self.session or {}).get("quick_cmds") or "")
         page.log.connect(self.log)
         page.lost.connect(self._on_shell_lost)
         page.access_refused.connect(self._on_access_refused)
@@ -421,7 +421,7 @@ class AdbSession(Device, StripPage):
             self.show_subtab("phone")
 
     def _apply_phone_page(self) -> None:
-        page, index = self._lazy_pages["phone"], self._index_of(PAGES["phone"])
+        page, index = self._pages["phone"], self._index_of(PAGES["phone"])
         if self._phone_page_shown():
             if index < 0:
                 self.inner.insertTab(self._index_of(PAGES["apps"]) + 1, page, PAGES["phone"])
@@ -430,8 +430,7 @@ class AdbSession(Device, StripPage):
             self.inner.removeTab(self._index_of(PAGES["phone"]))
 
     def _place_displays(self, wall) -> None:
-        page = _Page(lambda _parent: wall)
-        self._lazy_pages["ivi"] = page
+        page = self._pages["ivi"] = _Page(lambda _parent: wall)
         self.inner.addTab(page, PAGES["ivi"])
         page.open()
         page.ensure_built()
@@ -604,7 +603,7 @@ class AdbSession(Device, StripPage):
     # ---- on screen ----
     def showEvent(self, event):  # noqa: N802 - Qt API
         super().showEvent(event)
-        window = self.window()
+        window = self._window = self.window()
         if getattr(window, "_screen_ties", None) is None:
             from . import window_ties
             window._screen_ties = window_ties.start(window) or False    # (keeps the window free of a scrcpy that hangs inside it)
@@ -616,4 +615,29 @@ class AdbSession(Device, StripPage):
             return
         devices.leave(self)
         self._key.setEnabled(False)
+        for key in ("controls", "ivi"):
+            if key in self._pages:
+                self._pages[key].release()
         super().close_session()
+
+    def deleteLater(self) -> None:  # noqa: N802 - Qt API
+        """The window is done with the tab. scrcpy's own window may still be closing, or a recording be on its way to this PC: the tab is kept,
+        hidden in the window it was in, until they have ended (destroyed before that, it would wait for scrcpy, and the window with it)."""
+        if self._going:
+            super().deleteLater()
+            return
+        self._going = True
+        from .mirror_panel import MirrorPanel, delete_when_released
+        window = self._window
+        if window not in (None, self) and shiboken6.isValid(window) and self.parent() is None \
+                and any(panel.still_closing() for panel in self.findChildren(MirrorPanel)):
+            self.setParent(window)
+        delete_when_released(self)
+
+
+def finish(window) -> None:
+    """Before the program ends, with the sessions of *window* closed: waits for recordings on their way to this PC (a dialog names them),
+    then ends what is left of scrcpy, and adb's server if the settings say so."""
+    from .mirror_panel import finish_recordings
+    finish_recordings(window)
+    devices.finish()

@@ -500,7 +500,7 @@ def _chmod_x(path: str) -> None:
 
 
 _USE_SYSTEM_ADB = (
-    "Install adb with the system's package manager instead, or set ADBCENTRAL_ADB to one."
+    "Install adb with the system's package manager instead, or set NIKSHBRIDGE_ADB to one."
 )
 
 
@@ -1278,9 +1278,9 @@ def _pkg_version() -> str:
 
 
 def auto_fetch_enabled() -> bool:
-    """Auto-download is ON by default; disable with ADBCENTRAL_AUTO_FETCH=0
+    """Auto-download is ON by default; disable with NIKSHBRIDGE_AUTO_FETCH=0
     (handy for offline / CI / locked-down environments)."""
-    v = os.environ.get("ADBCENTRAL_AUTO_FETCH")
+    v = os.environ.get("NIKSHBRIDGE_AUTO_FETCH")
     if v is None:
         return True
     return v.strip().lower() not in ("0", "false", "no", "off", "")
@@ -1310,7 +1310,7 @@ def ensure_tools(*, on_progress=None, notify=None, scrcpy: bool = True) -> dict:
     cache — that is what :func:`_write_stamp` (also written by the GUI's startup
     tool check) exists for.
 
-    Disable entirely with the ``ADBCENTRAL_AUTO_FETCH=0`` environment variable.
+    Disable entirely with the ``NIKSHBRIDGE_AUTO_FETCH=0`` environment variable.
     """
     def norm(note, errors=None):
         return {
@@ -1356,7 +1356,7 @@ def ensure_tools(*, on_progress=None, notify=None, scrcpy: bool = True) -> dict:
                         n for n, w in (("platform-tools", want_adb), ("scrcpy", want_scrcpy)) if w
                     )
                     notify(
-                        f"Installing {what} (one-time; set ADBCENTRAL_AUTO_FETCH=0 to skip)…"
+                        f"Installing {what} (one-time; set NIKSHBRIDGE_AUTO_FETCH=0 to skip)…"
                     )
                 res = fetch_tools(
                     adb=want_adb, scrcpy=want_scrcpy, force=False, on_progress=on_progress
@@ -1798,7 +1798,7 @@ def _download_scrcpy_live(existing: str | None, on_progress, stop_if_in_use: boo
 
 def _pinned(tool: str) -> str | None:
     """The path set on purpose for *tool* that NikShBridge runs whatever else is
-    newer (``ADBCENTRAL_ADB`` / ``ADBCENTRAL_SCRCPY``, or the Settings path with
+    newer (``NIKSHBRIDGE_ADB`` / ``NIKSHBRIDGE_SCRCPY``, or the Settings path with
     "Use exactly this copy"), or None.  A plain Settings path is not: it runs
     only while it is the newest copy, so NikShBridge's own is still updated."""
     from .tools import locate
@@ -2094,10 +2094,10 @@ def update_due() -> bool:
 
 
 def auto_update_enabled() -> tuple:
-    """``(enabled, why_not)``: on unless ``ADBCENTRAL_AUTO_FETCH=0`` or Settings >
+    """``(enabled, why_not)``: on unless ``NIKSHBRIDGE_AUTO_FETCH=0`` or Settings >
     Tools says "Keep adb and scrcpy up to date by themselves" is off."""
     if not auto_fetch_enabled():
-        return False, "ADBCENTRAL_AUTO_FETCH=0"
+        return False, "NIKSHBRIDGE_AUTO_FETCH=0"
     try:
         from .gui import settings as settings_mod  # stdlib only
 

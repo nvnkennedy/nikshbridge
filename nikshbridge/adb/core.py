@@ -685,7 +685,7 @@ class ADBHandler:
 
         On first resolution this also runs the one-time auto-fetch (downloads the
         latest platform-tools + scrcpy after an install/upgrade), unless a
-        specific ``adb_path`` was configured or ``ADBCENTRAL_AUTO_FETCH=0`` is set.
+        specific ``adb_path`` was configured or ``NIKSHBRIDGE_AUTO_FETCH=0`` is set.
         """
         if self._adb is None:
             with self._adb_lock:
@@ -699,7 +699,7 @@ class ADBHandler:
             self._adb = find_adb(self.config.adb_path)
         except ADBNotFoundError as exc:
             # An explicit path is a caller error; never replace it with a
-            # download behind their back.  Nor ADBCENTRAL_ADB: a download could
+            # download behind their back.  Nor NIKSHBRIDGE_ADB: a download could
             # not change which adb it names, and its error says what to fix.
             # For normal auto-detection, honour the documented one-time
             # managed-tools fallback.

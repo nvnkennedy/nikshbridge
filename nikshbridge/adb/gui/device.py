@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QLabel, QMessageBox
 from ..config import ADBConfig, format_host_port, parse_host_port, validate_port
 from ..core import ADBHandler
 from ..results import OperationResult
-from . import busy, device_access, fileutil, icons, looks, screen_registry
+from . import busy, device_access, fileutil, icons, screen_registry
 from . import settings as settings_mod
 from .adb_path import gui_adb_path
 from .apps_panel import AppsPanel
@@ -1267,8 +1267,8 @@ def _lazy_page(key):
 
     def get(self):
         holder = self.__dict__.get("_lazy_pages", {}).get(key)
-        if holder is None:
-            raise AttributeError(key)
+        if holder is None or (holder.page is None and holder._factory is None):
+            raise AttributeError(key)  # (not there before the tab has connected)
         return holder.ensure_built()
 
     return property(get)
@@ -1289,7 +1289,6 @@ class Device:
     phone = _lazy_page("phone")
 
     def _init_device(self, session: dict) -> None:
-        self._target = target_of(session)          # as the pages know it
         self.handler = None
         self._threads = []
         self._ct = None
@@ -1836,7 +1835,6 @@ class Device:
             return
         dialog = device_access.WriteAccessDialog(status, path=path, error=error, action=action,
                                                  can_retry=retry is not None, parent=self)
-        looks.dress(dialog)
         try:
             accepted = dialog.exec() == QDialog.Accepted
             choices = dialog.choices()
@@ -2217,7 +2215,7 @@ class Device:
 
         wall = DisplayWall(
             self.handler,
-            self._target,
+            self.session,
             automotive=self._automotive,
             dispatcher=self._device_dispatcher,
             sdk=self._sdk,
@@ -2293,7 +2291,7 @@ class Device:
 
         self.mirror_tab = MirrorPanel(
             handler,
-            self._target,
+            self.session,
             automotive=self._automotive,
             # Keep the screen in Device Control by default. Users can still
             # choose the dedicated native scrcpy window from Screen when a
@@ -2305,7 +2303,8 @@ class Device:
         m_card.layout().addWidget(self.mirror_tab, 1)
         self.mirror_tab.log.connect(self.log)
         self.mirror_tab.video_active_changed.connect(self.screen_active)
-        self.mirror_tab.max_view_changed.connect(self.screen_maximized)
+        if hasattr(self, "screen_maximized"):  # (not on a stand-in)
+            self.mirror_tab.max_view_changed.connect(self.screen_maximized)
         self.mirror_tab.set_device(sdk=getattr(self, "_sdk", None))
         self.controls = ControlsPanel(
             handler,

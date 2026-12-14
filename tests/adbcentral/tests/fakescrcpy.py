@@ -3,7 +3,7 @@ built like the fake adb (:mod:`fakeadb`): a Python script behind a
 ``scrcpy.exe`` launcher on Windows, a ``#!`` script elsewhere.
 
 What it does is in a scenario file (JSON) whose path is in the
-``ADBCENTRAL_FAKE_SCRCPY`` environment variable::
+``NIKSHBRIDGE_FAKE_SCRCPY`` environment variable::
 
     {"version": "5.0.1",                 # what --version says
      "lines": ["[server] INFO: Device: [Acme] Head Unit (Android 14)"],
@@ -62,7 +62,7 @@ def tone(start, frames):
 
 
 def main():
-    path = os.environ["ADBCENTRAL_FAKE_SCRCPY"]
+    path = os.environ["NIKSHBRIDGE_FAKE_SCRCPY"]
     folder = os.path.dirname(path)
     with open(path, encoding="utf-8") as fh:
         scenario = json.load(fh)
@@ -177,7 +177,7 @@ class FakeScrcpy:
         self.folder = str(folder)
         self.path = build(os.path.join(self.folder, "bin"))
         self.scenario = os.path.join(self.folder, "scenario.json")
-        monkeypatch.setenv("ADBCENTRAL_FAKE_SCRCPY", self.scenario)
+        monkeypatch.setenv("NIKSHBRIDGE_FAKE_SCRCPY", self.scenario)
         self.play({})
 
     def play(self, scenario) -> "FakeScrcpy":
