@@ -540,6 +540,9 @@ def _toast_window(host, name: str):
     toast.timer.timeout.connect(toast.hide)
     toast.on_action = None
     toast.message = ""
+    from .looks import dress
+
+    dress(toast)  # (the window's stylesheet does not know the toasts)
     return toast
 
 
