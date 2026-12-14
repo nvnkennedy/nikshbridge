@@ -1683,7 +1683,7 @@ def _update_tools(args) -> int:
         print(text, file=sys.stderr if to_err else sys.stdout)
         if r.get("pinned") and r.get("state") != "not-downloadable":
             print(f"        note: {r['pinned']} is used instead (set on purpose: "
-                  f"NIKSHBRIDGE_{tool.upper()}, or Settings > Tools with \"Use exactly this copy\")")
+                  f"NIKSHBRIDGE_{tool.upper()}, or Settings > ADB with \"Use exactly this copy\")")
     return 1 if failed else 0
 
 
@@ -1775,7 +1775,7 @@ def _tools_status_text(report: dict) -> str:
                          + (f" ({why})" if why and not newest else ""))
         if r["state"] == "older-in-use" and r.get("newest_other"):
             lines.append(f"{'':7}         {r['newest_other']} is on this PC (below): untick \"Use "
-                         "exactly this copy\" in Settings > Tools / clear NIKSHBRIDGE_"
+                         "exactly this copy\" in Settings > ADB / clear NIKSHBRIDGE_"
                          + tool.upper() + " to use it")
         if not r["downloadable"]:
             lines.append(f"{'':7}         NikShBridge downloads no {tool} for this machine")

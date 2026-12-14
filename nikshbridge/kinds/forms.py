@@ -11,15 +11,22 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGroupBox, Q
 
 from ..gui.localshell import available_shells
 
-ADDRESS = re.compile(r"([\w.\-]+)(?::(\d{1,5}))?")
+ADDRESS = re.compile(r"(\[[0-9A-Fa-f:.%\w]+\]|[\w.\-]+)(?::(\d{1,5}))?")
 
 
 def split_address(text: str, port: int):
     """(host, port) of ``host[:port]``, None where it is no address."""
-    found = ADDRESS.fullmatch((text or "").strip())
+    text = (text or "").strip()
+    if text.count(":") > 1 and not text.startswith("["):
+        text = f"[{text}]"                       # an IPv6 address by itself
+    found = ADDRESS.fullmatch(text)
     if not found or not 0 < int(found[2] or port) < 65536:
         return None
-    return found[1], int(found[2] or port)
+    return found[1].strip("[]"), int(found[2] or port)
+
+
+def join_address(host: str, port: int) -> str:
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
 def _hint(text):
@@ -113,6 +120,7 @@ class AdbForm(QGroupBox):
         column.addWidget(self.hint)
         self.device.currentIndexChanged.connect(self._sync)
         self._watch = None
+        self._names = {}                        # serial -> name, as last seen
         self._sync()
 
     # ---- the devices on this PC ----
@@ -137,6 +145,11 @@ class AdbForm(QGroupBox):
         """*devices*: [(serial, name, state, how it is connected)]"""
         keep = self.device.currentData()
         chosen = keep and keep[0] == "device" or self.device.count() > 2
+        devices = list(devices)
+        if keep and keep[0] == "device" and keep[1] not in [d[0] for d in devices]:
+            # the one chosen stays chosen while it is not there: never another device in its place
+            devices.insert(0, (keep[1], self._names.get(keep[1], ""), "not connected", ""))
+        self._names.update({d[0]: d[1] for d in devices if d[1]})
         self.device.blockSignals(True)
         while self.device.count() > 2:
             self.device.removeItem(0)
@@ -182,13 +195,13 @@ class AdbForm(QGroupBox):
 
     def load(self, session):
         if session.get("serial") and not session.get("host"):
-            self.show_devices([(session["serial"], "", "not connected", "USB")])
+            self.device.insertItem(0, f"{session['serial']} · not connected", ("device", session["serial"]))
             self.device.setCurrentIndex(0)
         elif session.get("host"):
-            self.address.setText(f"{session['host']}:{session.get('port') or 5555}")
+            self.address.setText(join_address(session["host"], session.get("port") or 5555))
         if session.get("server_host"):
             port = session.get("server_port") or 5037
-            self.server.setText(session["server_host"] + ("" if port == 5037 else f":{port}"))
+            self.server.setText(session["server_host"] if port == 5037 else join_address(session["server_host"], port))
         self.first.setCurrentIndex(max(0, self.first.findData(session.get("first_page") or "Terminal")))
 
     def values(self):

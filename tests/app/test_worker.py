@@ -3,14 +3,21 @@
 import io
 import os
 import pickle
+import queue
 import threading
 import time
 
 import pytest
 
 from nikshbridge.ssh.engine import _transfer, core, exceptions
-from nikshbridge.worker import Remote, Worker, WorkerGone, client, host, wire
+from nikshbridge.worker import Remote, Worker, WorkerGone, client, host, plain, wire
 from nikshbridge.worker.host import _lines_for_tests as _lines
+
+
+@pytest.fixture(autouse=True)
+def _no_window_here(monkeypatch):
+    """These tests call from their own thread; a window of an earlier test may have claimed it."""
+    monkeypatch.setattr(wire, "window_thread", None)
 
 
 @pytest.fixture
@@ -155,6 +162,21 @@ def test_a_silent_worker_is_noticed_and_ended(monkeypatch):
     healthy.close()
 
 
+def test_a_silent_worker_is_ended_also_while_something_waits_to_be_sent(monkeypatch):
+    monkeypatch.setattr(client, "HUNG_AFTER", 4)
+    w = Worker()
+    w._host.ping()
+    _suspend(w.process)
+    threading.Thread(target=_ignore, args=(w.run, host.kept_objects, b"x" * 10_000_000), daemon=True).start()
+    time.sleep(0.2)
+    w._peer.dropped.append(12345)            # the thread that tells what was dropped waits behind it
+    deadline = time.monotonic() + 15
+    while w.alive and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not w.alive
+    w.close()
+
+
 def _ignore(function, *args):
     try:
         function(*args)
@@ -184,29 +206,37 @@ def window():
     return peer
 
 
+class _Mark:
+    """Bytes a hostile worker could put into a message itself."""
+
+    def __init__(self, data):
+        self.data = data
+
+
+def _bytes_of(*message):
+    writer = plain.Writer(lambda obj: (b"o", obj.ref) if isinstance(obj, _Own) else (b"r", 7), wire._pack_error)
+    for part in message:
+        if isinstance(part, _Mark):
+            writer.out += part.data
+        else:
+            writer.write(part)
+    return bytes(writer.out)
+
+
+class _Own:
+    def __init__(self, ref):
+        self.ref = ref
+
+
 def _hostile(peer, *message):
-    """A message as a worker could make it up: persistent ids and all."""
-    class Pickler(pickle.Pickler):
-        def persistent_id(self, obj):
-            return obj.pid if isinstance(obj, _Made) else None
-    fh = io.BytesIO()
-    Pickler(fh, 4).dump(message)
-    peer._take(fh.getvalue())
+    """What the window answers to a message a worker has made up."""
+    peer._take(_bytes_of(*message))
     deadline = time.monotonic() + 3
     while not peer.sent and time.monotonic() < deadline:
         time.sleep(0.01)
-    return _answer(peer)
-
-
-class _Made:
-    def __init__(self, *pid):
-        self.pid = pid
-
-
-def _answer(peer):
     if not peer.sent:
         return None
-    reader = wire.Peer(None, None)
+    reader = wire.Peer(None, None, serves=True)
     return wire._Unpickler(io.BytesIO(peer.sent.pop()[4:]), reader).load()
 
 
@@ -215,33 +245,64 @@ def test_a_worker_may_call_only_what_it_was_given(window):
     ref = window.keep(lambda *a: ran.append(a) or "fine")
     assert _hostile(window, "ask", 1, "call", ref, (None, (5,), {}))[2:] == (True, "fine") and ran == [(5,)]
     for what, rest in (("get", ("__globals__",)), ("set", ("x", 1)), ("del", ("x",)), ("next", ()), ("call", ("__call__", (), {})),
-                       ("call", ("__getattribute__", ("__globals__",), {}))):
+                       ("call", ("__getattribute__", ("__globals__",), {})), ("call", (None, [1], {})), ("call", (None, (), None))):
         good, value = _hostile(window, "ask", 2, what, ref, rest)[2:]
         assert not good and isinstance(value, PermissionError), what
     event = window.keep(threading.Event())
     assert not _hostile(window, "ask", 3, "call", event, (None, (), {}))[2]
 
 
-@pytest.mark.parametrize("pid", [("function", "os", "system"), ("function", "nikshbridge.worker.host", "main"), ("event", 1, True), ("yours", 1, "__globals__")])
-def test_a_worker_may_not_name_functions(window, pid):
-    ref = window.keep(print)
-    assert ref == 1
-    assert _hostile(window, "ask", 1, "call", ref, (None, (_Made(*pid),), {})) is None
+def test_a_worker_gets_its_own_callback_back_and_nothing_else(window):
+    got = []
+    tell, secret = window.keep(got.append), window.keep(object())
+    assert _hostile(window, "ask", 1, "call", tell, (None, (_Own(tell),), {}))[2] and got[0] == got.append
+    for ref in (secret, 99):
+        window._take(_bytes_of("ask", 2, "call", tell, (None, (_Own(ref),), {})))
+    time.sleep(0.2)
+    assert len(got) == 1
 
 
-@pytest.mark.parametrize("module, name", [("os", "system"), ("builtins", "eval"), ("nikshbridge.worker.host", "main"), ("nikshbridge.worker.host", "_Host"),
-                                          ("nikshbridge.__main__", "main"), ("subprocess", "Popen")])
-def test_a_class_outside_the_table_is_not_even_imported(window, module, name):
-    with pytest.raises(pickle.UnpicklingError):
-        wire._Unpickler(io.BytesIO(b""), window).find_class(module, name)
+@pytest.mark.parametrize("data", [
+    pickle.dumps(("answer", 1, True, "x")), b"", b"\xff" * 50, b"s\xff\xff\xff\xffabc", b"l\x7f\xff\xff\xffN", b"l\0\0\0\1" * 500 + b"N",
+    b"c\xc8d\0\0\0\0", b"I\0\0\x10\0" + b"9" * 4096])
+def test_nonsense_from_a_worker_is_an_error_of_that_call_at_most(window, data):
+    waiting = window._waiting[1] = queue.SimpleQueue()
+    window._take(data)
+    window._take(_bytes_of("answer", 1, True, _Mark(data)) if data[:1] not in (b"", b"\x80") else _bytes_of("answer", 1, True, _Mark(b"?")))
+    good, value = waiting.get(timeout=2)
+    assert not good and isinstance(value, TypeError)
+
+
+def test_an_object_has_only_the_fields_of_its_class(window):
+    from nikshbridge.results import CommandResult
+    index = list(plain.CLASSES).index(("nikshbridge.results", "CommandResult"))
+    for fields in ({"ok": True}, {"__class__": int}, {"stdout": "x", "extra": 1}, [1]):
+        waiting = window._waiting[1] = queue.SimpleQueue()
+        window._take(_bytes_of("answer", 1, True, _Mark(b"c" + bytes([index])), fields))
+        assert not waiting.get(timeout=2)[0], fields
+    assert CommandResult("x", 0, "", "", 0.1).ok
+
+
+def test_the_details_of_an_error_stay_its_own(window):
+    waiting = window._waiting[1] = queue.SimpleQueue()
+    details = {"__class__": "x", "reason": "because", "not a name": 1}
+    window._take(_bytes_of("answer", 1, False, _Mark(b"X"), ([("builtins", "ValueError")], ("a",), details, "a")))
+    good, value = waiting.get(timeout=2)
+    assert not good and type(value) is ValueError and value.reason == "because" and "not a name" not in value.__dict__
+
+
+def test_values_survive_the_way():
+    from nikshbridge.results import CommandResult, OperationResult
+    values = [None, True, False, 0, -5, 2 ** 80, 1.5, "ä\ud800", b"\0\xff", [1, (2, {"a": {3}})], {1: None}, CommandResult("c", 1, "o", "e", 0.5, "h", 2.0, True),
+              OperationResult(True, "run", [1]), OperationResult(False, "run", None, None)]
+    data = _bytes_of(values)
+    assert plain.Reader(data, None, None, None).read() == values
 
 
 # ---- errors ----
 def _across(exc):
-    peer = wire.Peer(None, None)
-    fh = io.BytesIO()
-    wire._Pickler(fh, peer, []).dump(exc)
-    return wire._Unpickler(io.BytesIO(fh.getvalue()), peer).load()
+    """An error on its way from a worker to the window."""
+    return plain.Reader(_bytes_of(exc), None, None, wire._unpack_error).read()
 
 
 def test_errors_arrive_with_their_class_text_and_details():
@@ -309,6 +370,18 @@ def test_the_windows_thread_never_waits(worker, monkeypatch):
     monkeypatch.setattr(wire, "window_thread", threading.get_ident())
     with pytest.raises(RuntimeError, match="must not wait"):
         worker._host.ping()
+
+
+def test_the_windows_thread_gives_up_after_a_second_in_the_program(worker, monkeypatch):
+    monkeypatch.setattr(wire, "window_thread", threading.get_ident())
+    monkeypatch.setenv("NIKSHBRIDGE_TESTS", "")
+    assert worker.run(host.kept_objects) >= 1
+    _suspend(worker.process)
+    for weight in (b"", b"x" * 10_000_000):     # (the second fills the pipe)
+        began = time.monotonic()
+        with pytest.raises(WorkerGone):
+            worker.run(host.kept_objects, weight)
+        assert time.monotonic() - began < 2.5
 
 
 def test_modules_in_the_current_folder_are_not_run(tmp_path, monkeypatch):

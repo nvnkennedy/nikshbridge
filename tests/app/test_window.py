@@ -253,3 +253,50 @@ def test_the_adb_page_of_settings_saves_only_what_was_changed(window):
     after = adb_settings.load()
     assert {k for k in after if after[k] != before[k]} == {"lighter_screens"}
     adb_settings.set("lighter_screens", True)
+
+
+def test_a_saved_device_that_is_not_there_stays_the_one_saved(window):
+    from nikshbridge.gui.session_dialog import SessionDialog
+    saved = {"name": "B", "type": "adb", "icon": "", "quick_cmds": "", "pinned": False, "serial": "HEADUNIT1", "host": "", "port": 5555, "server_host": "",
+             "server_port": 5037, "first_page": "Terminal"}
+    for devices in ([("MYPHONE", "Phone", "device", "USB")], [], [("HEADUNIT1", "Car", "device", "USB"), ("MYPHONE", "Phone", "device", "USB")], [("MYPHONE", "Phone", "device", "USB")]):
+        dialog = SessionDialog(window, existing=saved)
+        dialog.adb_form.show_devices(devices)
+        assert dialog.adb_form.problem() == "" and dialog.result_session() == saved, devices
+        dialog.done(0)
+
+
+def test_an_ipv6_address_can_be_saved_again(window):
+    from nikshbridge.gui.session_dialog import SessionDialog
+    saved = {"name": "B", "type": "adb", "icon": "", "quick_cmds": "", "pinned": False, "serial": "", "host": "fe80::1", "port": 5556, "server_host": "fe80::2",
+             "server_port": 5038, "first_page": "Terminal"}
+    dialog = SessionDialog(window, existing=saved)
+    assert dialog.adb_form.problem() == "" and dialog.result_session() == saved
+    dialog.done(0)
+
+
+def test_an_unsaved_console_does_not_hide_a_saved_session_of_its_name(window):
+    page = window.open_local_terminal()
+    window.store.save({"name": page.session["name"], "type": "local", "folder": ""})
+    window.refresh_sessions()
+    assert page.session["name"] in [i.text() for i in window._sessions_panel.saved_items()] and window._open_named(page.session["name"]) is None
+    window.store.delete(page.session["name"])
+
+
+def test_a_forms_device_watch_leaves_the_windows_in_charge(gui, monkeypatch):
+    from nikshbridge.adb.gui import devices
+    monkeypatch.setattr(devices.DeviceWatch, "_start_server", lambda self: None)
+    main, form = devices.DeviceWatch(fetch=False), devices.DeviceWatch(fetch=False)
+    main.start()
+    form.start()
+    form.stop()
+    assert devices._running is main
+    main.stop()
+    assert devices._running is None
+
+
+def test_the_shortcuts_icon_exists():
+    import os
+
+    from nikshbridge.ssh import cli
+    assert os.path.isfile(cli._icon_path())

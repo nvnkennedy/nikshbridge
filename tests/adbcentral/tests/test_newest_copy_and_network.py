@@ -212,7 +212,7 @@ def test_after_a_tool_path_change_the_copy_that_runs_is_logged(qapp, pc, monkeyp
     pc["scrcpy_pinned"] = True
     window.logged.clear()
     window._log_tool_choice("scrcpy", "from the next screen start")
-    assert window.logged == [f"[INFO] scrcpy 4.1 ({old}, Settings > Tools path, used exactly) "
+    assert window.logged == [f"[INFO] scrcpy 4.1 ({old}, Settings > ADB path, used exactly) "
                              "runs from the next screen start"]
 
 

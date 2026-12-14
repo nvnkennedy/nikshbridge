@@ -147,3 +147,10 @@ def pytest_collection_modifyitems(items):
         for rule, why in rules:
             if fnmatch.fnmatchcase(name, rule) or fnmatch.fnmatchcase(name.split("[")[0], rule):
                 item.add_marker(pytest.mark.skip(reason=why.strip()))
+
+
+@pytest.fixture(autouse=True)
+def _openssh_is_there(monkeypatch, tmp_path_factory):
+    """Nothing is fetched from the network: Microsoft's files count as there (tests/app/test_openssh.py tests the fetching)."""
+    from nikshbridge.ssh import openssh
+    monkeypatch.setattr(openssh, "missing", list)

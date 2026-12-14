@@ -91,6 +91,7 @@ def settings_of(tools) -> dict:
 class Taken:
     sessions: list = field(default_factory=list)
     there: list = field(default_factory=list)       # were here already
+    failed: list = field(default_factory=list)      # "name: why"
     settings: int = 0
     passwords: int = 0
 
@@ -99,47 +100,97 @@ class Taken:
         if self.passwords:
             words.append(f"{self.passwords} password{'' if self.passwords == 1 else 's'}")
         words.append(f"{self.settings} setting{'' if self.settings == 1 else 's'}")
-        return "Taken over: " + ", ".join(words) + (f"; {len(self.there)} were here already" if self.there else "")
+        text = "Taken over: " + ", ".join(words)
+        if self.there:
+            text += f"; {len(self.there)} were here already"
+        return text + (f". Not taken over: {'; '.join(self.failed)}" if self.failed else "")
 
 
-def _target(session):
-    return tuple(str(session.get(k) or "") for k in ("type", "serial", "host", "port", "user", "device", "via_ssh", "server_host", "server_port"))
+# what makes no other session: how it looks and where it stands
+_LOOKS = ("name", "pinned", "icon")
+
+
+def _same(one, other) -> bool:
+    """Whether two sessions do the same: every field but their looks, an empty one and a missing one alike."""
+    keys = (set(one) | set(other)) - set(_LOOKS)
+    return all((one.get(k) or "") == (other.get(k) or "") for k in keys)
+
+
+def _take_session(store, tool, session, before, passwords, taken) -> None:
+    name = session["name"]
+    twin = next((s for s in before if _same(s, session)), None)
+    if twin is not None:
+        taken.there.append(name)
+        if passwords and tool == SHELL:             # (asked for now, not the first time)
+            taken.passwords += _copy_passwords(store, name, twin["name"], only_missing=True)
+        return
+    if store.exists(name):
+        session["name"] = store.unique_name(name)
+    for attempt in range(2, 50):
+        try:
+            store.save_without_secrets(session)
+            break
+        except ValueError:                          # the password store knows this name from an earlier time: never use that password
+            if attempt == 49:
+                raise
+            session["name"] = store.unique_name(f"{name} ({attempt})")
+    taken.sessions.append(session["name"])
+    if passwords and tool == SHELL:
+        taken.passwords += _copy_passwords(store, name, session["name"])
+
+
+def _defaults(settings) -> dict:
+    """What every setting is until someone chooses: the program's, and the ADB part's."""
+    from .adb.gui.settings import DEFAULTS
+    return {**DEFAULTS, **settings.DEFAULTS}
 
 
 def take(store, settings, tools, passwords=False) -> Taken:
-    """Into *store* (a SessionStore) and *settings* (gui.settings) from *tools*. Nothing that is here is replaced."""
-    taken = Taken()
+    """Into *store* (a SessionStore) and *settings* (gui.settings) from *tools*. Nothing that is here is replaced, and what does not go is
+    named in the answer: it never stops the rest."""
+    taken, before = Taken(), [dict(s) for s in store.sessions]
     for tool in tools:
         for session in sessions_of(tool):
             name = session["name"]
-            if any(_target(s) == _target(session) for s in store.sessions):
-                taken.there.append(name)
-                continue
-            if store.exists(name):
-                session["name"] = store.unique_name(name)
-            store.save_without_secrets(session)
-            taken.sessions.append(session["name"])
-            if passwords and tool == SHELL:
-                taken.passwords += _copy_passwords(store, name, session["name"])
-    values = {k: v for k, v in settings_of(tools).items() if k in settings.DEFAULTS and settings.get(k) == settings.DEFAULTS[k] != v}
-    if values:
-        settings.save(values)
-    taken.settings = len(values)
+            try:
+                _take_session(store, tool, session, before, passwords, taken)
+            except Exception as exc:
+                taken.failed.append(f"{name} ({exc})")
+    try:
+        usual = _defaults(settings)
+        values = {}
+        for key, value in settings_of(tools).items():
+            now = settings.get(key)
+            if key in usual and value != usual[key] and (now is None or now == usual[key]):
+                values[key] = value
+        if values:
+            problem = settings.save(values)
+            if problem:
+                raise OSError(problem)
+        taken.settings = len(values)
+        if passwords and SHELL in tools and settings.get("jump_host") and not settings.jump_password():
+            secret = _read_secret("::jump-default")
+            if secret:
+                settings.set_jump_password(secret)
+                taken.passwords += 1
+    except Exception as exc:
+        taken.failed.append(f"the settings ({exc})")
     return taken
 
 
-def _copy_passwords(store, old_name, name) -> int:
-    count = 0
+def _read_secret(name):
     try:
         import keyring
-    except ImportError:
-        return 0
+        return keyring.get_password(_VAULT, name)
+    except Exception:
+        return None
+
+
+def _copy_passwords(store, old_name, name, only_missing=False) -> int:
+    count = 0
     for suffix in ("", "::jump"):
-        try:
-            secret = keyring.get_password(_VAULT, old_name + suffix)
-        except Exception:
-            continue
-        if secret:
+        secret = _read_secret(old_name + suffix)
+        if secret and not (only_missing and store.password(name + suffix)):
             store._set_secret(name + suffix, secret)
             count += 1
     return count

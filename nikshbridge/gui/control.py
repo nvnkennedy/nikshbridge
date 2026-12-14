@@ -1313,7 +1313,7 @@ class ControlBridge(QObject):
         ``timeout`` 0 is no limit, as in the library (and 2.0); null is 60 s."""
         timeout = 60.0 if timeout is None else _number("timeout", timeout, 0, _MAX_RUN)
         handler = self._session(session).handler
-        if handler is None or not hasattr(handler, "run"):
+        if handler is None or not hasattr(type(handler), "run"):
             raise ProtocolError(f"session {session!r} has no SSH connection to run on")
         token = object()
         self._running[token] = (rid, "run")   # answered by finish() if it comes first

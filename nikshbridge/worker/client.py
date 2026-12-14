@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 from .wire import Peer, Remote
 
@@ -46,7 +47,7 @@ class Worker:
                                         bufsize=0, **how)
         self._peer = Peer(self.process.stdout.read, self._put, on_end=self._ended)
         self._host = Remote(self._peer, 0)
-        for name, target in (("answers", self._peer.serve), ("care", lambda: self._peer.look_after(self._check))):
+        for name, target in (("answers", self._peer.serve), ("care", self._peer.look_after), ("watch", self._watch)):
             threading.Thread(target=target, name=f"worker-{name}", daemon=True).start()
 
     def _put(self, data) -> None:
@@ -61,6 +62,12 @@ class Worker:
     @property
     def alive(self) -> bool:
         return self.process.poll() is None
+
+    def _watch(self) -> None:
+        """Until the end. This thread never writes to the pipe: it has to notice a worker that does not read it any more."""
+        while self._peer._gone is None and not self._closing:
+            time.sleep(0.5)
+            self._check()
 
     def _check(self) -> None:
         """Two times a second: a worker that has not said a word for long is asked, and ended if it stays silent."""
@@ -101,8 +108,12 @@ class Worker:
             self.process.wait(wait)
         except subprocess.TimeoutExpired:
             self.process.kill()
-            self.process.wait(5)
-        self._peer.end("closed")
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:   # held by a driver: it goes when that lets it
+                pass
+        finally:
+            self._peer.end("closed")
 
     def __enter__(self):
         return self

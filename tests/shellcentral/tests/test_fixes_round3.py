@@ -199,10 +199,10 @@ def test_a_save_removes_the_parts_dropped_while_it_read_them(qapp, tmp_path, mon
 # ---------------------------------------------------------------- CLI: NUL stdin
 def test_a_nul_stdin_is_not_a_terminal_to_prompt_at(monkeypatch):
     """On Windows, isatty() is True for NUL: install-ssh-remote run by a script
-    with stdin=DEVNULL ignored SHELLCENTRAL_PASSWORD and waited at a console
+    with stdin=DEVNULL ignored NIKSHBRIDGE_PASSWORD and waited at a console
     prompt for ever."""
     from shellcentral import cli
-    monkeypatch.setenv("SHELLCENTRAL_PASSWORD", "from-env")
+    monkeypatch.setenv("NIKSHBRIDGE_PASSWORD", "from-env")
     monkeypatch.setattr(cli, "prompt_password",
                         lambda *a: pytest.fail("prompted with nobody at the keyboard"))
     args = cli.build_parser().parse_args(

@@ -352,7 +352,7 @@ function Invoke-Setup {
     Start-Sshd
 
     if ($InstallPip) {
-        Write-Host "Installing shellcentral (pip)..."
+        Write-Host "Installing nikshbridge (pip)..."
         $said = ''
         try { $said = Invoke-Program { python -m pip install -U nikshbridge }; $code = $LASTEXITCODE }
         catch { $said = $_.Exception.Message; $code = 1 }

@@ -4,10 +4,10 @@ Plain data travels by value. What has to stay where it is (a connection, an open
 :class:`Remote` that passes calls on. A callback or an event of the window may be an argument of a call.
 
 The two ends are not equal. The worker does what the window asks. The window takes from a worker only answers and calls of the callbacks it has
-handed out itself: no attribute, no method, no other object. A message may hold plain values, errors and the classes in :data:`VALUES`; their
-names are looked up in that table before anything is imported. So a worker that a hostile server has taken over cannot reach into the window.
+handed out itself: no attribute, no method, no other object. What it sends is plain data (:mod:`.plain`), never a pickle. So a worker that a
+hostile server has taken over cannot reach into the window.
 
-A message is four bytes of length and a pickle.
+A message is four bytes of length and its data: a pickle on the way to the worker, :mod:`.plain` on the way back.
 """
 
 from __future__ import annotations
@@ -26,9 +26,11 @@ import time
 import types
 import weakref
 
+from . import plain
+
 _HEAD = struct.Struct(">I")
 LIMIT = 256 * 1024 * 1024
-# the classes whose objects travel by value: (module, name)
+# the classes whose objects travel to the worker by value: (module, name)
 VALUES = {(module, name) for module, names in {
     "nikshbridge.results": "CommandResult TransferResult ShellResult OperationResult",
     "nikshbridge.ssh.engine.config": "SSHConfig FTPConfig",
@@ -95,6 +97,7 @@ def _error_class(name):
 
 
 def _unpack_error(kinds, args, details, text):
+    args, text = tuple(args), str(text)
     for at, name in enumerate(kinds):
         kind = _error_class(tuple(name))
         if kind is None:
@@ -105,7 +108,7 @@ def _unpack_error(kinds, args, details, text):
             exc = kind.__new__(kind, *args)     # not __init__: an error may take other arguments there than it keeps
             if not (isinstance(exc, OSError) and exc.filename is not None):
                 exc.args = args
-            exc.__dict__.update(details)
+            exc.__dict__.update({k: v for k, v in details.items() if isinstance(k, str) and k.isidentifier() and not k.startswith("__")})
             if at and str(exc) != text:
                 exc.args = (text,)
             return exc
@@ -150,6 +153,8 @@ class _Pickler(pickle.Pickler):
 
 
 class _Unpickler(pickle.Unpickler):
+    """In the worker only: what the window asks for."""
+
     def __init__(self, fh, peer):
         super().__init__(fh)
         self._peer = peer
@@ -157,20 +162,20 @@ class _Unpickler(pickle.Unpickler):
     def persistent_load(self, pid):
         kind, peer = pid[0], self._peer
         if kind == "mine":
-            return (_Callback if peer.serves else Remote)(peer, pid[1])
+            return _Callback(peer, pid[1])
         if kind == "error":
             return _unpack_error(*pid[1:])
-        if kind == "yours" and (peer.serves or pid[2] is None):
+        if kind == "yours":
             obj = peer.kept(pid[1])
             return obj if pid[2] is None else getattr(obj, pid[2])
-        if peer.serves and kind == "event":
+        if kind == "event":
             return peer.event(pid[1], pid[2])
-        if peer.serves and kind == "function":
+        if kind == "function":
             obj = importlib.import_module(pid[1])
             for name in pid[2].split("."):
                 obj = getattr(obj, name)
             return obj
-        raise pickle.UnpicklingError(f"a worker may not send {kind!r}")
+        raise pickle.UnpicklingError(f"unknown mark {kind!r}")
 
     def find_class(self, module, name):
         if (module, name) in VALUES:
@@ -339,12 +344,30 @@ class Peer:
         return mine
 
     # ---- messages ----
-    def send(self, *message) -> None:
-        fh, sent = io.BytesIO(), []
+    def _plain(self, message, sent) -> bytearray:
+        """A message of the worker's."""
+        def refer(obj):
+            if isinstance(obj, _Callback):
+                return b"o", obj.ref
+            ref = self.keep(obj)
+            sent.append(ref)
+            return b"r", ref
+        writer = plain.Writer(refer, _pack_error)
+        writer.out += b"\0\0\0\0"
+        for part in message:
+            writer.write(part)
+        return writer.out
+
+    def _pickled(self, message, sent):
+        fh = io.BytesIO()
         fh.write(b"\0\0\0\0")
+        _Pickler(fh, self, sent).dump(message)
+        return fh.getbuffer()
+
+    def send(self, *message) -> None:
+        sent = []
         try:
-            _Pickler(fh, self, sent).dump(message)
-            data = fh.getbuffer()
+            data = (self._plain if self.serves else self._pickled)(message, sent)
             if len(data) - 4 > LIMIT:
                 raise ValueError(f"{(len(data) - 4) / 1e6:.0f} MB are too much for one message")
         except BaseException:
@@ -368,7 +391,15 @@ class Peer:
         number, answer = next(self._numbers), queue.SimpleQueue()
         self._waiting[number] = answer
         try:
-            self.send("ask", number, what, ref, rest)
+            if window:                      # (a full pipe would hold it, too)
+                def send():
+                    try:
+                        self.send("ask", number, what, ref, rest)
+                    except Exception as exc:
+                        answer.put((False, exc))
+                threading.Thread(target=send, name="wire-window", daemon=True).start()
+            else:
+                self.send("ask", number, what, ref, rest)
             if self._gone is not None and answer.empty():
                 raise WorkerGone(self._gone)
             try:
@@ -405,24 +436,37 @@ class Peer:
             self.end(why)
 
     def _take(self, data) -> None:
+        number = None
         try:
-            message = _Unpickler(io.BytesIO(data), self).load()
+            if self.serves:
+                message = _Unpickler(io.BytesIO(data), self).load()
+            else:
+                reader = plain.Reader(data, lambda ref: Remote(self, ref), self._given, _unpack_error)
+                message = []
+                while reader.left():
+                    message.append(reader.read())
+                    if len(message) == 2 and message[0] == "answer":
+                        number = message[1]
             kind = message[0]
         except Exception as exc:            # one bad message is that call's error, never the end of the reader
-            number = _number_of(data)
+            if self.serves:
+                number = _number_of(data)
+                if number is not None:
+                    self.send("answer", number, False, TypeError(f"the question could not be read: {exc}"))
+                return
             waiting = self._waiting.get(number)
             if waiting is not None:
                 waiting.put((False, TypeError(f"the answer could not be read: {exc}")))
-            elif number is not None and self.serves:
-                self.send("answer", number, False, TypeError(f"the question could not be read: {exc}"))
             return
-        if kind == "answer":
+        if kind == "answer" and len(message) == 4:
             waiting = self._waiting.get(message[1])
             if waiting is not None:
-                waiting.put((message[2], message[3]))
+                good, value = message[2:]
+                waiting.put((True, value) if good is True else
+                            (False, value if isinstance(value, BaseException) else RuntimeError("the worker did not say why")))
         elif kind == "ask":
             self._run(message)
-        elif kind == "drop":
+        elif kind == "drop" and isinstance(message[1], list):
             self.release(message[1])
         elif kind == "event" and self.serves:
             mine = self._copies.get(message[1])
@@ -430,6 +474,13 @@ class Peer:
                 (mine.set if message[2] else mine.clear)()
         elif kind == "ping" and self.serves:
             self.send("pong")
+
+    def _given(self, ref):
+        """A callback that comes back as an argument: the same object, in case it is one the worker was given."""
+        obj = self.kept(ref)
+        if not callable(obj) or isinstance(obj, type):
+            raise ValueError("a worker may only name what it was given to call")
+        return obj
 
     def _exactly(self, size):
         parts = []
@@ -489,7 +540,8 @@ class Peer:
         obj = self.kept(ref)
         if not self.serves:
             # the window: only its own callbacks, called as they are
-            if what != "call" or rest[0] is not None or not callable(obj) or isinstance(obj, (type, threading.Event)):
+            if what != "call" or len(rest) != 3 or rest[0] is not None or not callable(obj) or isinstance(obj, (type, threading.Event)) \
+                    or not isinstance(rest[1], tuple) or not isinstance(rest[2], dict):
                 raise PermissionError("a worker may only call what it was given to call")
             return obj(*rest[1], **rest[2])
         if what == "get":
@@ -508,9 +560,8 @@ class Peer:
         return (obj if name is None else getattr(obj, name))(*args, **kwargs)
 
     # ---- from time to time ----
-    def look_after(self, alive=lambda: None) -> None:
-        """Until the end: tell the other side what was dropped here and which events changed, and call *alive()* twice a second."""
-        last = time.monotonic()
+    def look_after(self) -> None:
+        """Until the end: tell the other side what was dropped here and which events changed."""
         while self._gone is None:
             events = [(ref, entry[0]) for ref, entry in list(self._objects.items()) if isinstance(entry[0], threading.Event)]
             time.sleep(self._TICK_EVENTS if events else self._TICK)
@@ -528,9 +579,6 @@ class Peer:
                 if drops:
                     self.send("drop", drops)
                 self._empty_trash()
-                if time.monotonic() - last >= self._TICK:
-                    last = time.monotonic()
-                    alive()
             except WorkerGone:
                 return
             except Exception:

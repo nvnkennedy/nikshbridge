@@ -86,7 +86,7 @@ def test_entry_points_resolve_to_callables():
 @pytest.fixture()
 def run(capsys, monkeypatch, ssh_server):
     """run(*argv) -> (exit code, stdout, stderr), against the loopback server."""
-    monkeypatch.setenv("SHELLCENTRAL_PASSWORD", "good")
+    monkeypatch.setenv("NIKSHBRIDGE_PASSWORD", "good")
 
     def _run(*argv, target=True):
         args = [str(a) for a in argv]
@@ -202,7 +202,7 @@ def test_copy_id(run, tmp_path):
 
 
 def test_jump_host_from_the_command_line(run, ssh_server, monkeypatch):
-    monkeypatch.setenv("SHELLCENTRAL_JUMP_PASSWORD", "good")
+    monkeypatch.setenv("NIKSHBRIDGE_JUMP_PASSWORD", "good")
     code, out, _ = run("run", "--jump-host", "127.0.0.1", "--jump-port",
                        ssh_server.port, "--jump-user", "u", "echo")
     assert (code, out) == (0, "ok\n")
@@ -210,13 +210,13 @@ def test_jump_host_from_the_command_line(run, ssh_server, monkeypatch):
 
 
 def test_wrong_password_is_an_error_not_a_traceback(run, monkeypatch):
-    monkeypatch.setenv("SHELLCENTRAL_PASSWORD", "WRONG")
+    monkeypatch.setenv("NIKSHBRIDGE_PASSWORD", "WRONG")
     code, _, err = run("run", "echo")
     assert code == 1 and err.startswith("ERROR:") and "Traceback" not in err
 
 
 def test_password_from_stdin_and_missing_target(run, monkeypatch, ssh_server):
-    monkeypatch.delenv("SHELLCENTRAL_PASSWORD")
+    monkeypatch.delenv("NIKSHBRIDGE_PASSWORD")
     monkeypatch.setattr("sys.stdin", io.StringIO("good\n"))
     assert run("run", "--password-stdin", "echo")[0] == 0
     code, _, err = run("run", "echo", target=False)
@@ -263,7 +263,7 @@ def test_setup_and_install_commands_call_the_right_thing(run, monkeypatch):
     assert code == 0 and "Running" in out
     assert (seen["host"], seen["user"], seen["password"]) == ("10.9.9.9", "adm", "adminpw")
     assert (seen["domain"], seen["ssh_port"], seen["winrm_port"]) == ("CORP", 2200, 5986)
-    # without --password, SHELLCENTRAL_PASSWORD (set by the fixture) is used, unprompted
+    # without --password, NIKSHBRIDGE_PASSWORD (set by the fixture) is used, unprompted
     assert run("install-ssh-remote", "--host", "10.9.9.9", "--user", "adm",
                target=False)[0] == 0
     assert seen["password"] == "good"
@@ -281,7 +281,7 @@ def test_diagnose(run, ssh_server):
 
 # ------------------------------------------------------------------ keys / credentials
 def test_store_credential_then_use_it(run, monkeypatch, _memory_keyring, ssh_server):
-    monkeypatch.delenv("SHELLCENTRAL_PASSWORD")
+    monkeypatch.delenv("NIKSHBRIDGE_PASSWORD")
     monkeypatch.setattr(cli, "prompt_password", lambda prompt: cli.Secret("good"))
     code, out, _ = run("store-credential", "--user", "u", "--host", "127.0.0.1",
                        target=False)
@@ -305,7 +305,7 @@ def test_keygen(run, tmp_path):
 
 def test_sessions_and_session_flag(run, monkeypatch, ssh_server):
     from shellcentral.gui.sessions import SessionStore
-    monkeypatch.delenv("SHELLCENTRAL_PASSWORD")
+    monkeypatch.delenv("NIKSHBRIDGE_PASSWORD")
     store = SessionStore()
     store.save({"name": "cli-test-box", "type": "ssh", "host": "127.0.0.1",
                 "port": ssh_server.port, "user": "u", "ignore_hostkey": True}, "good")

@@ -23,6 +23,7 @@ class FirstStart(QWidget):
         super().__init__(parent)
         self.setObjectName("startPage")
         self._store = store
+        self.setAttribute(Qt.WA_StyledBackground, True)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
@@ -91,6 +92,9 @@ class FirstStart(QWidget):
     def _choose(self, parts):
         words = ""
         if self._tools and self.take.isChecked():
-            words = str(old_tools.take(self._store, settings, self._tools, self.passwords.isChecked()))
+            try:
+                words = str(old_tools.take(self._store, settings, self._tools, self.passwords.isChecked()))
+            except Exception as exc:            # whatever it is, it must not keep anyone from starting
+                words = f"Nothing was taken over: {exc}"
         settings.save({"parts": list(parts)})
         self.chosen.emit(words)

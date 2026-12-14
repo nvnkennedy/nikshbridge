@@ -80,7 +80,9 @@
       ["adbcentral=copy", "nikshbridge=copy"],
       ["Łukasz", "mŁukasz"],
       ["\\\\xc5\\\\x81ukasz", "m\\\\xc5\\\\x81ukasz"],
-      ["\\xc5\\x81ukasz", "m\\xc5\\x81ukasz"]
+      ["\\xc5\\x81ukasz", "m\\xc5\\x81ukasz"],
+      ["Settings > Tools", "Settings > ADB"],
+      ["Device → Restart ADB server", "More › Restart the adb server"]
     ],
     "map": [
       ["adbcentral/__init__.py", null],
@@ -223,7 +225,10 @@
       [
         "\"shellcentral.__version__\"",
         "\"nikshbridge.__version__\""
-      ]
+      ],
+      ["SHELLCENTRAL_PASSWORD", "NIKSHBRIDGE_PASSWORD"],
+      ["SHELLCENTRAL_JUMP_PASSWORD", "NIKSHBRIDGE_JUMP_PASSWORD"],
+      ["Installing shellcentral (pip)", "Installing nikshbridge (pip)"]
     ],
     "map": [
       ["shellcentral/README.md", false],

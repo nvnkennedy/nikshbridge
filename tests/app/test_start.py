@@ -63,6 +63,7 @@ def test_no_text_or_command_names_an_old_tool():
                 and isinstance(n.body[0], ast.Expr)}
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
-                if re.search("shellcentral|shell central|adbcentral|adb central", node.value, re.I) and not inner.search(node.value):
+                if re.search("shellcentral|shell central|adbcentral|adb central", node.value, re.I) and not inner.search(node.value) \
+                        and not re.search("ADB Central (/|or) Shell Central", node.value):      # (taking over from both, by their names)
                     found.append(f"{name}:{node.lineno} {node.value[:60]!r}")
     assert not found, "\n".join(found)

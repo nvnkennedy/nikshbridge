@@ -9,7 +9,7 @@ Standalone command-line entry point.
 Credentials (password never echoed, never stored in plaintext):
     --password           prompt interactively (hidden)
     --password-stdin     read it from standard input (scripts / CI)
-    SHELLCENTRAL_PASSWORD    environment variable, if neither flag is given
+    NIKSHBRIDGE_PASSWORD    environment variable, if neither flag is given
     --use-stored         read from the OS credential vault
     store-credential     save to the OS vault, then exit
     --key FILE           use a private key instead of a password
@@ -172,8 +172,8 @@ def launch_setup_server(install_pip: bool = False, port: int = 22) -> bool:
     import shutil
     import tempfile
     src_script = _setup_script_path()
-    src_dir = os.path.dirname(src_script)
-    src_openssh = os.path.join(src_dir, "openssh")
+    from .openssh import folder
+    src_openssh = folder()                      # (fetched and checked before: openssh.fetch)
     try:
         # A fresh, unpredictable folder per run: the script in it is about to be
         # executed elevated, so it must not sit at a fixed, guessable path that
@@ -318,7 +318,7 @@ def launch_rdp(host: str, user: str = None, domain: str = None,
 
 
 def _icon_path() -> str:
-    return os.path.join(os.path.dirname(__file__), "assets", "icon.ico")
+    return os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "icon.ico")
 
 
 def _known_folder(csidl: int, fallback: str) -> str:
@@ -561,6 +561,14 @@ def setup_server_main(argv=None) -> int:
         print(POLICY_BLOCKS_SETUP.format(policy=policy), file=sys.stderr)
         return 1
     extra = list(argv) if argv is not None else sys.argv[1:]
+    if not any(a.lower() == "-zippath" or a.lower() == "--zippath" for a in extra):
+        from . import openssh
+        try:
+            found = openssh.fetch(print)
+        except OSError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        extra += ["-ZipPath", os.path.join(found, openssh.for_this_pc())]
     cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
            "-File", script] + extra
     print("Launching OpenSSH Server setup (will prompt for Administrator)...")
@@ -583,7 +591,7 @@ def _add_conn_args(p: argparse.ArgumentParser) -> None:
                    help="prompt for password (hidden input)")
     g.add_argument("--password-stdin", action="store_true",
                    help="read the password from standard input (for scripts; "
-                        "SHELLCENTRAL_PASSWORD in the environment also works)")
+                        "NIKSHBRIDGE_PASSWORD in the environment also works)")
     g.add_argument("--use-stored", action="store_true",
                    help="read password from the OS credential vault")
     g.add_argument("--service", default="nikshbridge",
@@ -592,7 +600,7 @@ def _add_conn_args(p: argparse.ArgumentParser) -> None:
                    help="keys / agent only; never send a password")
     g.add_argument("--jump-host", default=None,
                    help="connect through this jump host (bastion); its password "
-                        "comes from SHELLCENTRAL_JUMP_PASSWORD or, with --session, the "
+                        "comes from NIKSHBRIDGE_JUMP_PASSWORD or, with --session, the "
                         "saved session or the GUI's shared jump password")
     g.add_argument("--jump-user", default=None, help="user on the jump host")
     g.add_argument("--jump-port", type=int, default=None,
@@ -631,7 +639,7 @@ def _resolve_password(args, login_user: str, host: str | None) -> Secret | None:
         return prompt_password(f"Password for {login_user}: ")
     if getattr(args, "password_stdin", False):
         return Secret(sys.stdin.readline().rstrip("\r\n"))
-    env = os.environ.get("SHELLCENTRAL_PASSWORD")
+    env = os.environ.get("NIKSHBRIDGE_PASSWORD")
     if env is not None:
         return Secret(env)
     return None
@@ -666,11 +674,11 @@ def _winrm_password(args, login_user: str) -> Secret:
     error where it came from.
 
     An explicit choice (--use-stored, --password, --password-stdin) wins.
-    SHELLCENTRAL_PASSWORD is used only when there is nobody to ask: it is usually
+    NIKSHBRIDGE_PASSWORD is used only when there is nobody to ask: it is usually
     set for the SSH targets, and a wrong password sent to a domain account
     counts toward locking it, so at a terminal the password is asked for."""
     interactive = _stdin_is_console()
-    from_env = os.environ.get("SHELLCENTRAL_PASSWORD") is not None
+    from_env = os.environ.get("NIKSHBRIDGE_PASSWORD") is not None
     if args.use_stored:
         source = "the OS credential vault (--use-stored)"
     elif args.password:
@@ -678,10 +686,10 @@ def _winrm_password(args, login_user: str) -> Secret:
     elif args.password_stdin:
         source = "standard input (--password-stdin)"
     elif from_env and not interactive:
-        source = "SHELLCENTRAL_PASSWORD"
+        source = "NIKSHBRIDGE_PASSWORD"
     elif interactive:
         if from_env:
-            print("SHELLCENTRAL_PASSWORD is set, but at a terminal the WinRM password "
+            print("NIKSHBRIDGE_PASSWORD is set, but at a terminal the WinRM password "
                   "is asked for (a wrong one counts toward locking the account); "
                   "--password-stdin passes it on purpose.", file=sys.stderr)
         return prompt_password(f"Password for {login_user}@{args.host}: ")
@@ -690,7 +698,7 @@ def _winrm_password(args, login_user: str) -> Secret:
         # keyboard would wait for ever
         raise _UsageError(
             "no password for the WinRM login: use --password-stdin, "
-            "SHELLCENTRAL_PASSWORD or --use-stored (there is no terminal to ask on).")
+            "NIKSHBRIDGE_PASSWORD or --use-stored (there is no terminal to ask on).")
     pw = _resolve_password(args, login_user, args.host)
     if source:
         print(f"WinRM login as {login_user}: the password comes from {source}.",
@@ -731,7 +739,7 @@ def _build_config(args) -> SSHConfig:
     domain = args.domain or base.get("domain") or None
     login_user = f"{domain}\\{user}" if domain else user
     password = _resolve_password(args, login_user, host)
-    jump_password = os.environ.get("SHELLCENTRAL_JUMP_PASSWORD") or None
+    jump_password = os.environ.get("NIKSHBRIDGE_JUMP_PASSWORD") or None
     if name:
         from ..gui.sessions import SessionStore
         if password is None and not args.passwordless:
@@ -947,7 +955,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "happens when no other source is given)")
     p_inst.add_argument("--password-stdin", action="store_true",
                         help="read the password from standard input (for scripts; "
-                             "SHELLCENTRAL_PASSWORD in the environment also works)")
+                             "NIKSHBRIDGE_PASSWORD in the environment also works)")
     p_inst.add_argument("--use-stored", action="store_true",
                         help="read the password from the OS credential vault")
     p_inst.add_argument("--service", default="nikshbridge",
@@ -1252,7 +1260,12 @@ def _main(argv=None) -> int:
         if args.timeout is not None and not args.timeout > 0:
             raise _UsageError("--timeout must be a number of seconds above 0.")
         pw = _winrm_password(args, login_user)
-        openssh_dir = os.path.join(os.path.dirname(_setup_script_path()), "openssh")
+        from . import openssh
+        try:
+            openssh_dir = openssh.fetch(lambda m: print(m, file=sys.stderr))
+        except OSError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
         extra = {} if args.timeout is None else {"command_timeout": args.timeout}
         try:
             res = enable_openssh_via_winrm_offline(

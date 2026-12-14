@@ -25,7 +25,7 @@ from shellcentral import cli
 @pytest.fixture()
 def run(capsys, monkeypatch, ssh_server):
     """run(*argv) -> (exit code, stdout, stderr), against the loopback server."""
-    monkeypatch.setenv("SHELLCENTRAL_PASSWORD", "good")
+    monkeypatch.setenv("NIKSHBRIDGE_PASSWORD", "good")
 
     def _run(*argv, target=True):
         args = [str(a) for a in argv]
@@ -499,7 +499,7 @@ class _Terminal(io.StringIO):
 
 def test_install_ssh_remote_at_a_terminal_asks_rather_than_use_the_env(
         run, monkeypatch, fake_install):
-    """SHELLCENTRAL_PASSWORD is set for the SSH targets; sent silently to a domain
+    """NIKSHBRIDGE_PASSWORD is set for the SSH targets; sent silently to a domain
     account over WinRM, a wrong one counts toward locking it. 2.0.0 asked."""
     asked = []
     monkeypatch.setattr(cli, "prompt_password",
@@ -509,14 +509,14 @@ def test_install_ssh_remote_at_a_terminal_asks_rather_than_use_the_env(
                        "--domain", "CORP", target=False)
     assert code == 0 and fake_install["password"] == "typed"
     assert asked == ["Password for CORP\\adm@h: "]
-    assert "SHELLCENTRAL_PASSWORD is set" in err
+    assert "NIKSHBRIDGE_PASSWORD is set" in err
 
     # no terminal: the environment is what a script has, and it says so
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     code, _, err = run("install-ssh-remote", "--host", "h", "--user", "adm",
                        target=False)
     assert code == 0 and fake_install["password"] == "good" and len(asked) == 1
-    assert "comes from SHELLCENTRAL_PASSWORD" in err
+    assert "comes from NIKSHBRIDGE_PASSWORD" in err
 
     # asked for on purpose: used, and named
     monkeypatch.setattr(sys, "stdin", _Terminal("piped\n"))
@@ -534,7 +534,7 @@ def test_a_command_line_jump_host_uses_the_sessions_jump_password(monkeypatch):
     jump host and user in Settings, never to another bastion."""
     from shellcentral.gui import settings
     from shellcentral.gui.sessions import SessionStore
-    monkeypatch.delenv("SHELLCENTRAL_JUMP_PASSWORD", raising=False)
+    monkeypatch.delenv("NIKSHBRIDGE_JUMP_PASSWORD", raising=False)
     monkeypatch.setattr(settings, "shared_jump", lambda: {
         "host": "bastion", "user": "", "domain": "", "password": "shared-secret"})
     store = SessionStore()
@@ -556,7 +556,7 @@ def test_a_command_line_jump_host_uses_the_sessions_jump_password(monkeypatch):
         assert jump_password("--jump-host", "BASTION") == "shared-secret"
         assert not jump_password("--jump-host", "other-bastion")
         assert not jump_password("--jump-host", "bastion", "--jump-user", "x")
-        monkeypatch.setenv("SHELLCENTRAL_JUMP_PASSWORD", "from-env")
+        monkeypatch.setenv("NIKSHBRIDGE_JUMP_PASSWORD", "from-env")
         assert jump_password("--jump-host", "bastion") == "from-env"
     finally:
         store.delete("cli-nojump-box")

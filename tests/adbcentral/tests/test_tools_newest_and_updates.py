@@ -276,7 +276,7 @@ def test_the_automatic_update_can_be_turned_off(updates, monkeypatch):
     monkeypatch.setattr(settings_mod, "get", lambda key, default=None: (
         False if key == "auto_update_tools" else default))
     res = toolsdl.auto_update()
-    assert not res["ran"] and res["why"] == "Settings > Tools" and updates == []
+    assert not res["ran"] and res["why"] == "Settings > ADB" and updates == []
 
 
 def test_a_check_alone_never_counts_as_the_daily_update(pc):

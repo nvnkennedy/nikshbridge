@@ -30,7 +30,7 @@ SETUP_PS1 = os.path.join(ROOT, "shellcentral", "setup_openssh_server.ps1")
 @pytest.fixture()
 def run(capsys, monkeypatch, ssh_server):
     """run(*argv) -> (exit code, stdout, stderr), against the loopback server."""
-    monkeypatch.setenv("SHELLCENTRAL_PASSWORD", "good")
+    monkeypatch.setenv("NIKSHBRIDGE_PASSWORD", "good")
 
     def _run(*argv, target=True):
         args = [str(a) for a in argv]
@@ -62,7 +62,7 @@ def test_run_output_survives_a_narrow_pipe_encoding(ssh_server, monkeypatch):
         channel.close()
     monkeypatch.setattr(ssh_server.server, "_run", scripted)
 
-    env = dict(os.environ, PYTHONIOENCODING="cp1252", SHELLCENTRAL_PASSWORD="good",
+    env = dict(os.environ, PYTHONIOENCODING="cp1252", NIKSHBRIDGE_PASSWORD="good",
                PYTHONPATH=ROOT)
     env.pop("PYTHONUTF8", None)
     proc = subprocess.run(
@@ -138,7 +138,7 @@ def fake_install(monkeypatch):
 
 def test_install_ssh_remote_takes_the_password_like_every_command(
         run, monkeypatch, fake_install, _memory_keyring):
-    monkeypatch.delenv("SHELLCENTRAL_PASSWORD")
+    monkeypatch.delenv("NIKSHBRIDGE_PASSWORD")
     monkeypatch.setattr(sys, "stdin", io.StringIO("stdinpw\n"))
     code, out, _ = run("install-ssh-remote", "--host", "10.9.9.9", "--user", "adm",
                        "--password-stdin", target=False)
@@ -154,7 +154,7 @@ def test_install_ssh_remote_takes_the_password_like_every_command(
 def test_install_ssh_remote_without_a_password_or_terminal_stops(
         run, monkeypatch, fake_install):
     """A scripted run used to wait for a keypress on the console for ever."""
-    monkeypatch.delenv("SHELLCENTRAL_PASSWORD")
+    monkeypatch.delenv("NIKSHBRIDGE_PASSWORD")
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))          # not a terminal
     code, _, err = run("install-ssh-remote", "--host", "10.9.9.9", "--user", "adm",
                        target=False)
@@ -616,7 +616,7 @@ def test_a_saved_jump_session_falls_back_to_the_shared_jump_password(monkeypatch
     other jump host is never sent it."""
     from shellcentral.gui import settings
     from shellcentral.gui.sessions import SessionStore
-    monkeypatch.delenv("SHELLCENTRAL_JUMP_PASSWORD", raising=False)
+    monkeypatch.delenv("NIKSHBRIDGE_JUMP_PASSWORD", raising=False)
     monkeypatch.setattr(settings, "shared_jump", lambda: {
         "host": "10.0.0.20", "user": "j", "domain": "", "password": "shared-secret"})
     store = SessionStore()

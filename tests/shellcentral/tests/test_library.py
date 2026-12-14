@@ -342,7 +342,7 @@ def test_cli_run_with_password_from_stdin(ssh_server, monkeypatch, capsys):
     code = cli.main(["run", "--host", "127.0.0.1", "--port", str(ssh_server.port),
                      "--user", "u", "--password-stdin", "exit", "3"])
     assert code == 3                                     # the remote exit code
-    monkeypatch.setenv("SHELLCENTRAL_PASSWORD", "good")
+    monkeypatch.setenv("NIKSHBRIDGE_PASSWORD", "good")
     code = cli.main(["run", "--host", "127.0.0.1", "--port", str(ssh_server.port),
                      "--user", "u", "--json", "echo"])
     assert code == 0

@@ -96,3 +96,52 @@ def test_the_first_start_saves_the_choice(old, gui):
     assert settings.get("parts") == ["adb"] and "5 sessions" in said[0]
     assert os.path.isdir(old_tools.folder_of(old_tools.ADB))
     page.deleteLater()
+
+
+def test_sessions_to_one_host_that_differ_stay_two(old, tmp_path):
+    rows = [{"name": "lab logs", "type": "ssh", "host": "h", "user": "u", "log_cmd": "tail -F x"}, {"name": "lab corp", "type": "ssh", "host": "h", "user": "u", "domain": "CORP"}]
+    (tmp_path / ".shellcentral" / "sessions.json").write_text(json.dumps(rows), encoding="utf-8")
+    try:
+        assert old_tools.take(old, settings, [old_tools.SHELL]).sessions == ["lab logs", "lab corp"]
+    finally:
+        (tmp_path / ".shellcentral" / "sessions.json").write_text(json.dumps(SHELL_SESSIONS), encoding="utf-8")
+
+
+def test_the_settings_of_the_adb_part_come_too(old):
+    from nikshbridge.adb.gui import settings as adb_settings
+    old_tools.take(old, settings, old_tools.found())
+    assert adb_settings.get("adb_path") == "C:/adb.exe"
+    settings.save({"adb_path": ""})
+
+
+def test_a_name_the_password_store_knows_does_not_stop_anything(old, monkeypatch):
+    import keyring
+    vault = {("nikshbridge-sessions", "Bench"): "of another machine"}
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: vault.get((service, name)))
+    taken = old_tools.take(old, settings, old_tools.found())
+    assert len(taken.sessions) == 5 and not taken.failed and "Bench" not in old.names()
+
+
+def test_one_that_fails_is_named_and_the_rest_comes(old, monkeypatch):
+    real = old.save_without_secrets
+    monkeypatch.setattr(old, "save_without_secrets", lambda s, **kw: (_ for _ in ()).throw(OSError("locked")) if s["name"] == "Phone" else real(s, **kw))
+    taken = old_tools.take(old, settings, old_tools.found())
+    assert len(taken.sessions) == 4 and "Phone (locked)" in str(taken)
+
+
+def test_passwords_can_be_fetched_later_and_the_jump_hosts_comes_too(old, tmp_path, monkeypatch):
+    import keyring
+    vault = {("shellcentral-sessions", "Bench"): "secret", ("shellcentral-sessions", "::jump-default"): "jump"}
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: vault.get((service, name)))
+    monkeypatch.setattr(keyring, "set_password", lambda service, name, value: vault.__setitem__((service, name), value))
+    monkeypatch.setattr(keyring, "delete_password", lambda service, name: vault.pop((service, name), None))
+    file = tmp_path / ".shellcentral" / "settings.json"
+    before = file.read_bytes()
+    file.write_text(json.dumps({"jump_host": "hop", "jump_user": "me"}), encoding="utf-8")
+    try:
+        assert old_tools.take(old, settings, [old_tools.SHELL]).passwords == 0
+        assert old_tools.take(old, settings, [old_tools.SHELL], passwords=True).passwords == 2
+        assert vault[("nikshbridge-sessions", "Bench")] == "secret" and settings.jump_password() == "jump"
+    finally:
+        file.write_bytes(before)
+        settings.set_jump_password("")

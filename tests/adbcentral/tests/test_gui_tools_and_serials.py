@@ -256,7 +256,7 @@ def test_the_window_shows_each_tool_its_copies_and_state(tools_win):
 
 def test_an_older_copy_set_on_purpose_is_said(tools_win):
     tools_win.show_report(_report(state="older-in-use", source="setting",
-                                  source_text="Settings > Tools path"))
+                                  source_text="Settings > ADB path"))
     adb = tools_win.cards["adb"]
     assert adb.pill.text() == "an older copy runs"
     assert "Use exactly this copy" in adb.lines.text()

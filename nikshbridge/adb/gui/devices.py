@@ -213,6 +213,7 @@ class DeviceWatch(QObject):
         global _running
         if self._tracker is not None:
             return
+        self._before = _running              # (a form's watch lives for a moment beside the window's)
         _running = self
         self._given_up = False
         tracker = self._tracker = _Tracker()
@@ -225,7 +226,8 @@ class DeviceWatch(QObject):
         """No device is listed any more; the adb server is left as it is (:func:`finish` ends it if that is wanted)."""
         global _running
         if _running is self:
-            _running = None
+            before = getattr(self, "_before", None)
+            _running = before if before is not None and before.running() else None
         tracker, self._tracker = self._tracker, None
         starter, self._starter = self._starter, None
         self._gone.stop()

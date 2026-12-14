@@ -2102,7 +2102,7 @@ def auto_update_enabled() -> tuple:
         from .gui import settings as settings_mod  # stdlib only
 
         if not settings_mod.get("auto_update_tools", True):
-            return False, "Settings > Tools"
+            return False, "Settings > ADB"
     except Exception:
         pass
     return True, None

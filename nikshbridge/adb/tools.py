@@ -488,7 +488,7 @@ def managed_copy(name: str) -> str | None:
 SOURCE_TEXT = {
     "explicit": "the path given",
     "env": "environment variable",
-    "setting": "Settings > Tools path",
+    "setting": "Settings > ADB path",
     "winget": "winget",
     "nikshbridge": "NikShBridge's tools folder",
     "scrcpy-adb": "the adb inside scrcpy's folder",

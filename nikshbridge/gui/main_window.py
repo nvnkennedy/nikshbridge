@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from dataclasses import dataclass
 from typing import Optional
 
@@ -127,16 +128,17 @@ class _RemoteInstallThread(QThread):
     progress = Signal(str)
     done = Signal(bool, str)
 
-    def __init__(self, params, openssh_dir):
+    def __init__(self, params):
         super().__init__()
         self.p = params
-        self.openssh_dir = openssh_dir
 
     def run(self):
+        from ..ssh import openssh
         from ..ssh.engine.winrm_bootstrap import enable_openssh_via_winrm_offline
         try:
+            openssh_dir = openssh.fetch(self.progress.emit)
             res = enable_openssh_via_winrm_offline(
-                self.p["host"], self.p["user"], self.p["password"], self.openssh_dir,
+                self.p["host"], self.p["user"], self.p["password"], openssh_dir,
                 domain=self.p.get("domain") or None, ssh_port=self.p.get("port", 22),
                 log=self.progress.emit)
             self.done.emit(True, res.get("status", "Running"))
@@ -170,6 +172,8 @@ class MainWindow(QMainWindow):
         self._apply_stylesheet(theme.current_name())
 
         self.store = SessionStore()
+        from ..worker import wire
+        wire.window_thread = threading.get_ident()      # from here on this thread never waits for a worker for long
         # sessions.json in use by another program at start-up: read it again until
         # it can be (see reload_saved_sessions)
         self._store_retry = QTimer(self)
@@ -498,6 +502,7 @@ class MainWindow(QMainWindow):
 
         m_tools = mb.addMenu("&Tools")
         m_tools.addAction(self._act_ssh_server)
+        m_tools.addAction(glyphs.icon("download", "blue"), "Take over from ADB Central / Shell Central…", self.take_over)
         m_tools.addSeparator()
         m_tools.addAction(named["settings"])
 
@@ -541,6 +546,26 @@ class MainWindow(QMainWindow):
         self._new_menu = menu
         self._follow_parts()
 
+    def take_over(self):
+        """Sessions, quick commands and settings of the two other programs, at any time."""
+        from .. import old_tools
+        from . import settings as settings_mod
+        tools = old_tools.found()
+        if not tools:
+            QMessageBox.information(self, "Take over", "There are no saved sessions or settings of ADB Central or Shell Central in this account.")
+            return
+        box = QMessageBox(QMessageBox.Question, "Take over", f"Take over the saved sessions, quick commands and settings of {' and '.join(tools)}?\n\n"
+                          "What is here stays as it is, and so does what is there.", QMessageBox.Yes | QMessageBox.Cancel, self)
+        box.setDefaultButton(QMessageBox.Yes)
+        if old_tools.SHELL in tools:
+            from PySide6.QtWidgets import QCheckBox
+            box.setCheckBox(QCheckBox("and the passwords saved with them"))
+        if box.exec() != QMessageBox.Yes:
+            return
+        taken = old_tools.take(self.store, settings_mod, tools, box.checkBox() is not None and box.checkBox().isChecked())
+        self.refresh_sessions()
+        self.notify(str(taken), "warn" if taken.failed else "ok")
+
     def first_start(self):
         """The page that asks for the parts, until they are chosen."""
         from .first_start import FirstStart
@@ -579,6 +604,8 @@ class MainWindow(QMainWindow):
         self._adb_chip.show()
         self._show_adb("starting", "adb starts")
         watch.start()
+        from ..adb.gui.devices import sweep_histories
+        qtutil.run_job(self._jobs, sweep_histories)
 
     def _show_adb(self, state, text):
         self._adb_chip.set_state({"ready": "ADB ready", "starting": "ADB starts"}.get(state, "ADB off"),
@@ -650,7 +677,7 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle("Set up SSH server")
-        box.setText("Install OpenSSH Server (offline, from the bundled package) so "
+        box.setText("Install Microsoft's OpenSSH Server so "
                     "the machine accepts SSH — e.g. an RDP machine whose COM ports "
                     "you want to reach.\n\nWhere should it be installed?")
         this_btn = box.addButton("This PC", QMessageBox.AcceptRole)
@@ -697,12 +724,10 @@ class MainWindow(QMainWindow):
     def _install_ssh_on(self, vals, page=None):
         """Install over WinRM in the background; the session *page* connects
         again once it is done."""
-        from ..ssh.cli import _setup_script_path
-        openssh_dir = os.path.join(os.path.dirname(_setup_script_path()), "openssh")
         self.log_panel.append(f"[..] Installing OpenSSH on {vals['host']} over WinRM "
-                              f"(offline upload — this can take a few minutes)…")
+                              f"(this can take a few minutes)…")
         self.statusBar().showMessage(f"Installing OpenSSH on {vals['host']} over WinRM…")
-        thread = _RemoteInstallThread(vals, openssh_dir)
+        thread = _RemoteInstallThread(vals)
         thread.progress.connect(lambda m: self.log_panel.append(f"    {m}"))
         thread.done.connect(
             lambda ok, msg: self._on_remote_install_done(ok, msg, vals["host"], page))
@@ -769,13 +794,22 @@ class MainWindow(QMainWindow):
             r = QMessageBox.question(
                 self, "Set up SSH server on this PC",
                 "This installs and starts OpenSSH Server on THIS Windows machine "
-                "(offline — from the OpenSSH bundled with NikShBridge, no internet "
-                "needed) and opens the firewall on port 22.\n\n"
+                "and opens the firewall on port 22. NikShBridge fetches it once from "
+                "Microsoft's release page and checks it.\n\n"
                 "Use this on the RDP machine so NikShBridge can reach its COM ports.\n\n"
                 "Windows will prompt for Administrator. Continue?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
             if r != QMessageBox.Yes:
                 return
+        from ..ssh import openssh
+        if openssh.missing():
+            self.statusBar().showMessage("Fetching OpenSSH…")
+            qtutil.run_job(self._jobs, openssh.fetch, on_done=lambda _folder: self._launch_sshd_setup(),
+                           on_fail=lambda why: QMessageBox.warning(self, "SSH server setup", str(why)))
+        else:
+            self._launch_sshd_setup()
+
+    def _launch_sshd_setup(self):
         try:
             from ..ssh.cli import launch_setup_server, sshd_result_file
             if launch_setup_server():
@@ -1583,11 +1617,13 @@ class MainWindow(QMainWindow):
         self._log_chip.clicked.connect(self.toggle_log)
         self._summary = _Chip("0 sessions open", "dim", "Open sessions")
         self._summary.clicked.connect(lambda: self._sessions_by_key(True))
-        for chip in self._chips():
+        for chip in (self._adb_chip, *self._chips()):
             bar.addPermanentWidget(chip)
 
     def _chips(self):
-        return [c for c in (getattr(self, "_adb_chip", None), getattr(self, "_summary", None), getattr(self, "_log_chip", None)) if c is not None]
+        adb = getattr(self, "_adb_chip", None)
+        return [c for c in (adb if adb is not None and not adb.isHidden() else None,       # (there while adb is followed)
+                            getattr(self, "_summary", None), getattr(self, "_log_chip", None)) if c is not None]
 
     def _count_log_line(self, text):
         """An error while the log is hidden: the chip counts it, in red."""
@@ -1689,7 +1725,7 @@ class MainWindow(QMainWindow):
                 name, where = title or s.get("name") or "session", self._where(s)
             open_rows.append((w, name, self._page_icon(w, ring="raised"), where))
         # an open session is under Open now, not a second time below it
-        open_names = {(getattr(w, "session", None) or {}).get("name") for w in self._all_sessions()}
+        open_names = {s.get("name") for s in ((getattr(w, "session", None) or {}) for w in self._all_sessions()) if not s.get("unsaved")}
         saved_rows = [(s.get("name"),
                        glyphs.kind_icon(glyphs.kind_of(s), emoji=s.get("icon")),
                        self._where(s), bool(s.get("pinned")))
@@ -1899,7 +1935,7 @@ class MainWindow(QMainWindow):
         panel = LocalTerminalWidget()
         panel.log.connect(self.log_panel.append)
         title = self._numbered_title(panel.which.currentText() or "Console", panel)
-        panel.session["name"] = title
+        panel.session.update(name=title, unsaved=True)      # (a name of its own, never that of a saved one)
         self._host_session_widget(panel, title, name=title, tone="blue")
         return panel
 
@@ -2025,7 +2061,8 @@ class MainWindow(QMainWindow):
         """The open session page of the saved session *name* (the first one),
         other than *but*; None when none is open."""
         for page in self._all_sessions():
-            if page is not but and (getattr(page, "session", None) or {}).get("name") == name:
+            session = getattr(page, "session", None) or {}
+            if page is not but and session.get("name") == name and not session.get("unsaved"):
                 return page
         return None
 

@@ -161,7 +161,7 @@ class _ToolCard(QFrame):
             rows.append(("note", html.escape(r["note"])))
         if state == "older-in-use":
             rows.append(("note", html.escape(
-                "it runs because it is set on purpose (Settings > Tools with \"Use exactly "
+                "it runs because it is set on purpose (Settings > ADB with \"Use exactly "
                 "this copy\", or NIKSHBRIDGE_" + self.tool.upper() + "); untick or clear it to "
                 "run the newest")))
         for other in r.get("others") or []:

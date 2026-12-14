@@ -191,7 +191,7 @@ def list_devices(
                         f"ADB server could not start on port {server_port}"
                         + (f": {why}" if why else
                            ". Check that the port is not held by another ADB version, "
-                           "then use Device → Restart ADB server.")
+                           "then use More › Restart the adb server.")
                     )
                 return []
             # One retry is enough once we have explicitly started the daemon.
