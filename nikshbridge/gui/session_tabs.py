@@ -52,7 +52,7 @@ class SessionTabBar(QTabBar):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(glyphs.tone_color(self._tone_of(index))))
-        painter.drawRoundedRect(QRectF(rect.left() + 6, rect.top(), rect.width() - 12, 2.5),
+        painter.drawRoundedRect(QRectF(rect.left() + 5, rect.top(), rect.width() - 12, 3),
                                 1.2, 1.2)
         painter.end()
 

@@ -15,7 +15,8 @@ _ON_WINDOWS = os.name == "nt"
 # boxes and a hovered field a strong one (frame). accent is a FILL (the one
 # primary button, ticked boxes) under on_accent; focus rings, hovered edges and
 # links use accent_text; pick is a selected row, sel the wash of a checked or
-# pressed control; section is the colour of headings.
+# pressed control, mark says where one is (the open tab, its page, its row in
+# the list); section is the colour of headings.
 _DARK = {  # Black
     "win": "#000000", "panel": "#121215", "raised": "#1c1c21", "input": "#0b0b0e",
     "tab": "#0a0a0c", "ribbon": "#0a0a0c", "button": "#27272d", "hover": "#323239",
@@ -23,6 +24,7 @@ _DARK = {  # Black
     "text": "#ffffff", "dim": "#e4e4ea", "placeholder": "#a6a6b2", "section": "#8fd3ff",
     "accent": "#1a64ec", "accent_hover": "#1f6af5", "on_accent": "#ffffff",
     "accent_text": "#7cb8ff", "pick": "#2563eb", "pick_text": "#ffffff", "sel": "#142951",
+    "mark": "#1c52b8",
     "ok": "#4ef08f", "warn": "#ffd23f", "danger_text": "#ff8c99", "danger": "#d42a3e",
 }
 _LIGHT = {  # White
@@ -32,6 +34,7 @@ _LIGHT = {  # White
     "text": "#0d1117", "dim": "#2d3440", "placeholder": "#646d7c", "section": "#0a4fbf",
     "accent": "#0a5fe0", "accent_hover": "#084fc0", "on_accent": "#ffffff",
     "accent_text": "#0a55cc", "pick": "#d3e4ff", "pick_text": "#06142d", "sel": "#d0dff5",
+    "mark": "#b3d1ff",
     "ok": "#0b7038", "warn": "#7d5200", "danger_text": "#b8102a", "danger": "#d0122f",
 }
 THEMES = {"dark": _DARK, "light": _LIGHT}
@@ -218,7 +221,7 @@ def palette_colors(palette) -> dict:
     if contrast(dim, raised) < 4.5 or contrast(dim, sel) < 4.5:
         dim = text
     colours = dict(base, win=window, panel=window, raised=raised, hover=_mix(window, text, 0.14),
-                   border=_mix(window, text, 0.22), frame=_mix(window, text, 0.6), sel=sel,
+                   border=_mix(window, text, 0.22), frame=_mix(window, text, 0.6), sel=sel, mark=sel,
                    text=text, dim=dim)
     for key in ("section", "accent_text"):
         if contrast(base[key], window) < 4.5:
@@ -493,8 +496,8 @@ def _layout_rules(c: dict, name: str) -> str:
         border: 1px solid transparent; border-bottom: none;
         border-top-left-radius: 7px; border-top-right-radius: 7px; }}
     QTabBar#sessionTabs[compact="true"]::tab {{ height: 22px; }}
-    QTabBar#sessionTabs::tab:selected {{ background: {c['panel']}; color: {c['text']};
-        border-color: {c['border']}; }}
+    QTabBar#sessionTabs::tab:selected {{ background: {c['mark']}; color: {c['text']};
+        border-color: {c['mark']}; }}
     QTabBar#sessionTabs::tab:hover:!selected {{ color: {c['text']}; background: {c['raised']}; }}
     QToolButton#rowIcon {{ background: transparent; border: 1px solid transparent;
         border-radius: 6px; padding: 0; }}
@@ -605,7 +608,7 @@ def _layout_rules(c: dict, name: str) -> str:
     QToolButton#cellPage {{ background: transparent; border: 1px solid transparent;
         border-radius: 5px; padding: 0; }}
     QToolButton#cellPage:hover, QToolButton#cellPage:focus {{ border-color: {atext}; }}
-    QToolButton#cellPage:checked {{ background: {c['sel']}; }}
+    QToolButton#cellPage:checked {{ background: {c['mark']}; }}
     """
 
 
@@ -800,7 +803,7 @@ def stylesheet(name: str = "dark") -> str:
         spacing: 10px; font-size: 11pt; }}
     QRadioButton#kindRow::indicator {{ width: 0px; height: 0px; image: none; border: none; background: transparent; }}
     QRadioButton#kindRow:hover {{ background: {c['raised']}; }}
-    QRadioButton#kindRow:checked {{ background: {c['sel']}; border-left-color: {atext}; font-weight: 600; }}
+    QRadioButton#kindRow:checked {{ background: {c['mark']}; border-left-color: {atext}; font-weight: 600; }}
     QRadioButton#kindRow:focus {{ border-left-color: {atext}; }}
     QPushButton#startPin {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']};
         border-radius: 8px; padding: 6px 10px; text-align: left; }}

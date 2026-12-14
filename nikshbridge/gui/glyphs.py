@@ -239,7 +239,12 @@ class _GlyphEngine(QIconEngine):
             # white for a red button — with a soft dark edge, so it still
             # shows where the button is not red (a host's own look)
             _paint(painter, rect, self.name, "#66000000", weight=4.0)
-        _paint(painter, rect, self.name, tone_color(tone))
+        color = tone_color(tone)
+        if mode == QIcon.Selected:           # on the colour of what is open ("mark"): still plain to see
+            tokens = theme.THEMES.get(theme.current_name(), theme.THEMES["dark"])
+            if theme.contrast(color, tokens["mark"]) < 3:
+                color = tokens["text"]
+        _paint(painter, rect, self.name, color)
 
     def pixmap(self, size, mode, state):
         pm = QPixmap(size)
@@ -299,6 +304,8 @@ class _DotEngine(QIconEngine):
         self.base, self.dot, self.ring = base, dot, ring
 
     def paint(self, painter, rect, mode, state):
+        if state == QIcon.On and mode == QIcon.Normal:
+            mode = QIcon.Selected            # (the open tab draws its icon so)
         self.base.paint(painter, rect, Qt.AlignCenter, mode, state)
         if not self.dot:
             return

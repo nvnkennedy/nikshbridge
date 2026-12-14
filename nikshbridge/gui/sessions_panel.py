@@ -15,7 +15,7 @@ Qt.UserRole, as the old sessions list's rows did.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QSizePolicy,
                                QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout,
@@ -77,14 +77,14 @@ class _RowDelegate(QStyledItemDelegate):
             selected = index.data(ROLE_PAGE) is self._panel._front
         hovered = bool(option.state & QStyle.State_MouseOver)
         if selected or hovered:
-            painter.fillRect(rect, QColor(palette["sel"] if selected else palette["panel"]))
+            painter.fillRect(rect, QColor(palette["mark"] if selected else palette["panel"]))
         if selected:
             painter.fillRect(QRect(rect.left(), rect.top(), 3, rect.height()),
                              QColor(theme.accent_text(theme.current_name())))
         icon = index.data(Qt.DecorationRole)
         if icon is not None:
             icon.paint(painter, QRect(rect.left() + 16, rect.top() + (rect.height() - 15) // 2,
-                                      15, 15))
+                                      15, 15), Qt.AlignCenter, QIcon.Selected if selected else QIcon.Normal)
         left = rect.left() + 38
         host = index.data(ROLE_HOST) or ""
         metrics = option.fontMetrics

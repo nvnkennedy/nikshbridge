@@ -203,6 +203,8 @@ class _StripButton(QToolButton):
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.icon_only = False
 
+    marks = False                        # checked, it lies on the colour "mark"
+
     def needed_width(self) -> int:
         """How wide it is with its whole name."""
         self.ensurePolished()
@@ -228,7 +230,7 @@ class _StripButton(QToolButton):
         top = (self.height() - side + 1) // 2
         left = (self.width() - side) // 2 if self.icon_only else self._before
         self.icon().paint(painter, QRect(left, top, side, side), Qt.AlignCenter,
-                          QIcon.Normal if self.isEnabled() else QIcon.Disabled)
+                          QIcon.Disabled if not self.isEnabled() else QIcon.Selected if self.marks and self.isChecked() else QIcon.Normal)
         if self.icon_only:
             return
         left += side + self._gap
@@ -243,6 +245,8 @@ class _StripButton(QToolButton):
 class PageButton(_StripButton):
     """One page in the strip: a flat row; the open one filled, with a blue bar
     at its left edge."""
+
+    marks = True
 
     context_menu = Signal(object)        # global QPoint
 
@@ -264,7 +268,7 @@ class PageButton(_StripButton):
         painter = QPainter(self)
         on = self.isChecked()
         if on or self.underMouse():
-            shapes.box(painter, self.rect(), c["sel"] if on else c["raised"], radius=6)
+            shapes.box(painter, self.rect(), c["mark"] if on else c["raised"], radius=6)
         if on:
             painter.fillRect(QRect(0, 4, 3, self.height() - 8),
                              QColor(glyphs.tone_color("blue")))

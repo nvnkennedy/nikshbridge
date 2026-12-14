@@ -39,6 +39,7 @@ test_cli.py::test_store_credential_then_use_it                            passwo
 test_cli.py::test_app_commands_dispatch                                   the command is called nikshbridge (tests/app/test_start.py)
 test_fixes_cli.py::test_install_ssh_remote_takes_the_password_like_every_command   the same name in the password store (tests/app/test_start.py)
 test_library.py::test_owning_python_is_found_from_where_the_exe_lives     no program file inside the package
+test_pages_and_start.py::test_a_page_is_flat_and_an_action_is_a_round_outlined_button   the open page has NikShBridge's own strong blue; tests/app/test_window.py checks it
 # Found on GitHub's Linux machine, 14.12.2026.
 test_logs_sources.py::test_a_real_shell_answers_what_the_target_has   [linux] expects a PC without journalctl; Ubuntu has it, and it is found as it should be
 test_ssh_setup_dialog.py::test_nothing_is_cut_off                     [linux] nothing is cut off; with Ubuntu's font the dialog is 19 pixels higher than the test allows (it is for Windows PCs)

@@ -332,3 +332,38 @@ def test_the_whole_window_fits_the_screen_with_its_title_bar():
     window = Window()
     fit_on_screen(window)
     assert QRect(0, 0, 1097, 583).contains(window.frameGeometry()) and window.inner.height() > 500
+
+
+@pytest.mark.parametrize("look", ["dark", "light"])
+def test_one_colour_marks_the_open_tab_its_page_and_its_row(window, gui, look, tmp_path):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor
+
+    from nikshbridge.gui import theme
+    from nikshbridge.gui.sessions_panel import ROLE_PAGE
+    window.set_theme(look)
+    first, second = window.open_local_terminal(), window.open_local_terminal()
+    gui(lambda: window.session_list.count() >= 3)
+    mark, shown = QColor(theme.THEMES[look]["mark"]), []
+    for page in (first, second):
+        window.tabs.setCurrentWidget(page)
+        gui(lambda page=page: window._sessions_panel._front is page)
+        picture = window.grab().toImage()
+        ratio = picture.devicePixelRatio()
+
+        def at(widget, x, y):
+            spot = widget.mapTo(window, QPoint(x, y))
+            return picture.pixelColor(int(spot.x() * ratio), int(spot.y() * ratio))
+        bar, rows = window.tabs.tabBar(), window.session_list
+        tabs = [at(bar, bar.tabRect(window.tabs.indexOf(p)).left() + 8, bar.height() - 4) == mark for p in (first, second)]
+        listed = [rows.visualItemRect(rows.item(i)) for i in range(rows.count()) if rows.item(i).data(ROLE_PAGE) in (first, second)]
+        shown.append((tabs, [at(rows.viewport(), r.right() - 3, r.top() + 2) == mark for r in listed]))
+    assert shown == [([True, False], [True, False]), ([False, True], [False, True])]
+    window.set_theme("dark")
+
+
+def test_what_lies_on_the_mark_can_be_read():
+    from nikshbridge.gui import theme
+    for tokens in theme.THEMES.values():
+        assert theme.contrast(tokens["text"], tokens["mark"]) >= 4.5 and theme.contrast(tokens["dim"], tokens["mark"]) >= 4.5
+        assert theme.contrast(tokens["mark"], tokens["panel"]) >= 1.4 and theme.contrast(tokens["mark"], tokens["raised"]) >= 1.4
