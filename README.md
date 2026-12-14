@@ -25,7 +25,7 @@ Open what you need with **New session**. Every session is a tab with the same ki
 
 ## Install
 
-Python 3.9 or later:
+Python 3.10 or later:
 
 ```
 pip install "nikshbridge[all]"

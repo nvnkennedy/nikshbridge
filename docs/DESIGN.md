@@ -84,7 +84,7 @@ thin ones that translate their API to this one, once NikShBridge passes their te
 
 ## Versions
 
-Windows 10 1809 or later (pseudo console), Linux, macOS. Python 3.9 to 3.14, each end tested; PySide6-Essentials 6.5 or later.
+Windows 10 1809 or later (pseudo console), Linux, macOS. Python 3.10 to 3.14, each end tested; PySide6-Essentials 6.5 or later.
 
 ## What is not proven yet
 
