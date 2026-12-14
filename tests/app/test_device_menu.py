@@ -2,6 +2,7 @@
 Screens page, one command on all devices; saved sessions as a file; and that nothing the old tools offer has been forgotten."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -171,6 +172,10 @@ def test_nothing_the_old_tools_offer_is_missing(window, monkeypatch, qapp):  # n
             continue
         old, place, ours = (part.strip() for part in line.split(" | "))
         count += 1
+        if ours.startswith("windows:"):
+            if os.name != "nt":
+                continue
+            ours = ours[8:].strip()
         if place != "-" and not any(ours == text or (place in ("bar", "log") and ours in text) for text in offered[place]):
             missing.append(f"{old}: no {ours!r} in {place}")
     assert count > 60 and not missing, "\n".join(missing + [str(offered)])

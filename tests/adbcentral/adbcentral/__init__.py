@@ -9,8 +9,8 @@ import alias  # noqa: E402
 
 
 # (see absent.py)
-_ABSENT = {"app", "main_window", "control_api", "connect_dialog", "session_dialog", "settings_dialog", "deploy_dialog", "welcome",
-           "log_panel", "sessions", "split_workspace", "page_bar", "host_pause", "local_terminal", "terminal"}
+_ABSENT = {"app", "main_window", "control_api", "connect_dialog", "session_dialog", "settings_dialog", "welcome",
+           "sessions", "split_workspace", "page_bar", "host_pause", "local_terminal", "terminal"}
 
 
 def _place(name):

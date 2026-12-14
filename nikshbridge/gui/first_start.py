@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollAre
 
 from .. import kinds, old_tools
 from . import settings
-from .start_page import _PAGE_MARGIN, CARD_WIDTH, _Tile, named
+from .start_page import _PAGE_MARGIN, CARD_WIDTH, NameLabel, _Tile
 
 _CHOICES = (("all", "plus", "blue", "Everything", "Console, ADB, SSH and Serial", ("adb", "ssh")),
             ("adb", "phone", "green", "Console + ADB", "Phones and head units: terminal, screen, files, apps", ("adb",)),
@@ -51,14 +51,14 @@ class FirstStart(QWidget):
         column.setContentsMargins(20, 18, 20, 18)
         column.setSpacing(10)
         for words, name in (("Welcome to NikShBridge", "startName"), ("Choose the parts you need. Settings › Parts changes it at any time.", "startAsk")):
+            if name == "startName":
+                column.addWidget(NameLabel(words), 0, Qt.AlignHCenter)
+                continue
             label = QLabel(words)
             label.setObjectName(name)
             label.setAlignment(Qt.AlignCenter)
-            label.setWordWrap(name != "startName")
-            if name == "startName":
-                column.addLayout(named(label))
-            else:
-                column.addWidget(label)
+            label.setWordWrap(True)
+            column.addWidget(label)
         self.tiles = {}
         for key, glyph, tone, title, line, parts in _CHOICES:
             tile = _Tile(glyph, tone, title, line)

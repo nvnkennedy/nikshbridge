@@ -27,7 +27,7 @@ Only a page too small even for the tiles scrolls.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtCore import QEvent, QRect, QSize, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QPushButton, QScrollArea, QSizePolicy, QToolButton,
@@ -214,32 +214,23 @@ def _part(top=0):
     return widget, layout
 
 
-class AppMark(QLabel):
-    """The program's icon, the one of the theme in force."""
+class NameLabel(QLabel):
+    """The program's name with its icon, in the theme in force, before it: in the middle as one."""
 
-    SIZE = 34
+    SIDE, _GAP = 34, 10
 
-    def __init__(self):
-        super().__init__()
-        self.setObjectName("startMark")
-        self.setFixedSize(self.SIZE, self.SIZE)
-        self._theme = None
+    def __init__(self, text):
+        super().__init__(text)
+        self.setObjectName("startName")
+        self.setAlignment(Qt.AlignCenter)
+        self.setContentsMargins(self.SIDE + self._GAP, 0, 0, 0)
+        self.setMinimumHeight(self.SIDE)
 
-    def paintEvent(self, _event):  # noqa: N802 - Qt API
+    def paintEvent(self, event):  # noqa: N802 - Qt API
+        super().paintEvent(event)
         painter = QPainter(self)
-        theme.app_icon(theme.current_name()).paint(painter, self.rect())
+        theme.app_icon(theme.current_name()).paint(painter, QRect(0, (self.height() - self.SIDE) // 2, self.SIDE, self.SIDE))
         painter.end()
-
-
-def named(label):
-    """The program's icon and, beside it, *label* with its name."""
-    row = QHBoxLayout()
-    row.setSpacing(10)
-    row.addStretch(1)
-    row.addWidget(AppMark())
-    row.addWidget(label)
-    row.addStretch(1)
-    return row
 
 
 class StartPage(QWidget):
@@ -292,16 +283,12 @@ class StartPage(QWidget):
 
         # the name (hidden in the "tiles" layout)
         self.header, head = _part()
-        name = QLabel("NikShBridge")
-        name.setObjectName("startName")
-        name.setAlignment(Qt.AlignCenter)
-        name.setWordWrap(True)
+        name = NameLabel("NikShBridge")
         font = name.font()
         font.setBold(True)                   # (a host's own look; else the stylesheet's)
         font.setPointSizeF(14)
         name.setFont(font)
-        name.setWordWrap(False)
-        head.addLayout(named(name))
+        head.addWidget(name, 0, Qt.AlignHCenter)
         ask = QLabel("What do you want to open?")
         ask.setObjectName("startAsk")
         ask.setAlignment(Qt.AlignCenter)
