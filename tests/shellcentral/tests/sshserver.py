@@ -654,11 +654,12 @@ class LoopbackSSH:
             transport.set_subsystem_handler("sftp", _SilentSFTP)
         else:
             transport.set_subsystem_handler("sftp", paramiko.SFTPServer, StubSFTP)
+        self.transports.append(transport)        # (before it answers: a client that is in already counts them)
         try:
             transport.start_server(server=self.server)
         except Exception:
+            self.transports.remove(transport)
             return
-        self.transports.append(transport)
         # the server's end of every channel: paramiko keeps only a weak reference,
         # and a channel nobody holds is closed when it is collected (a client slow
         # to ask for its shell, on a busy machine, found its channel closed)

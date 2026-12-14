@@ -146,7 +146,8 @@ def pytest_collection_modifyitems(items):
     for item in items:
         name = f"{os.path.basename(str(item.fspath))}::{item.name}"
         for rule, why in rules:
-            if why[0] == "[" and not sys.platform.startswith(why[1:why.index("]")]):
+            where = why[1:why.index("]")] if why[0] == "[" else ""
+            if where and not (os.environ.get("CI") if where == "ci" else sys.platform.startswith(where)):
                 continue
             if fnmatch.fnmatchcase(name, rule) or fnmatch.fnmatchcase(name.split("[")[0], rule):
                 item.add_marker(pytest.mark.skip(reason=why.strip()))
