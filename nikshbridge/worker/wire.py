@@ -499,11 +499,12 @@ class Peer:
             if not fresh:
                 self._free -= 1
         if fresh:
-            threading.Thread(target=self._thread, args=(message,), name="wire", daemon=True).start()
+            threading.Thread(target=self._thread, args=([message],), name="wire", daemon=True).start()
         else:
             self._idle.put(message)
 
-    def _thread(self, message) -> None:
+    def _thread(self, first) -> None:
+        message = first.pop()                # (taken out: a thread keeps what it was started with as long as it runs)
         while message is not None:
             self._answer(message)
             message = None

@@ -355,6 +355,20 @@ def test_dropped_stand_ins_and_events_are_freed_without_another_call(worker, han
     assert worker._peer._objects == {}
 
 
+def test_a_threads_first_job_is_not_kept(worker, handler):
+    """Several at once: each is the first job of a thread of its own, which then waits for the next one."""
+    calls = [threading.Thread(target=handler.run, args=("echo",), kwargs={"cancel": threading.Event()}) for _ in range(6)]
+    for call in calls:
+        call.start()
+    for call in calls:
+        call.join()
+    del call, calls
+    deadline = time.monotonic() + 10
+    while worker._peer._objects and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert worker._peer._objects == {}
+
+
 def test_an_object_whose_end_asks_the_window_does_not_block_the_worker(worker):
     told = []
     half_read = worker.run(_lines, told.append)

@@ -78,6 +78,9 @@ jobs:
         shell: bash
         env:
           TESTS: ${{ inputs.tests }}
+          # Windows: a short folder, the tests of folders that link to each other make paths near its 260 characters
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python tools/run_tests.py $TESTS
 
   package:
