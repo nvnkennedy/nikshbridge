@@ -280,7 +280,10 @@ class DeviceWatch(QObject):
         starter.start()
 
     def _on_server(self, ok: bool, why: str) -> None:
-        self._starter = None
+        # its result comes out of the thread's run(): it is still running here, and dropped now Qt would end the whole program
+        starter, self._starter = self._starter, None
+        if thread_running(starter):
+            park_thread(starter)
         if self._tracker is None:
             return
         if ok:

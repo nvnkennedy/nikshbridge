@@ -330,10 +330,10 @@ def test_every_error_class_in_the_table_is_there():
 
 
 def test_an_answer_that_is_too_big_fails_alone(worker, handler, monkeypatch):
-    monkeypatch.setattr(wire, "LIMIT", 1_000_000)
-    with pytest.raises(ValueError):
-        worker.run(host.kept_objects, b"x" * 2_000_000)
-    monkeypatch.undo()
+    with monkeypatch.context() as small:
+        small.setattr(wire, "LIMIT", 1_000_000)
+        with pytest.raises(ValueError):
+            worker.run(host.kept_objects, b"x" * 2_000_000)
     assert handler.run("echo").stdout == "ok\n"
 
 
