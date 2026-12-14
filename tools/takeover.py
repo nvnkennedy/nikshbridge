@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / "docs" / "upstream.json"
-TEXT = (".py", ".md", ".ps1", ".txt", ".toml", ".yml", ".json", ".sh", ".html", ".css")
+TEXT = (".py", ".md", ".ps1", ".txt", ".toml", ".yml", ".json", ".sh", ".html", ".css", ".cs")
 
 
 def git(clone, *args, check=True):

@@ -59,6 +59,40 @@ def test_links_inside_the_references_lead_somewhere():
         assert not broken, f"{name}: {sorted(broken)[:8]}"
 
 
+PAGES = ["README.md", "docs/DESIGN.md", "docs/UPSTREAM.md", "docs/HOSTS.md", "docs/COMMANDS_SSH.md", "docs/COMMANDS_ADB.md"]
+OURS = re.compile(r"https://(?:github\.com/nvnkennedy/nikshbridge/(?:blob|tree)|raw\.githubusercontent\.com/nvnkennedy/nikshbridge)/main/")
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_every_file_a_page_links_to_or_names_is_there(name):
+    page = (ROOT / name).read_text(encoding="utf-8")
+    links = [link for link in re.findall(r"""(?:\]\(|src=")([^)"#]+)""", page)]
+    files = {ROOT / OURS.sub("", link) for link in links if OURS.match(link)} | {(ROOT / name).parent / link for link in links if "://" not in link}
+    files |= {ROOT / path for path in re.findall(r"`((?:tests|examples|docs|tools)/[\w/.-]+\.\w+)`", page)}
+    assert not {str(f) for f in files if not f.exists()}
+
+
+def test_the_readme_names_every_part_and_commands_that_exist():
+    page = (ROOT / "README.md").read_text(encoding="utf-8")
+    extras = re.findall(r"(?m)^(\w+) = \[", (ROOT / "pyproject.toml").read_text(encoding="utf-8").split("optional-dependencies]")[1].split("\n[")[0])
+    assert set(re.findall(r"`nikshbridge\[(\w+)\]`", page)) == set(extras) - {"test"}
+    lines = re.findall(r"(?m)^nikshbridge (adb|ssh) (.+)$", page)
+    assert len(lines) > 4
+    for kind, rest in lines:
+        {"adb": adb_cli, "ssh": ssh_cli}[kind].build_parser().parse_args(rest.split())      # (a usage error ends the program)
+
+
+def test_the_python_of_the_readme_names_what_there_is():
+    blocks = re.findall(r"(?s)```python\n(.*?)```", (ROOT / "README.md").read_text(encoding="utf-8"))
+    assert len(blocks) == 2
+    for block in blocks:
+        line = next(text for text in block.splitlines() if text.startswith("from "))
+        names = {}
+        compile(block, "README.md", "exec")
+        exec(line, names)
+        assert all(hasattr(names[handler], call) for handler, call in re.findall(r"with (\w+)\(.*\n +print\(\w+\.(\w+)\(", block))
+
+
 @pytest.mark.parametrize("path", sorted((ROOT / "examples").glob("*.py")), ids=lambda p: p.name)
 def test_the_examples_load(path):
     spec = importlib.util.spec_from_file_location(path.stem, path)

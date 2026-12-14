@@ -38,7 +38,7 @@ view.crashed.connect(lambda code, detail: print("NikShBridge ended:", code, deta
 tabs.addTab(view, "SSH")
 ```
 
-[`examples/embed_host_qt.py`](examples/embed_host_qt.py) is a complete host. The
+[`examples/embed_host_qt.py`](../examples/embed_host_qt.py) is a complete host. The
 widget uses the Qt your program has imported (else the first of PyQt5, PySide6,
 PyQt6, PySide2 it finds). It starts NikShBridge the first time it is shown, on a
 thread of its own, and NikShBridge ends with the widget, with your application
@@ -103,7 +103,7 @@ mind.
 ```text
  your application (any toolkit)                 NikShBridge (its own process)
 ┌──────────────────────────────────┐
-│ your toolbar, your pages …       │   starts   nikshbridge-gui.exe
+│ your toolbar, your pages …       │   starts   NikShBridge.exe
 │ ┌──────────────────────────────┐ │ ─────────► --embed <window handle>
 │ │ a panel / frame of yours     │ │            --control stdio
 │ │  ╔════════════════════════╗  │ │
@@ -116,7 +116,7 @@ mind.
 
 1. Give NikShBridge a window of its own in your UI: an empty panel, frame or child
    window. Get its native handle (table below).
-2. Start `nikshbridge-gui.exe --embed <handle> --control stdio` (or
+2. Start `NikShBridge.exe --embed <handle> --control stdio` (or
    `python -m nikshbridge …` where PySide6 is installed) with stdin and stdout
    redirected. NikShBridge appears inside that window, fills it, and follows it when
    it is resized, hidden or shown.
@@ -125,14 +125,14 @@ mind.
 4. To finish, send `shutdown` (or just close stdin, or destroy the window: it
    notices either and closes cleanly).
 
-Tested on Windows 11 at 125 % display scaling, each host with both
-`python -m nikshbridge` and the bundled `nikshbridge-gui.exe`:
+This way in comes from Shell Central, where each host was checked on Windows 11 at
+125 % display scaling. NikShBridge's own tests drive its process over JSON lines:
 
 | Host | Checked |
 |---|---|
 | Python + Tk (DPI-aware and DPI-unaware) | child of the frame and fills it exactly, follows resizes, `set_geometry` / `fill_parent`, real mouse clicks and keystrokes reach its terminal, Tk's own entry gets the keyboard back, closing the Tk window ends NikShBridge cleanly |
 | a PyQt5 application, as a separate process (what a Qt C++ application does too) | the same, plus hiding and showing with the host's tab |
-| `NikShBridgeHost` in a PySide6 application, `child` and `owned`, at 100 % and 125 % (`tests/test_real_windows.py`) | fills its slot exactly; follows resizing, moving, a tab switch, hiding, minimizing; real clicks and keystrokes go where they were made, both ways; the end of either program. PyQt5, PyQt6 and PySide2 hosts of this widget are not tested |
+| `NikShBridgeHost` in a PySide6 application, `child` and `owned`, at 100 % and 125 % | fills its slot exactly; follows resizing, moving, a tab switch, hiding, minimizing; real clicks and keystrokes go where they were made, both ways; the end of either program. PyQt5, PyQt6 and PySide2 hosts of this widget are not tested |
 | C# WinForms, DPI-unaware (`examples/embed_host_winforms.cs`) | child of the panel and fills it exactly, follows a resize, commands sent over the channel run in the embedded terminal, closing the form ends NikShBridge |
 
 | Platform | Status |
@@ -161,10 +161,10 @@ you send `set_geometry`.
 ## Starting it
 
 ```text
-nikshbridge-gui.exe --embed <handle> --control stdio [--hosting child|owned]
+NikShBridge.exe --embed <handle> --control stdio [--hosting child|owned]
     [--hide PARTS] [--theme NAME] [--layout standard|compact]
     [--font-family NAME] [--font-size POINTS]
-nikshbridge-gui.exe --frameless --control stdio …
+NikShBridge.exe --frameless --control stdio …
 python -m nikshbridge --embed <handle> --control stdio …        (with PySide6 installed)
 ```
 
@@ -357,8 +357,8 @@ file also gets errors NikShBridge survived.
 ## From Python: `nikshbridge.embed_client`
 
 A ready-made client for any Python program; it needs no Qt (NikShBridge runs as
-`python -m nikshbridge` when this Python has PySide6, otherwise as the bundled
-exe). [`examples/embed_host_tk.py`](examples/embed_host_tk.py) is a complete Tk
+`python -m nikshbridge` when this Python has PySide6, otherwise
+pass the path of `NikShBridge.exe` as `command`). [`examples/embed_host_tk.py`](../examples/embed_host_tk.py) is a complete Tk
 application.
 
 ```python
@@ -374,7 +374,7 @@ gui.close()
 
 | | |
 |---|---|
-| `launch(parent=None, *, hide=(), theme=None, command=None, env=None, cwd=None, timeout=60, hosting=None, layout=None, font_family=None, font_size=None, on_event=None, frameless=False)` | Class method, `NikShBridgeProcess.launch(…)`: start NikShBridge (in `parent`, or as its own window; `frameless`: one you place and show) and wait for `ready`. `on_event` is an `on_event` callback that misses nothing, `ready` included. `command` overrides how it is started, e.g. `["C:/tools/nikshbridge-gui.exe"]`. It waits until NikShBridge is ready (seconds, up to `timeout`): call it from a worker thread. `NikShBridgeHost` does that for you. |
+| `launch(parent=None, *, hide=(), theme=None, command=None, env=None, cwd=None, timeout=60, hosting=None, layout=None, font_family=None, font_size=None, on_event=None, frameless=False)` | Class method, `NikShBridgeProcess.launch(…)`: start NikShBridge (in `parent`, or as its own window; `frameless`: one you place and show) and wait for `ready`. `on_event` is an `on_event` callback that misses nothing, `ready` included. `command` overrides how it is started, e.g. `["C:/tools/NikShBridge.exe"]`. It waits until NikShBridge is ready (seconds, up to `timeout`): call it from a worker thread. `NikShBridgeHost` does that for you. |
 | `call(cmd, *, timeout=30, **args)` | Any command of the table above; returns its result or raises `NikShBridgeError` (with `.type`). |
 | `call_async(cmd, callback=None, **args)` | The same without waiting; `callback(result_or_error)` runs on the callback thread (also, with an error, if NikShBridge exits first). |
 | `connect_ssh`, `open_serial`, `open_serial_over_ssh`, `open_device`, `open_saved`, `open_local_terminal` | Return the new session's id. |
@@ -404,7 +404,7 @@ answers. Marshal to your UI thread from a callback as usual (Tk `after`,
 
 ## From C# (.NET)
 
-[`examples/embed_host_winforms.cs`](examples/embed_host_winforms.cs) is a
+[`examples/embed_host_winforms.cs`](../examples/embed_host_winforms.cs) is a
 complete WinForms application; its `NikShBridge` class (about 100 lines, no NuGet
 packages) is all a .NET host needs. It builds with the C# compiler in every
 Windows install:
@@ -415,7 +415,7 @@ Windows install:
 ```
 
 ```csharp
-var central = new NikShBridge(@"C:\tools\nikshbridge-gui.exe", "", panel.Handle);
+var central = new NikShBridge(@"C:\tools\NikShBridge.exe", "", panel.Handle);
 central.Ready.WaitOne();
 central.EventReceived += e => BeginInvoke((MethodInvoker)(() => status.Text = (string)e["event"]));
 var s = (Dictionary<string, object>)central.Call("connect_ssh",
@@ -432,7 +432,7 @@ const readline = require("readline");
 
 const handle = win.getNativeWindowHandle();          // a Buffer holding the HWND
 const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
-const central = spawn("C:/tools/nikshbridge-gui.exe",
+const central = spawn("C:/tools/NikShBridge.exe",
                     ["--embed", hwnd.toString(), "--control", "stdio"]);
 let nextId = 0;
 const waiting = new Map();
@@ -480,12 +480,11 @@ session = central.connect_ssh("10.0.0.5", username="root", password="…")
 session.connected.connect(lambda: session.send_line("uname -a"))
 ```
 
-[`examples/embed_demo.py`](examples/embed_demo.py) is a complete host
+[`examples/embed_demo.py`](../examples/embed_demo.py) is a complete host
 application: NikShBridge on a tab, its commands on the host's toolbar, its menus in
 the host's menu bar, a connection started from a host form, and a clean exit.
 
-Requirements: PySide6 — on Windows `pip install "nikshbridge[ssh]"` brings it, elsewhere
-`pip install nikshbridge` (PySide6 6.5 or later: its Essentials
+Requirements: PySide6: `pip install nikshbridge` brings it (PySide6 6.5 or later: its Essentials
 wheel, `PySide6-Essentials`, is enough; the full `PySide6` works too). The host must be
 a PySide6 application, since the widget runs in the host's own process and event
 loop. A PyQt5 or PyQt6 application cannot load it (two Qt bindings cannot share one

@@ -943,7 +943,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- install OpenSSH Server on a REMOTE Windows host over WinRM (offline) ---
     p_inst = sub.add_parser(
         "install-ssh-remote",
-        help="install OpenSSH Server on a remote Windows host over WinRM (offline)")
+        help="install OpenSSH Server on a remote Windows host over WinRM")
     p_inst.add_argument("--host", required=True)
     p_inst.add_argument("--user", required=True, help="a local-admin user on the target")
     p_inst.add_argument("--domain", default=None)

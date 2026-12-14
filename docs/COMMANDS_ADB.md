@@ -1,7 +1,6 @@
 # NikShBridge command line reference
 
-Every `nikshbridge adb` command, with its options and examples. The same reference is
-on the website: <https://github.com/nvnkennedy/nikshbridge/cli.html>.
+Every `nikshbridge adb` command, with its options and examples.
 
 `nikshbridge adb -h` lists the commands and `nikshbridge adb <command> -h` shows one command's
 options, straight from the installed version.
@@ -32,7 +31,7 @@ options, straight from the installed version.
 ## Getting started
 
 ```bash
-pip install nikshbridge
+pip install "nikshbridge[adb]"
 nikshbridge adb doctor                                   # are adb and scrcpy available?
 nikshbridge adb tools status                             # which adb / scrcpy run, and are they the newest?
 nikshbridge adb devices                                  # what's attached
@@ -1569,9 +1568,7 @@ nikshbridge adb deploy-serve lab-pc-01 lab-pc-02 -u "DOMAIN\user" --ssl
 
 | Script | What it does |
 |---|---|
-| `nikshbridge-gui` | Start the desktop app (on Windows it runs the bundled executable when PySide6 isn't installed, from a copy in `~/.nikshbridge/gui`). |
-| `nikshbridge-docs` | Open the documentation website (or the bundled README offline). |
-| `nikshbridge-shortcut` | Create Desktop and Start-menu shortcuts (Windows). |
+| `nikshbridge-gui` | Start the window, without a console behind it. |
 
 ## Shell tab completion
 

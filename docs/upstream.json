@@ -214,6 +214,7 @@
       ["EMBEDDING.md", "docs/HOSTS.md", "docs_words"],
       ["CLI.md", "docs/COMMANDS_SSH.md", "docs_words"],
       ["examples/*.py", "examples/", "docs_words"],
+      ["examples/*.cs", "examples/", "docs_words"],
       ["shellcentral/README.md", false],
       ["shellcentral/__main__.py", null],
       ["shellcentral/paths.py", null],

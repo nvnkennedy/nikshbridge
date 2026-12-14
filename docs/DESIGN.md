@@ -7,7 +7,7 @@ depends on its kind; everything else exists once.
  window process                                              other processes
  ┌──────────────────────────────────────────────────┐
  │ gui/     window, tabs, start page, Settings, look│
- │          the one terminal, Files, Logs           │
+ │          the one terminal                        │
  │ kinds/   console   adb      ssh        serial    │
  └────────────┬────────┬────────┬───────────┬───────┘
               │        │        └── worker ──┘  one per connection: ssh/engine (Paramiko, pyserial)
@@ -29,6 +29,7 @@ Numbers were measured on 14 December 2026, Windows 11, lowest priority, without 
 | 6 | **The engines keep the files of the old tools**, unchanged: `adb/`, `ssh/engine/` | Their changes come in by a script ([UPSTREAM.md](UPSTREAM.md)) | Merging the two engines: no common code to gain, and every later change by hand |
 | 7 | **The window talks to an engine through stand-ins** (`worker/wire.py`) | The pages call the same methods as before; a file, a callback or an event may be an argument | A protocol per function: about 200 messages to write and keep |
 | 8 | The wheel holds code only; adb and scrcpy are fetched on first use as ADB Central does it, OpenSSH likewise (Microsoft's release, checksum) | The limit of 20 MB; Shell Central's bundled OpenSSH alone is bigger than the rest of it | OpenSSH in the wheel |
+| 9 | **Files and Logs: ADB keeps its own pages**, SSH and serial theirs; same names, same look | The ADB file page handles many cases met on real head units; its logs come from logcat, with filters of their own | One joint page for both in the first release: every one of those cases to prove again |
 
 ## The worker
 
@@ -51,12 +52,12 @@ open file, a shell) stays there and a `Remote` comes back, which is used like th
 | Folder | Holds | May import |
 |---|---|---|
 | `nikshbridge/` | results, paths, safe JSON files | nothing of the others |
-| `gui/` | window, look, terminal, Files, Logs, start page, Settings | the package itself |
+| `gui/` | window, look, terminal, start page, Settings, the Files and Logs pages of SSH and serial | the package itself |
 | `kinds/` | one file per kind: its session widget, its form in New session, its entry in the list | `gui/`, its own engine |
-| `adb/`, `adb/gui/` | ADB engine, and the pages only ADB has: Remote, Apps, Phone | `gui/`, never `ssh/` |
+| `adb/`, `adb/gui/` | ADB engine, and its pages: Files, Logs, Remote, Apps, Phone, Displays | `gui/`, never `ssh/` |
 | `ssh/`, `ssh/engine/` | the window's side, and the engine in the worker | `gui/`, never `adb/` |
 | `worker/` | the wire and both ends | nothing of the others |
-| `host/` | NikShBridge inside another program | `gui/`, `kinds/` |
+| `embed_client.py`, `embed_qt.py` | NikShBridge inside another program | the package itself |
 
 A test reads the imports and fails when one kind imports another.
 
@@ -67,7 +68,7 @@ A test reads the imports and fails when one kind imports another.
 `pip install nikshbridge` brings Console and the window's code; `[adb]`, `[ssh]`, `[all]` add the parts. The first start asks which parts to show. A part
 that is missing its packages says what to install.
 
-ADB needs no Python package, so `[adb]` is only the window toolkit; `[ssh]` adds Paramiko, pyserial, scp, pywinrm and keyring.
+ADB itself needs no Python package; `[adb]` adds pywinrm and keyring for adb servers on other PCs, `[ssh]` adds Paramiko, pyserial, scp, pywinrm and keyring.
 
 ## Settings and the two old tools
 
@@ -78,7 +79,7 @@ system's store: they are read from the old entry and written to a new one, only 
 ## Inside another program
 
 One way in, for Python and for any other language: a process of its own, driven by lines of JSON over standard input and output, with its window
-placed in the host's (Shell Central's way; the host goes on when it hangs). `host/` also holds a ready widget for Qt hosts. The old packages become
+placed in the host's (Shell Central's way; the host goes on when it hangs). `embed_qt.py` is a ready widget for Qt hosts. The old packages become
 thin ones that translate their API to this one, once NikShBridge passes their tests.
 
 ## Versions

@@ -60,7 +60,7 @@ filterwarnings = ["ignore::pytest.PytestUnhandledThreadExceptionWarning", "ignor
 [tool.ruff]
 line-length = 140
 target-version = "py39"
-extend-exclude = ["work"]
+extend-exclude = ["work", "tests/adbcentral", "tests/shellcentral"]   # (the old tools' tests stay as they are)
 
 [tool.ruff.lint]
 select = ["F", "E9", "W6"]

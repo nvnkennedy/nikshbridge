@@ -1,6 +1,6 @@
 # NikShBridge command-line reference
 
-Everything the `nikshbridge ssh` command can do. `tests/test_cli_docs.py` compares this
+Everything the `nikshbridge ssh` command can do. `tests/app/test_docs.py` compares this
 file with the real parser, so every command and every option below exists, and
 nothing that exists is missing here.
 
@@ -346,8 +346,8 @@ Options: the [connection options](#connection-options).
 
 ### `nikshbridge ssh setup-server`
 
-Install and start OpenSSH Server on *this* Windows machine from the copy bundled
-with NikShBridge (no internet needed), and open the firewall. Windows asks for
+Install and start OpenSSH Server on *this* Windows machine and open the firewall.
+The first time NikShBridge fetches it from Microsoft's release on GitHub and checks it. Windows asks for
 Administrator rights.
 
 ```bash
@@ -363,7 +363,7 @@ nikshbridge ssh setup-server --port 2222
 ### `nikshbridge ssh install-ssh-remote`
 
 Install OpenSSH Server on *another* Windows machine over WinRM, uploading the
-bundled copy. The account must be a local administrator there, and WinRM must be
+copy NikShBridge has fetched. The account must be a local administrator there, and WinRM must be
 reachable. The password comes from `--use-stored`, `--password` or
 `--password-stdin` (see [Credentials](#credentials)); without one of them it is
 asked for with a hidden prompt. `NIKSHBRIDGE_PASSWORD` is used only when there is
@@ -490,11 +490,11 @@ as an argument, where other programs could read it.
 
 ### `nikshbridge ssh gui`
 
-Open the graphical app. Same as the `nikshbridge-gui` entry point (and the bundled
-`nikshbridge-gui.exe`, which takes the same options).
+Open the graphical app. Same as `nikshbridge-gui`; `NikShBridge.exe`, the app
+without Python, takes the same options.
 
 The options make it run inside another application, whatever its UI toolkit
-([EMBEDDING.md](EMBEDDING.md) has the protocol and examples):
+([HOSTS.md](HOSTS.md) has the protocol and examples):
 
 | Option | Meaning |
 |---|---|

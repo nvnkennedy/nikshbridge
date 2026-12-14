@@ -96,8 +96,8 @@ class _RemoteInstallDialog(QDialog):
         from . import theme
         lay = QVBoxLayout(self)
         msg = QLabel("Install OpenSSH Server on another Windows machine over "
-                     "WinRM — fully offline (the bundled OpenSSH is pushed to it, "
-                     "no downloads). Needs WinRM (port 5985) reachable and a "
+                     "WinRM. This PC fetches OpenSSH from Microsoft once and sends it "
+                     "there. Needs WinRM (port 5985) reachable and a "
                      "local-admin account on that machine.")
         msg.setWordWrap(True); lay.addWidget(msg)
         form = QFormLayout(); lay.addLayout(form)
