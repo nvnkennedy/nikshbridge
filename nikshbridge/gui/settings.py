@@ -30,6 +30,8 @@ DEFAULTS = {
     "term_font": "Cascadia Mono",
     "compact_ribbon": False,    # View › Layout: Compact (icons only, slimmer rows)
     "sessions_layout": "auto",  # pinned sessions (see SESSIONS_LAYOUTS)
+    # the parts in use: a list of "adb" and "ssh"; None = never asked (the first start asks)
+    "parts": None,
     "sessions_shown": True,      # the Sessions panel beside the page, as it was left
     # Keyword colouring in the terminal: tints plain words like
     # error/warning/success. Never overrides the server's own ANSI colours.
@@ -75,7 +77,7 @@ TAB_COMPLETION_MODES = (("auto", "Automatic"), ("list", "NikShBridge's list"),
 # tabs; always as tabs; always side by side
 SESSIONS_LAYOUTS = (("auto", "Auto"), ("compact", "Compact"), ("pinned", "Pinned"))
 
-_KR_JUMP = ("shellcentral-sessions", "::jump-default")
+_KR_JUMP = ("nikshbridge-sessions", "::jump-default")
 
 # Values set for this run only (settings_api.apply(..., persist=False)): seen on
 # top of what the file holds, never written; saving the key for good ends it.

@@ -1,10 +1,9 @@
 """The start page: what the window shows while no session is open.
 
-In the middle of it a card: the program's name, four tiles (New SSH session, New
-serial session, Local terminal, Set up SSH server) and the shortcuts as keys, read
-from the window's actions (MainWindow.shortcut_hints). The name, the Shortcuts
-heading and the shortcuts as one block are centred on it. The saved sessions are in
-the Sessions panel beside the page (sessions_panel.py), not here.
+In the middle of it a card: the program's name, a tile for each kind of session
+(nikshbridge.kinds), the pinned sessions, and the shortcuts as keys, read from the
+window's actions (MainWindow.shortcut_hints). The name, the headings and the
+shortcuts as one block are centred on it.
 File › Start page opens the page as a tab of its own while sessions are open.
 
 The card is as wide as there is room, up to CARD_WIDTH. Its text is never cut:
@@ -15,8 +14,9 @@ The page fits the room it is given, without a scroll bar while it can shrink (an
 embedding host may give it a short or narrow slot): the richest of these layouts
 that fits is shown, chosen again on every resize —
 
-* ``keys``: the card with its shortcuts;
-* ``card``: the card without them;
+* ``keys``: the card with its pinned sessions and shortcuts;
+* ``pins``: the card without the shortcuts;
+* ``card``: the card without both;
 * ``compact``: the name over the four tiles, each its icon and title (the line
   under the title becomes the tile's tooltip), four across where they fit, else
   two by two, else one column;
@@ -27,14 +27,13 @@ Only a page too small even for the tiles scrolls.
 
 from __future__ import annotations
 
-import os
-
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QPushButton, QScrollArea, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
+from .. import kinds
 from . import glyphs, qtutil, shapes
 
 CARD_WIDTH = 660            # the card at its widest
@@ -50,9 +49,10 @@ _KEY_GAP = 28               # between the two columns of shortcuts
 _TILE_MIN_HEIGHT = 70
 _TILE_MIN_HEIGHT_BRIEF = 60  # a tile with its title only: the icon and its margins
 
-# the richest first; each with what it shows: (shortcuts, name, lines)
-_PARTS = {"keys": (True, True, True), "card": (False, True, True),
-          "compact": (False, True, False), "tiles": (False, False, False)}
+# the richest first; each with what it shows: (shortcuts, pinned sessions, name, lines)
+_PARTS = {"keys": (True, True, True, True), "pins": (False, True, True, True), "card": (False, False, True, True),
+          "compact": (False, False, True, False), "tiles": (False, False, False, False)}
+_PINS_MOST = 6              # pinned sessions on the card; all of them are in the Sessions panel
 LAYOUTS = tuple(_PARTS)
 
 
@@ -77,6 +77,29 @@ class _Key(QLabel):
         shapes.box(painter, self.rect().adjusted(1, 1, -1, -2), c["sel"], radius=4)
         painter.end()
         super().paintEvent(event)
+
+
+class _Pin(QPushButton):
+    """A pinned session: the icon of its kind, its name; where it is, is its tooltip and, with room, its second line."""
+
+    def __init__(self, session, where, parent=None):
+        super().__init__(parent)
+        self.setObjectName("startPin")
+        self._name, self._where = session.get("name") or "", where
+        self.setIcon(glyphs.kind_icon(glyphs.kind_of(session), emoji=session.get("icon")))
+        self.setIconSize(QSize(20, 20))
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(f"Open {self._name} ({where})")
+        self.setAccessibleName(f"Open {self._name}")
+        self.setMinimumWidth(60)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setMinimumHeight(2 * self.fontMetrics().height() + 16)
+
+    def resizeEvent(self, event):  # noqa: N802 - Qt API
+        super().resizeEvent(event)
+        room = max(20, self.width() - 52)
+        fit = self.fontMetrics().elidedText
+        self.setText(f"{fit(self._name, Qt.ElideRight, room)}\n{fit(self._where, Qt.ElideMiddle, room)}")
 
 
 class _Tile(QPushButton):
@@ -250,6 +273,11 @@ class StartPage(QWidget):
         font.setPointSizeF(14)
         name.setFont(font)
         head.addWidget(name)
+        ask = QLabel("What do you want to open?")
+        ask.setObjectName("startAsk")
+        ask.setAlignment(Qt.AlignCenter)
+        ask.setWordWrap(True)
+        head.addWidget(ask)
         head.addSpacing(_TILE_GAP)
         card.addWidget(self.header)
 
@@ -260,21 +288,30 @@ class StartPage(QWidget):
         self._columns = 0
         win = window
         self.tiles = {}
-        for key, glyph, tone, title, text, slot in (
-                ("ssh", "server", "green", "New SSH session", "Host, user, password or key",
-                 lambda: win.new_session(prefer_type="ssh")),
-                ("serial", "plug", "amber", "New serial session", "A COM port, here or over SSH",
-                 lambda: win.new_session(prefer_type="serial")),
-                ("local", "monitor", "blue", "Local terminal",
-                 "PowerShell or CMD" if os.name == "nt" else "A shell on this computer",
-                 lambda: win.open_local_terminal()),
-                ("server", "server", "teal", "Set up SSH server", "On this PC or a remote one",
-                 lambda: win.setup_ssh_server())):
-            tile = _Tile(glyph, tone, title, text)
-            tile.clicked.connect(lambda _=False, s=slot: s())
-            self.tiles[key] = tile
+        for kind in kinds.shown():
+            tile = _Tile(kind.glyph, kind.tone, kind.name, kind.line)
+            tile.clicked.connect(lambda _=False, k=kind.key: win.new_session(prefer_type=k) if k != "local" else win.open_local_terminal())
+            self.tiles[kind.key] = tile
         self._place_tiles(2)
         card.addLayout(grid)
+
+        # the pinned sessions: a click opens one
+        self.pins, pins = _part(top=14)
+        caption = QLabel("Pinned")
+        caption.setObjectName("startCaption")
+        caption.setAlignment(Qt.AlignCenter)
+        font = caption.font()
+        font.setBold(True)
+        caption.setFont(font)
+        pins.addWidget(caption)
+        pins.addSpacing(6)
+        self._pin_grid = QGridLayout()
+        self._pin_grid.setContentsMargins(0, 0, 0, 0)
+        self._pin_grid.setSpacing(8)
+        pins.addLayout(self._pin_grid)
+        self._pinned = []
+        self._pin_buttons = []
+        card.addWidget(self.pins)
 
         # the shortcuts, as keys
         self.keys, keys = _part(top=14)
@@ -316,6 +353,26 @@ class StartPage(QWidget):
     def shown_keys(self) -> list:
         """The shortcuts listed: [(keys, what they do)]."""
         return list(self._hints)
+
+    def _fill_pins(self):
+        """The pinned sessions as the window has them, three in a row."""
+        pinned = self._win.pinned_sessions()[:_PINS_MOST]
+        looks = [(s.get("name"), s.get("type"), s.get("icon"), where) for s, where in pinned]
+        if looks == self._pinned:
+            return
+        self._pinned = looks
+        for button in self._pin_buttons:
+            button.hide()
+            button.deleteLater()
+        self._pin_buttons = []
+        for at, (session, where) in enumerate(pinned):
+            button = _Pin(session, where)
+            button.clicked.connect(lambda _=False, n=session["name"]: self._win.open_session_named(n))
+            self._pin_grid.addWidget(button, at // 3, at % 3)
+            self._pin_buttons.append(button)
+        for column in range(3):
+            self._pin_grid.setColumnStretch(column, 1 if column < len(pinned) else 0)
+        self.pins.setHidden(not (_PARTS[self.layout_name or "keys"][1] and pinned))
 
     def _fill_keys(self):
         """The shortcuts as the window has them."""
@@ -370,8 +427,9 @@ class StartPage(QWidget):
         if name == self.layout_name:
             return
         self.layout_name = name
-        keys, header, lines = _PARTS[name]
+        keys, pins, header, lines = _PARTS[name]
         self.header.setHidden(not header)
+        self.pins.setHidden(not (pins and self._pinned))
         self.keys.setHidden(not keys)
         for tile in self.tiles.values():
             tile.set_brief(not lines)
@@ -395,7 +453,7 @@ class StartPage(QWidget):
         self._fit_tiles(width)
         # every layout in the card measured anew: what was hidden or shown, a
         # label's new text, a theme's new font (the tiles' own rows, the hints')
-        for part in (self.header, self.keys):
+        for part in (self.header, self.pins, self.keys):
             part.updateGeometry()
         for inner in self.card.findChildren(QLayout):
             inner.invalidate()

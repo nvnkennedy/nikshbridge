@@ -6,6 +6,8 @@ one-line description so a first-time user knows exactly what to type and when.
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -16,6 +18,8 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
 
 from . import glyphs, qtutil
 from .sessions import SessionStore
+from .. import kinds
+from ..kinds.forms import AdbForm, ConsoleForm
 from .widgets import HostCombo
 
 
@@ -61,10 +65,6 @@ def _hint(text: str) -> QLabel:
     return lab
 
 
-# The connection types: (key, title, what it is); their icons are the
-# sessions' own (glyphs.KINDS: the Sessions panel and the tabs show the same)
-_TYPES = (("ssh", "SSH", "A shell on a Linux or QNX target"),
-          ("serial", "Serial", "A COM port or debug board"))
 # The icons a session can have, with a name each (the list shows both)
 _ICONS = (("🖥", "Computer"), ("🐧", "Linux"), ("🪟", "Windows"), ("🖧", "Network"),
           ("🔌", "Plug"), ("📟", "Device"), ("🤖", "Robot"), ("🚗", "Car"),
@@ -79,6 +79,8 @@ class _IconChoice(QComboBox):
     def __init__(self):
         super().__init__()
         self.setObjectName("iconChoice")
+        self.addItem(glyphs.icon("palette", "dim"), "")
+        self.setItemData(0, "The icon of its kind", Qt.ToolTipRole)
         for emo, name in _ICONS:
             self.addItem(emo, emo)
             self.setItemData(self.count() - 1, name, Qt.ToolTipRole)
@@ -91,8 +93,8 @@ class _IconChoice(QComboBox):
 class SessionDialog(QDialog):
     def __init__(self, parent=None, existing: dict | None = None):
         super().__init__(parent)
-        self.setWindowTitle("Edit connection" if existing else "New connection")
-        self.setMinimumWidth(640)
+        self.setWindowTitle("Edit session" if existing else "New session")
+        self.setMinimumWidth(720)
 
         # The body scrolls ONLY if the dialog gets capped by the screen height
         # (e.g. RDP fields shown on a short screen). Normally it fits and shows
@@ -112,7 +114,18 @@ class SessionDialog(QDialog):
         lay.setContentsMargins(16, 12, 16, 8)
         lay.setSpacing(10)
         self._scroll.setWidget(self._body)
-        outer.addWidget(self._scroll, 1)
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(0)
+        column = QWidget()
+        column.setObjectName("kindColumn")
+        column.setAttribute(Qt.WA_StyledBackground, True)
+        self._kinds = QVBoxLayout(column)
+        self._kinds.setContentsMargins(8, 10, 8, 10)
+        self._kinds.setSpacing(3)
+        middle.addWidget(column)
+        middle.addWidget(self._scroll, 1)
+        outer.addLayout(middle, 1)
 
         from . import theme
 
@@ -144,25 +157,33 @@ class SessionDialog(QDialog):
         session_box = QGroupBox("Session")
         QVBoxLayout(session_box).addLayout(form)
 
-        # --- the connection type: two cards ---
-        type_box = QGroupBox("Connection type")
-        trow = QHBoxLayout(type_box)
-        trow.setSpacing(10)
+        # --- the kinds, down the left side ---
         self.rb = {}
         self._grp = QButtonGroup(self)
-        for key, title, what in _TYPES:
-            glyph, tone = glyphs.KINDS[key]
-            card = QRadioButton(f"{title}\n{what}")
-            card.setObjectName("typeCard")
-            card.setIcon(glyphs.icon(glyph, tone))
-            card.setIconSize(QSize(26, 26))
-            card.setAccessibleName(title)
-            card.setAccessibleDescription(what)
-            card.setCursor(Qt.PointingHandCursor)
-            self.rb[key] = card
-            self._grp.addButton(card)
-            trow.addWidget(card, 1)      # connect/check AFTER the field groups exist
-        lay.addWidget(type_box)
+        wanted = (existing or {}).get("type", "ssh") if existing else None
+        for kind in kinds.ALL:
+            button = QRadioButton(kind.name)
+            button.setObjectName("kindRow")
+            button.setIcon(glyphs.icon(kind.glyph, kind.tone))
+            button.setIconSize(QSize(22, 22))
+            button.setAccessibleName(kind.name)
+            button.setAccessibleDescription(kind.line)
+            button.setToolTip(kind.line)
+            button.setCursor(Qt.PointingHandCursor)
+            # a saved session keeps its kind; a kind whose part is off is not offered
+            offered = kind.key == wanted if existing else kind in kinds.shown()
+            button.setVisible(offered)
+            self.rb[kind.key] = button
+            self._grp.addButton(button)
+            self._kinds.addWidget(button)    # connected and checked AFTER the field groups exist
+        self._kinds.addStretch(1)
+        self._offered = [k for k in self.rb if not self.rb[k].isHidden()]
+
+        self.console_form = ConsoleForm()
+        lay.addWidget(self.console_form)
+        self.adb_form = AdbForm()
+        self.adb_form.changed.connect(self._refit_later)
+        lay.addWidget(self.adb_form)
 
         # --- SSH group ---
         self.ssh_box = QGroupBox("SSH")
@@ -295,8 +316,18 @@ class SessionDialog(QDialog):
         lay.addWidget(session_box)
         lay.addStretch(1)
 
+        self.pin = QCheckBox("Pin it to the start page")
+        self.pin.setToolTip("Pinned sessions are on the start page and first in the list")
+        form.addRow("", self.pin)
         btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.button(QDialogButtonBox.Ok).setText("Save")
+        self.opens = not existing            # whether the session is opened when the dialog ends well
+        btns.button(QDialogButtonBox.Ok).setText("Save" if existing else "Open")
+        self.save_only = None
+        if not existing:
+            self.save_only = btns.addButton("Save only", QDialogButtonBox.ActionRole)
+            self.save_only.setToolTip("Into the list, without opening it")
+            self.save_only.setProperty("role", "ghost")
+            self.save_only.clicked.connect(self._accept_saved_only)
         btns.button(QDialogButtonBox.Cancel).setProperty("role", "ghost")
         btns.accepted.connect(self.accept); btns.rejected.connect(self.reject)
         btns.setContentsMargins(16, 10, 16, 14)
@@ -311,7 +342,8 @@ class SessionDialog(QDialog):
         if existing:
             self._load(existing)
         else:
-            self.rb["ssh"].setChecked(True)
+            first = next((k for k in ("ssh", "adb", "local") if k in self._offered), "local")
+            self.rb[first].setChecked(True)
         self._prefill_jump_defaults()
         self._toggle(self._type())
 
@@ -350,14 +382,22 @@ class SessionDialog(QDialog):
                                   "host's own, or leave it empty for a key or agent login.")
 
     def _browse_key(self):
-        import os
         start = os.path.join(os.path.expanduser("~"), ".ssh")
         path, _ = QFileDialog.getOpenFileName(
             self, "Private key file", start if os.path.isdir(start) else "")
         if path:
             self.key_file.setText(path)
 
+    def _accept_saved_only(self):
+        self.opens = False
+        self.accept()
+        self.opens = self.result() != QDialog.Accepted      # refused: the next try is Open's again
+
+    def _refit_later(self):
+        qtutil.single_shot(0, self, self._refit)
+
     def done(self, result):
+        self.adb_form.end()
         # A remote port scan may still be running. Park it so closing the dialog
         # neither waits for it nor destroys its thread mid-run, and its late
         # result is not delivered to a dialog that is gone.
@@ -368,6 +408,13 @@ class SessionDialog(QDialog):
         # warn if "via jump host" is on but no jump host is configured anywhere.
         # Jump host is offered for plain SSH sessions only (the checkbox is hidden
         # otherwise), so don't warn for serial sessions where it isn't shown.
+        form = {"local": self.console_form, "adb": self.adb_form}.get(self._type())
+        problem = form.problem() if form is not None else ""
+        if self._type() == "ssh" and not self.host.text().strip():
+            problem = "Enter the machine's name or address."
+        if problem:
+            QMessageBox.warning(self, "Something is missing", problem)
+            return
         uses_jump = self._type() == "ssh"
         if uses_jump and self.use_jump.isChecked() and not self.jhost.text().strip():
             from PySide6.QtWidgets import QMessageBox
@@ -411,7 +458,9 @@ class SessionDialog(QDialog):
         return "ssh"
 
     # what the header says for each type (and for serial over the RDP machine)
-    _HEADS = {"ssh": "A shell on a Linux or QNX target, with file transfer and logs.",
+    _HEADS = {"local": "PowerShell or cmd on this PC." if os.name == "nt" else "A shell on this computer.",
+              "adb": "A phone or head unit: its terminal, screen, files, logs and apps.",
+              "ssh": "A shell on a Linux or QNX target, with file transfer and logs.",
               "serial": "A COM port or debug board on this PC.",
               "serial-ssh": "A COM port on the RDP machine, reached over SSH."}
 
@@ -432,7 +481,7 @@ class SessionDialog(QDialog):
         row.addWidget(badge, 0, Qt.AlignVCenter)
         words = QVBoxLayout()
         words.setSpacing(2)
-        title = QLabel("Edit connection" if editing else "New connection")
+        title = QLabel("Edit session" if editing else "New session")
         title.setObjectName("dialogTitle")
         font = title.font()              # (a host's look kept: no stylesheet)
         font.setPointSizeF(max(font.pointSizeF(), 9.0) * 1.45)
@@ -464,6 +513,11 @@ class SessionDialog(QDialog):
         # Serial-over-RDP talks to the RDP machine, so the shared connection box
         # re-brands as "RDP machine" in that mode.
         rdp_mode = (kind == "serial" and self.ser_via_ssh.isChecked())
+        self.console_form.setVisible(kind == "local")
+        self.adb_form.setVisible(kind == "adb")
+        if kind == "adb":
+            self.adb_form.watch()
+        self._session_form.setRowVisible(self.quick_cmds, kind != "local")
         self.ssh_box.setVisible(kind == "ssh" or rdp_mode)
         self.ssh_box.setTitle(
             "RDP machine (the COM port is plugged into it)" if rdp_mode else "SSH")
@@ -635,6 +689,10 @@ class SessionDialog(QDialog):
         self.quick_cmds.setText(s.get("quick_cmds", "") or "")
         self.log_cmd.setText(s.get("log_cmd", "") or "")
         self.rb.get(s.get("type", "ssh"), self.rb["ssh"]).setChecked(True)
+        self.pin.setChecked(bool(s.get("pinned")))
+        if s.get("type") in ("local", "adb"):
+            (self.console_form if s["type"] == "local" else self.adb_form).load(s)
+            return
         self.host.setText(s.get("host", "")); self.port.setValue(s.get("port", 22))
         self.user.setText(s.get("user", "")); self.domain.setText(s.get("domain", ""))
         self.key_file.setText(s.get("key_file", "") or "")
@@ -668,15 +726,24 @@ class SessionDialog(QDialog):
         name = self.name.text().strip()
         kind = self._type()
         if not name:
-            if kind == "serial":
+            if kind == "local":
+                name = self.console_form.name()
+            elif kind == "adb":
+                name = self.adb_form.name()
+            elif kind == "serial":
                 name = self.device.currentText().strip() or "serial"
             else:
                 host = self.host.text().strip()
                 user = self.user.text().strip()
                 name = (f"{user}@{host}" if user and host else host) or "ssh session"
+        if kind in ("local", "adb"):
+            form = self.console_form if kind == "local" else self.adb_form
+            return {"name": name, "type": kind, "icon": self.icon.currentText(), "quick_cmds": self.quick_cmds.text().strip(),
+                    "pinned": self.pin.isChecked(), **form.values()}
         return {
             "name": name,
             "type": kind,
+            "pinned": self.pin.isChecked(),
             "icon": self.icon.currentText(),
             "quick_cmds": self.quick_cmds.text().strip(),
             "log_cmd": self.log_cmd.text().strip(),

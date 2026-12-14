@@ -110,6 +110,7 @@ _GLYPHS = {
              _line((3, 9), (6, 9)), _line((3, 15), (6, 15)),
              _line((18, 9), (21, 9)), _line((18, 15), (21, 15))),
     # the window: session kinds, pages, the tab row and the sessions panel
+    "phone": (("rect", 7, 2.5, 10, 19, 2), _line((11, 18.5), (13, 18.5))),
     "terminal": (("rect", 2.5, 4, 19, 16, 2.5), _line((7, 9.5), (10, 12), (7, 14.5)),
                  _line((12.5, 15), (17, 15))),
     "logs": (_line((4, 6), (20, 6)), _line((4, 10), (20, 10)), _line((4, 14), (14, 14)),
@@ -157,10 +158,11 @@ _GLYPHS = {
 # The session kinds: the glyph and the colour tone of their icon, tab stripe and
 # page bar (a serial port reached over SSH is orange, one on this PC amber).
 KINDS = {
-    "ssh": ("server", "green"),
+    "ssh": ("server", "teal"),
+    "adb": ("phone", "green"),
     "serial": ("plug", "amber"),
     "serial-ssh": ("plug", "orange"),
-    "local": ("monitor", "blue"),
+    "local": ("terminal", "blue"),
     "start": ("house", "accent"),
 }
 # a session's state, as the dot on its icon: up, on its way, down
@@ -326,7 +328,8 @@ def kind_of(session: dict) -> str:
     """The kind (a key of KINDS) of a saved session's description."""
     if (session or {}).get("type") == "serial":
         return "serial-ssh" if session.get("via_ssh") else "serial"
-    return "ssh"
+    kind = (session or {}).get("type")
+    return kind if kind in KINDS else "ssh"
 
 
 def kind_icon(kind: str, state: str = None, emoji: str = None, ring: str = "ribbon") -> QIcon:

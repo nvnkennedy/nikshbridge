@@ -1,77 +1,152 @@
 """The wire between the window and a worker process: calls, results, callbacks, over two private pipes.
 
-Plain data travels by value. Everything else (a connection, an open file, a generator, a callback, an event) stays where
-it is, and the other side gets a :class:`Remote` that passes calls on. Both sides run the same :class:`Peer`.
+Plain data travels by value. What has to stay where it is (a connection, an open file, a generator) is kept there, and the window gets a
+:class:`Remote` that passes calls on. A callback or an event of the window may be an argument of a call.
 
-A message is four bytes of length and a pickle. The reader accepts only the classes in :data:`_MODULES` and a few
-built-ins, so data from a worker that a hostile server has taken over cannot run code in the window's process.
+The two ends are not equal. The worker does what the window asks. The window takes from a worker only answers and calls of the callbacks it has
+handed out itself: no attribute, no method, no other object. A message may hold plain values, errors and the classes in :data:`VALUES`; their
+names are looked up in that table before anything is imported. So a worker that a hostile server has taken over cannot reach into the window.
+
+A message is four bytes of length and a pickle.
 """
 
 from __future__ import annotations
 
 import builtins
 import collections
+import importlib
 import io
 import itertools
+import os
 import pickle
 import queue
 import struct
 import threading
+import time
 import types
 import weakref
 
 _HEAD = struct.Struct(">I")
-_LIMIT = 256 * 1024 * 1024
-# modules whose classes may travel by value: results, configurations, errors
-_MODULES = ("nikshbridge.", "paramiko.ssh_exception", "paramiko.sftp_attr", "serial.serialutil", "serial.tools.list_ports")
-_BUILTINS = {"set", "frozenset", "bytearray", "complex", "slice", "range", "object", "NotImplemented"}
-_OTHERS = {("collections", "OrderedDict"), ("collections", "deque"), ("datetime", "datetime"), ("datetime", "date"),
-           ("datetime", "timedelta"), ("pathlib", "WindowsPath"), ("pathlib", "PosixPath"), ("pathlib", "PurePosixPath"),
-           ("socket", "timeout"), ("socket", "gaierror"), ("copyreg", "_reconstructor")}
-# classes of this package that hold a value without being a dataclass
-_VALUES = {("nikshbridge.ssh.engine.credentials", "Secret")}
-_BY_VALUE = (type(None), bool, int, float, complex, str, bytes, bytearray, list, tuple, dict, set, frozenset, type,
-             BaseException)
-
-
-def _is_data(kind) -> bool:
-    """A class that only holds values: an error, a result, a configuration."""
-    return isinstance(kind, type) and (issubclass(kind, (BaseException, tuple)) or hasattr(kind, "__dataclass_fields__")
-                                       or kind.__module__ in _MODULES
-                                       or (kind.__module__, kind.__name__) in _VALUES)
+LIMIT = 256 * 1024 * 1024
+# the classes whose objects travel by value: (module, name)
+VALUES = {(module, name) for module, names in {
+    "nikshbridge.results": "CommandResult TransferResult ShellResult OperationResult",
+    "nikshbridge.ssh.engine.config": "SSHConfig FTPConfig",
+    "nikshbridge.ssh.engine.credentials": "Secret",
+    "paramiko.sftp_attr": "SFTPAttributes",
+    "collections": "OrderedDict deque",
+    "datetime": "datetime date timedelta timezone",
+    "pathlib": "WindowsPath PosixPath PurePosixPath PureWindowsPath",
+}.items() for name in names.split()}
+# the errors that arrive as themselves, besides Python's own; any other arrives as the nearest of these it descends from, with its text
+ERRORS = {
+    "nikshbridge.ssh.engine.exceptions": "SSHError SSHConnectionError SSHAuthenticationError SSHTimeoutError SSHCommandError SSHCancelledError "
+                                         "SSHTransferError SSHNotConnectedError FTPError CredentialError",
+    "nikshbridge.ssh.engine.serial_handler": "SerialError SerialBusyError SerialMissingError",
+    "nikshbridge.ssh.engine.winrm_bootstrap": "WinRMError WinRMTimeoutError WinRMUnreachableError",
+    "nikshbridge.ssh.engine._transfer": "NotInPlace",
+    "nikshbridge.ssh.far": "Cancelled",
+    "paramiko.ssh_exception": "SSHException AuthenticationException BadAuthenticationType ChannelException ProxyCommandFailure "
+                              "NoValidConnectionsError BadHostKeyException PasswordRequiredException PartialAuthentication",
+}
+ERRORS = {(module, name) for module, names in ERRORS.items() for name in names.split()}
+_PLAIN = (type(None), bool, int, float, complex, str, bytes, bytearray, list, tuple, dict, set, frozenset)
+_SAFE_BUILTINS = {"set", "frozenset", "bytearray", "complex", "slice", "range"}
+_METHOD = "\0method"
+# ident of the thread that must never wait for a worker (the window's); set by the program
+window_thread = None
+_WINDOW_WAIT = 1.0
 
 
 class WorkerGone(ConnectionError):
     """The worker process has ended; what it was asked for has no answer."""
 
 
+# ---- errors ----
+def _name(kind):
+    return kind.__module__, kind.__qualname__
+
+
+def _plain(value, depth=0):
+    """Whether *value* travels by value as it is (an error's details; anything else is told as text)."""
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return depth < 4 and all(_plain(v, depth + 1) for v in value)
+    if isinstance(value, dict):
+        return depth < 4 and all(_plain(k, depth + 1) and _plain(v, depth + 1) for k, v in value.items())
+    return isinstance(value, (*_PLAIN, BaseException)) or _name(type(value)) in VALUES
+
+
+def _pack_error(exc):
+    kinds = [_name(k) for k in type(exc).__mro__ if issubclass(k, BaseException)]
+    args = tuple(a if _plain(a) else str(a) for a in exc.args)
+    details = {k: v for k, v in getattr(exc, "__dict__", {}).items() if isinstance(k, str) and not k.startswith("__") and _plain(v)}
+    if isinstance(exc, OSError) and len(args) == 2 and exc.filename is not None:
+        args += (exc.filename if _plain(exc.filename) else str(exc.filename),)      # (it is not among the args an OSError shows)
+    return kinds, args, details, str(exc)
+
+
+def _error_class(name):
+    if name[0] == "builtins":
+        kind = getattr(builtins, name[1], None)
+        return kind if isinstance(kind, type) and issubclass(kind, BaseException) else None
+    if name == ("socket", "gaierror") or name == ("socket", "herror"):
+        return getattr(importlib.import_module("socket"), name[1])
+    return getattr(importlib.import_module(name[0]), name[1], None) if tuple(name) in ERRORS else None
+
+
+def _unpack_error(kinds, args, details, text):
+    for at, name in enumerate(kinds):
+        kind = _error_class(tuple(name))
+        if kind is None:
+            continue
+        if at and kind in (Exception, BaseException):
+            break                           # nothing near: its text says more than that name
+        try:
+            exc = kind.__new__(kind, *args)     # not __init__: an error may take other arguments there than it keeps
+            if not (isinstance(exc, OSError) and exc.filename is not None):
+                exc.args = args
+            exc.__dict__.update(details)
+            if at and str(exc) != text:
+                exc.args = (text,)
+            return exc
+        except Exception:
+            break
+    return RuntimeError(f"{kinds[0][1]}: {text}" if kinds else text)
+
+
 class _Pickler(pickle.Pickler):
-    def __init__(self, fh, peer):
+    def __init__(self, fh, peer, sent):
         super().__init__(fh, protocol=4)
-        self._peer = peer
+        self._peer, self._sent = peer, sent
 
     def persistent_id(self, obj):
+        if isinstance(obj, _PLAIN):
+            return None
         if isinstance(obj, Remote):
-            peer, ref = object.__getattribute__(obj, "_peer"), object.__getattribute__(obj, "_ref")
-            if peer is not self._peer:
-                raise TypeError("an object of one worker cannot be given to another")
-            return ("yours", ref)
+            return ("yours", self._mine(obj), None)
+        if isinstance(obj, _Callback):
+            return ("yours", obj.ref, None)
         if isinstance(obj, _Method):
-            return ("method", object.__getattribute__(obj.remote, "_ref"), obj.name)
-        if isinstance(obj, _BY_VALUE):
-            return None
-        if isinstance(obj, types.FunctionType) and "<" not in obj.__qualname__ and obj.__module__.startswith("nikshbridge."):
-            return None
-        if isinstance(obj, threading.Event):
-            return ("event", self._peer.keep(obj), obj.is_set())
+            return ("yours", self._mine(obj.remote), obj.name)
+        if isinstance(obj, BaseException):
+            return ("error", *_pack_error(obj))
         kind = type(obj)
-        if kind.__module__.startswith("nikshbridge.") and hasattr(kind, "__dataclass_fields__"):
+        if _name(kind) in VALUES:
             return None
-        if any((kind.__module__ + ".").startswith(m.rstrip(".") + ".") for m in _MODULES[1:]):
+        if isinstance(obj, type) and (_name(obj) in VALUES or obj.__module__ == "builtins"):
             return None
-        if (kind.__module__, kind.__name__) in _OTHERS or (kind.__module__, kind.__name__) in _VALUES:
-            return None
-        return ("mine", self._peer.keep(obj), callable(obj))
+        if isinstance(obj, (type, types.FunctionType)) and "<" not in obj.__qualname__ and (obj.__module__ or "").startswith("nikshbridge."):
+            return ("function", obj.__module__, obj.__qualname__)
+        ref = self._peer.keep(obj)
+        self._sent.append(ref)
+        if isinstance(obj, threading.Event):
+            return ("event", ref, obj.is_set())
+        return ("mine", ref, None)
+
+    def _mine(self, remote):
+        if object.__getattribute__(remote, "_peer") is not self._peer:
+            raise TypeError("an object of one worker cannot be given to another")
+        return object.__getattribute__(remote, "_ref")
 
 
 class _Unpickler(pickle.Unpickler):
@@ -80,51 +155,58 @@ class _Unpickler(pickle.Unpickler):
         self._peer = peer
 
     def persistent_load(self, pid):
-        if pid[0] == "yours":
-            return self._peer.kept(pid[1])
-        if pid[0] == "method":
-            return getattr(self._peer.kept(pid[1]), pid[2])
-        if pid[0] == "event":
-            return self._peer.event(pid[1], pid[2])
-        return Remote(self._peer, pid[1])
+        kind, peer = pid[0], self._peer
+        if kind == "mine":
+            return (_Callback if peer.serves else Remote)(peer, pid[1])
+        if kind == "error":
+            return _unpack_error(*pid[1:])
+        if kind == "yours" and (peer.serves or pid[2] is None):
+            obj = peer.kept(pid[1])
+            return obj if pid[2] is None else getattr(obj, pid[2])
+        if peer.serves and kind == "event":
+            return peer.event(pid[1], pid[2])
+        if peer.serves and kind == "function":
+            obj = importlib.import_module(pid[1])
+            for name in pid[2].split("."):
+                obj = getattr(obj, name)
+            return obj
+        raise pickle.UnpicklingError(f"a worker may not send {kind!r}")
 
     def find_class(self, module, name):
-        if module == "builtins":
-            value = getattr(builtins, name, None)
-            if name in _BUILTINS or (isinstance(value, type) and issubclass(value, BaseException)):
-                return value
-        elif (module, name) in _OTHERS or (module + ".").startswith(_MODULES[0]) or module in _MODULES:
-            if "." not in name:
-                value = super().find_class(module, name)
-                if (module, name) in _OTHERS or self._peer.trusts or _is_data(value):
-                    return value
+        if (module, name) in VALUES:
+            return getattr(importlib.import_module(module), name)
+        if module == "builtins" and name in _SAFE_BUILTINS:
+            return getattr(builtins, name)
         raise pickle.UnpicklingError(f"{module}.{name} may not travel")
 
 
 class Remote:
-    """Stands for an object of the other process. Methods, attributes, calls, iteration and ``with`` pass through."""
+    """Stands for an object of the worker. Methods, attributes, calls, iteration and ``with`` pass through."""
 
     __slots__ = ("_peer", "_ref", "__weakref__")
 
     def __init__(self, peer, ref):
         object.__setattr__(self, "_peer", peer)
         object.__setattr__(self, "_ref", ref)
-        weakref.finalize(self, peer.forget, ref).atexit = False
+        weakref.finalize(self, peer.dropped.append, ref).atexit = False
 
     def __getattr__(self, name):
         if name.startswith("__"):
             raise AttributeError(name)
-        peer = self._peer
-        if (self._ref, name) in peer.methods:
+        peer, ref = self._peer, self._ref
+        if name in peer.methods.get(ref, ()):
             return _Method(self, name)
-        value = peer.ask("get", self._ref, name)
-        if value == _METHOD:
-            peer.methods.add((self._ref, name))
+        value = peer.ask("get", ref, name)
+        if isinstance(value, str) and value == _METHOD:
+            peer.methods.setdefault(ref, set()).add(name)
             return _Method(self, name)
         return value
 
     def __setattr__(self, name, value):
         self._peer.ask("set", self._ref, name, value)
+
+    def __delattr__(self, name):
+        self._peer.ask("del", self._ref, name)
 
     def __call__(self, *args, **kwargs):
         return self._peer.ask("call", self._ref, None, args, kwargs)
@@ -148,9 +230,6 @@ class Remote:
         return f"<Remote {self._ref}>"
 
 
-_METHOD = "\0method"
-
-
 class _Method:
     """``remote.method``: called in one trip. It keeps its object alive, as a bound method does."""
 
@@ -164,26 +243,51 @@ class _Method:
         return remote._peer.ask("call", remote._ref, self.name, args, kwargs)
 
 
-class Peer:
-    """One end of the wire."""
+class _Callback:
+    """In the worker: something of the window, which can be called and nothing else."""
 
-    def __init__(self, read, write, *, trusts=False, on_end=None):
+    __slots__ = ("peer", "ref", "__weakref__")
+
+    def __init__(self, peer, ref):
+        self.peer, self.ref = peer, ref
+        weakref.finalize(self, peer.dropped.append, ref).atexit = False
+
+    def __call__(self, *args, **kwargs):
+        return self.peer.ask("call", self.ref, None, args, kwargs)
+
+
+def beside(obj, function, *args, **kwargs):
+    """``function(*args, **kwargs)`` in the process *obj* lives in: here, or the worker *obj* stands for something of."""
+    if isinstance(obj, Remote):
+        return obj._peer.ask("call", 0, "run", (function, *args), kwargs)
+    return function(*args, **kwargs)
+
+
+class Peer:
+    """One end of the wire. *serves*: this is the worker, which does what it is asked; the window only runs its own callbacks."""
+
+    _TICK, _TICK_EVENTS = 0.5, 0.05
+
+    def __init__(self, read, write, *, serves=False, on_end=None):
         self._read, self._write = read, write
-        self.trusts = trusts                      # the worker trusts the window; never the other way round
+        self.serves = serves
         self._on_end = on_end
         self._out = threading.Lock()
         self._numbers = itertools.count(1)
         self._waiting: dict = {}
         self._objects: dict = {}                  # ref -> [object, times sent]
         self._refs: dict = {}                     # id(object) -> ref
-        self._events: dict = {}                   # ref -> our copy of the other side's event
+        self._copies = weakref.WeakValueDictionary()    # ref -> our copy of the window's event
+        self._told: dict = {}                     # ref -> what the other side knows of our event
         self._idle: queue.SimpleQueue = queue.SimpleQueue()
         self._free = 0
         self._lock = threading.Lock()
         self._gone = None
-        self.methods: set = set()                 # (ref, name) known to be methods
-        # dropped stand-ins are reported by the next message: a finalizer may run anywhere, also while a lock is held
-        self._dropped: collections.deque = collections.deque()
+        self.methods: dict = {}                   # ref -> names known to be methods
+        # stand-ins that are gone; a finalizer only appends here (it may run anywhere, also while a lock is held), the keeper sends them
+        self.dropped: collections.deque = collections.deque()
+        self._trash: collections.deque = collections.deque()
+        self.answered = 0                         # messages read: a sign of life
 
     # ---- objects that stay here ----
     def keep(self, obj) -> int:
@@ -201,10 +305,9 @@ class Peer:
         except KeyError:
             raise ReferenceError("that object is closed") from None
 
-    def forget(self, ref) -> None:
-        self._dropped.append(ref)
-
-    def _release(self, refs) -> None:
+    def release(self, refs) -> None:
+        """The other side has dropped its stand-ins. The objects go later and elsewhere: what an object does at its end may wait for a
+        message, and this is the thread that reads them."""
         with self._lock:
             for ref in refs:
                 entry = self._objects.get(ref)
@@ -214,22 +317,39 @@ class Peer:
                 if entry[1] <= 0:
                     del self._objects[ref]
                     self._refs.pop(id(entry[0]), None)
+                    self._told.pop(ref, None)
+                    self._trash.append(entry[0])
+
+    def _empty_trash(self) -> None:
+        while self._trash:
+            try:
+                self._trash.popleft()
+            except IndexError:
+                return
 
     def event(self, ref, is_set):
-        """Our copy of an event of the other side; it is told when the original is set."""
         with self._lock:
-            mine = self._events.get(ref)
+            mine = self._copies.get(ref)
             if mine is None:
-                mine = self._events[ref] = threading.Event()
+                mine = self._copies[ref] = threading.Event()
+                weakref.finalize(mine, self.dropped.append, ref).atexit = False
+            else:
+                self.dropped.append(ref)          # one stand-in for several sendings
         (mine.set if is_set else mine.clear)()
         return mine
 
     # ---- messages ----
     def send(self, *message) -> None:
-        fh = io.BytesIO()
+        fh, sent = io.BytesIO(), []
         fh.write(b"\0\0\0\0")
-        _Pickler(fh, self).dump(message)
-        data = fh.getbuffer()
+        try:
+            _Pickler(fh, self, sent).dump(message)
+            data = fh.getbuffer()
+            if len(data) - 4 > LIMIT:
+                raise ValueError(f"{(len(data) - 4) / 1e6:.0f} MB are too much for one message")
+        except BaseException:
+            self.release(sent)
+            raise
         _HEAD.pack_into(data, 0, len(data) - 4)
         with self._out:
             if self._gone is not None:
@@ -242,41 +362,25 @@ class Peer:
     def ask(self, what, ref, *rest):
         if self._gone is not None:
             raise WorkerGone(self._gone)
+        window = window_thread is not None and threading.get_ident() == window_thread
+        if window and os.environ.get("NIKSHBRIDGE_TESTS") == "1":
+            raise RuntimeError(f"the window's thread must not wait for a worker ({what} {rest[:1]})")
         number, answer = next(self._numbers), queue.SimpleQueue()
         self._waiting[number] = answer
-        dropped = []
-        while self._dropped:
-            dropped.append(self._dropped.popleft())
-        watched = self._watch(rest)
         try:
-            self.send("ask", number, what, ref, rest, dropped)
+            self.send("ask", number, what, ref, rest)
             if self._gone is not None and answer.empty():
                 raise WorkerGone(self._gone)
-            good, value = answer.get() if not watched else self._get(answer, watched)
+            try:
+                good, value = answer.get(timeout=_WINDOW_WAIT if window else None)
+            except queue.Empty:
+                raise WorkerGone("no answer in time") from None
         finally:
             self._waiting.pop(number, None)
+            self._empty_trash()
         if good:
             return value
         raise value
-
-    def _watch(self, rest) -> list:
-        """The events among the arguments: while the call runs, setting one here sets its copy there."""
-        if not rest or len(rest) < 2:
-            return []
-        args = rest[1] if isinstance(rest[1], tuple) else ()
-        named = rest[2] if len(rest) > 2 else {}
-        return [e for e in (*args, *named.values()) if isinstance(e, threading.Event)]
-
-    def _get(self, answer, watched):
-        told = set()
-        while True:
-            try:
-                return answer.get(timeout=0.05)
-            except queue.Empty:
-                for e in watched:
-                    if id(e) not in told and e.is_set():
-                        told.add(id(e))
-                        self.send("set", self._refs.get(id(e)))
 
     def serve(self) -> None:
         """Read until the other side is gone. Answers go to whoever waits, each question gets a thread."""
@@ -287,12 +391,13 @@ class Peer:
                 if head is None:
                     break
                 size = _HEAD.unpack(head)[0]
-                if size > _LIMIT:
+                if size > LIMIT:
                     why = "a broken message"
                     break
                 data = self._exactly(size)
                 if data is None:
                     break
+                self.answered += 1
                 self._take(data)
         except (OSError, ValueError) as exc:
             why = str(exc) or why
@@ -302,27 +407,29 @@ class Peer:
     def _take(self, data) -> None:
         try:
             message = _Unpickler(io.BytesIO(data), self).load()
-        except Exception as exc:            # one bad answer is that call's error, never the end of the reader
+            kind = message[0]
+        except Exception as exc:            # one bad message is that call's error, never the end of the reader
             number = _number_of(data)
             waiting = self._waiting.get(number)
             if waiting is not None:
-                waiting.put((False, TypeError(f"an answer could not be read: {exc}")))
-            elif number:
-                self.send("answer", number, False, TypeError(f"a question could not be read: {exc}"))
+                waiting.put((False, TypeError(f"the answer could not be read: {exc}")))
+            elif number is not None and self.serves:
+                self.send("answer", number, False, TypeError(f"the question could not be read: {exc}"))
             return
-        kind = message[0]
         if kind == "answer":
             waiting = self._waiting.get(message[1])
             if waiting is not None:
                 waiting.put((message[2], message[3]))
         elif kind == "ask":
-            if message[5]:
-                self._release(message[5])
             self._run(message)
-        elif kind == "set":
-            event = self._events.get(message[1])
-            if event is not None:
-                event.set()
+        elif kind == "drop":
+            self.release(message[1])
+        elif kind == "event" and self.serves:
+            mine = self._copies.get(message[1])
+            if mine is not None:
+                (mine.set if message[2] else mine.clear)()
+        elif kind == "ping" and self.serves:
+            self.send("pong")
 
     def _exactly(self, size):
         parts = []
@@ -334,6 +441,7 @@ class Peer:
             size -= len(data)
         return parts[0] if len(parts) == 1 else b"".join(parts)
 
+    # ---- what is asked of this side ----
     def _run(self, message) -> None:
         with self._lock:
             fresh = self._free == 0
@@ -355,24 +463,12 @@ class Peer:
             message = self._idle.get()
 
     def _answer(self, message) -> None:
-        _, number, what, ref, rest, _ = message
         try:
-            obj = self.kept(ref)
-            if what == "get":
-                value = getattr(obj, rest[0])
-                if isinstance(value, types.MethodType) and value.__self__ is obj:
-                    value = _METHOD
-            elif what == "set":
-                value = setattr(obj, *rest)
-            elif what == "next":
-                try:
-                    value = (True, next(obj))
-                except StopIteration:
-                    value = (False, None)
-            else:
-                name, args, kwargs = rest
-                value = (obj if name is None else getattr(obj, name))(*args, **kwargs)
-            good = True
+            _, number, what, ref, rest = message
+        except ValueError:
+            return
+        try:
+            value, good = self._do(what, ref, rest), True
         except BaseException as exc:        # everything goes to the one who asked
             good, value = False, exc
         message = rest = None
@@ -386,6 +482,59 @@ class Peer:
                 self.send("answer", number, False, RuntimeError(text))
             except Exception:
                 pass
+        value = None
+        self._empty_trash()
+
+    def _do(self, what, ref, rest):
+        obj = self.kept(ref)
+        if not self.serves:
+            # the window: only its own callbacks, called as they are
+            if what != "call" or rest[0] is not None or not callable(obj) or isinstance(obj, (type, threading.Event)):
+                raise PermissionError("a worker may only call what it was given to call")
+            return obj(*rest[1], **rest[2])
+        if what == "get":
+            value = getattr(obj, rest[0])
+            return _METHOD if isinstance(value, types.MethodType) and value.__self__ is obj else value
+        if what == "set":
+            return setattr(obj, *rest)
+        if what == "del":
+            return delattr(obj, rest[0])
+        if what == "next":
+            try:
+                return True, next(obj)
+            except StopIteration:
+                return False, None
+        name, args, kwargs = rest
+        return (obj if name is None else getattr(obj, name))(*args, **kwargs)
+
+    # ---- from time to time ----
+    def look_after(self, alive=lambda: None) -> None:
+        """Until the end: tell the other side what was dropped here and which events changed, and call *alive()* twice a second."""
+        last = time.monotonic()
+        while self._gone is None:
+            events = [(ref, entry[0]) for ref, entry in list(self._objects.items()) if isinstance(entry[0], threading.Event)]
+            time.sleep(self._TICK_EVENTS if events else self._TICK)
+            try:
+                for ref, event in events:
+                    now = event.is_set()
+                    if self._told.get(ref) != now:
+                        self._told[ref] = now
+                        self.send("event", ref, now)
+                drops = []
+                while self.dropped:
+                    ref = self.dropped.popleft()
+                    self.methods.pop(ref, None)
+                    drops.append(ref)
+                if drops:
+                    self.send("drop", drops)
+                self._empty_trash()
+                if time.monotonic() - last >= self._TICK:
+                    last = time.monotonic()
+                    alive()
+            except WorkerGone:
+                return
+            except Exception:
+                pass
 
     def end(self, why) -> None:
         with self._lock:
@@ -393,9 +542,10 @@ class Peer:
                 return
             self._gone = why
             free, self._free = self._free, 0
+            copies = list(self._copies.values())
         for answer in list(self._waiting.values()):
             answer.put((False, WorkerGone(why)))
-        for event in list(self._events.values()):
+        for event in copies:
             event.set()                     # who waits for a cancel of a window that is gone is cancelled
         for _ in range(free):
             self._idle.put(None)
@@ -406,13 +556,13 @@ class Peer:
 def _number_of(data):
     """The call number of a message that cannot be read as a whole (it is the second thing in it)."""
     import pickletools
-    seen = 0
+    seen = False
     try:
         for op, arg, _ in pickletools.genops(data):
-            if op.name in ("SHORT_BINUNICODE", "BINUNICODE") and seen == 0:
+            if op.name in ("SHORT_BINUNICODE", "BINUNICODE") and not seen:
                 if arg not in ("answer", "ask"):
                     return None
-                seen = 1
+                seen = True
             elif seen and isinstance(arg, int) and op.name.startswith(("BININT", "LONG")):
                 return arg
     except Exception:

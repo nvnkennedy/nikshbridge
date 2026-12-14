@@ -18,7 +18,7 @@ from .._jsonstore import atomic_write_json, read_json
 
 _DIR = paths.state_dir()
 _FILE = paths.state_path("sessions.json")
-_KR_SERVICE = "shellcentral-sessions"
+_KR_SERVICE = "nikshbridge-sessions"
 
 
 def _signature():

@@ -1,0 +1,209 @@
+"""What New session asks for a Console and for an ADB session. SSH and Serial have theirs in gui/session_dialog.py."""
+
+from __future__ import annotations
+
+import os
+import re
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+                               QVBoxLayout, QWidget)
+
+from ..gui.localshell import available_shells
+
+ADDRESS = re.compile(r"([\w.\-]+)(?::(\d{1,5}))?")
+
+
+def split_address(text: str, port: int):
+    """(host, port) of ``host[:port]``, None where it is no address."""
+    found = ADDRESS.fullmatch((text or "").strip())
+    if not found or not 0 < int(found[2] or port) < 65536:
+        return None
+    return found[1], int(found[2] or port)
+
+
+def _hint(text):
+    label = QLabel(text)
+    label.setObjectName("mutedHint")
+    label.setWordWrap(True)
+    return label
+
+
+class ConsoleForm(QGroupBox):
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__("Console", parent)
+        form = QFormLayout(self)
+        self.shell = QComboBox()
+        self.shell.addItems(available_shells())
+        self.shell.setToolTip("The shell this session starts; another one can be chosen in its tab, too")
+        form.addRow("Shell", self.shell)
+        self.folder = QLineEdit()
+        self.folder.setPlaceholderText("your home folder")
+        self.folder.setToolTip("The folder the shell starts in")
+        browse = QPushButton("Browse…")
+        browse.setProperty("role", "ghost")
+        browse.clicked.connect(self._browse)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.folder, 1)
+        row.addWidget(browse)
+        holder = QWidget()
+        holder.setLayout(row)
+        form.addRow("Start in", holder)
+
+    def _browse(self):
+        path = QFileDialog.getExistingDirectory(self, "Start in", self.folder.text() or os.path.expanduser("~"))
+        if path:
+            self.folder.setText(os.path.normpath(path))
+
+    def problem(self):
+        folder = self.folder.text().strip()
+        return f"There is no folder {folder}." if folder and not os.path.isdir(os.path.expanduser(folder)) else ""
+
+    def load(self, session):
+        self.shell.setCurrentText(session.get("shell") or self.shell.itemText(0))
+        self.folder.setText(session.get("folder") or "")
+
+    def values(self):
+        return {"shell": self.shell.currentText(), "folder": self.folder.text().strip()}
+
+    def name(self):
+        folder = self.folder.text().strip()
+        return f"{self.shell.currentText()} in {os.path.basename(folder.rstrip('/' + chr(92))) or folder}" if folder else self.shell.currentText()
+
+
+class AdbForm(QGroupBox):
+    """A device found by itself, an address over Wi-Fi, or a new device to pair."""
+
+    changed = Signal()
+    _ADDRESS, _PAIR = "address", "pair"
+
+    def __init__(self, parent=None):
+        super().__init__("ADB", parent)
+        column = QVBoxLayout(self)
+        self.form = QFormLayout()
+        column.addLayout(self.form)
+        self.device = QComboBox()
+        self.device.setToolTip("Devices on this PC show up here by themselves")
+        self.device.addItem("Over Wi-Fi: address and port", (self._ADDRESS, ""))
+        self.device.addItem("Pair a new device (Android 11 and later)", (self._PAIR, ""))
+        self.form.addRow("Device", self.device)
+        self.address = QLineEdit()
+        self.address.setPlaceholderText("192.168.1.50:5555")
+        self.address.setToolTip("The device's address; the port is 5555 unless the device says another")
+        self.form.addRow("Address", self.address)
+        self.pair_address = QLineEdit()
+        self.pair_address.setPlaceholderText("the address and port the pairing screen shows")
+        self.form.addRow("Pairing address", self.pair_address)
+        self.code = QLineEdit()
+        self.code.setPlaceholderText("six digits")
+        self.code.setMaxLength(8)
+        self.form.addRow("Pairing code", self.code)
+        self.server = QLineEdit()
+        self.server.setPlaceholderText("this PC")
+        self.server.setToolTip("Another PC that shares its devices: its name or address, with :port if it is not 5037")
+        self.form.addRow("adb on", self.server)
+        self.first = QComboBox()
+        self.first.addItem("Terminal", "Terminal")
+        self.first.addItem("Screen (Remote)", "Remote")
+        self.form.addRow("Open with", self.first)
+        self.hint = _hint("")
+        column.addWidget(self.hint)
+        self.device.currentIndexChanged.connect(self._sync)
+        self._watch = None
+        self._sync()
+
+    # ---- the devices on this PC ----
+    def watch(self):
+        """Look for devices while the form is in use."""
+        if self._watch is not None:
+            return
+        try:
+            from ..adb.gui.devices import DeviceWatch
+        except ImportError:
+            return
+        self._watch = DeviceWatch(self)
+        self._watch.changed.connect(self.show_devices)
+        self._watch.start()
+
+    def end(self):
+        watch, self._watch = self._watch, None
+        if watch is not None:
+            watch.stop()
+
+    def show_devices(self, devices):
+        """*devices*: [(serial, name, state, how it is connected)]"""
+        keep = self.device.currentData()
+        chosen = keep and keep[0] == "device" or self.device.count() > 2
+        self.device.blockSignals(True)
+        while self.device.count() > 2:
+            self.device.removeItem(0)
+        for at, (serial, name, state, how) in enumerate(devices):
+            words = f"{name or serial} · {how}" if state == "device" else f"{name or serial} · {state}"
+            self.device.insertItem(at, words, ("device", serial))
+        index = next((i for i in range(self.device.count()) if self.device.itemData(i) == keep), 0)
+        self.device.setCurrentIndex(index if chosen else 0)
+        self.device.blockSignals(False)
+        self._sync()
+
+    def _sync(self, *_):
+        how = (self.device.currentData() or (self._ADDRESS, ""))[0]
+        self.form.setRowVisible(self.address, how != "device")
+        for field in (self.pair_address, self.code):
+            self.form.setRowVisible(field, how == self._PAIR)
+        self.hint.setText({
+            self._PAIR: "On the device: Developer options › Wireless debugging › Pair device with pairing code. The address for connecting is on the "
+                        "page before that one.",
+            self._ADDRESS: "The device and this PC have to be in the same network, with debugging over the network switched on.",
+        }.get(how, ""))
+        self.hint.setVisible(bool(self.hint.text()))
+        self.changed.emit()
+
+    def problem(self):
+        how = self.device.currentData()[0]
+        if how != "device" and split_address(self.address.text(), 5555) is None:
+            return "Enter the device's address, for example 192.168.1.50:5555."
+        if how == self._PAIR:
+            if split_address(self.pair_address.text(), 0) is None:
+                return "Enter the address and port the device's pairing screen shows."
+            if not self.code.text().strip().isdigit():
+                return "Enter the pairing code the device shows."
+        if self.server.text().strip() and split_address(self.server.text(), 5037) is None:
+            return "Enter the other PC as a name or address, with :port if it is not 5037."
+        return ""
+
+    def pairing(self):
+        """(address, code) when a new device has to be paired first, else None."""
+        if self.device.currentData()[0] != self._PAIR:
+            return None
+        return self.pair_address.text().strip(), self.code.text().strip()
+
+    def load(self, session):
+        if session.get("serial") and not session.get("host"):
+            self.show_devices([(session["serial"], "", "not connected", "USB")])
+            self.device.setCurrentIndex(0)
+        elif session.get("host"):
+            self.address.setText(f"{session['host']}:{session.get('port') or 5555}")
+        if session.get("server_host"):
+            port = session.get("server_port") or 5037
+            self.server.setText(session["server_host"] + ("" if port == 5037 else f":{port}"))
+        self.first.setCurrentIndex(max(0, self.first.findData(session.get("first_page") or "Terminal")))
+
+    def values(self):
+        how, serial = self.device.currentData()
+        values = {"serial": serial, "host": "", "port": 5555, "server_host": "", "server_port": 5037, "first_page": self.first.currentData()}
+        if how != "device":
+            values["host"], values["port"] = split_address(self.address.text(), 5555) or ("", 5555)
+        server = split_address(self.server.text(), 5037) if self.server.text().strip() else None
+        if server:
+            values["server_host"], values["server_port"] = server
+        return values
+
+    def name(self):
+        how, serial = self.device.currentData()
+        if how == "device":
+            return self.device.currentText().split(" · ")[0] or serial
+        return self.address.text().strip() or "Device"
+

@@ -24,7 +24,7 @@ def _own(obj, name, value):
 class _Session(Remote):
     """An engine object together with the worker it lives in: the worker ends with it."""
 
-    __slots__ = ("_worker", "_safe", "_os", "_unlogged")
+    __slots__ = ("_worker", "_far", "_safe", "_os", "_unlogged")
 
     def _start(self, opener, *args):
         worker = Worker()
@@ -33,17 +33,17 @@ class _Session(Remote):
         except BaseException:
             worker.close(0)
             raise
-        Remote.__init__(self, far._peer, far._ref)
-        far._peer.keep_remote(far._ref)         # ours counts as a second stand-in, *far* goes
-        for name, value in (("_worker", worker), ("_os", None), ("_unlogged", False)):
+        # this stands for what *far* stands for, and holds it: there is one stand-in to drop
+        for name, value in (("_peer", far._peer), ("_ref", far._ref), ("_far", far), ("_worker", worker), ("_os", None), ("_unlogged", False)):
             _own(self, name, value)
         weakref.finalize(self, worker.let_go)
 
     def _ask(self, name, *args, **kwargs):
         try:
-            return getattr(super(), "__getattr__")(name)(*args, **kwargs)
+            return super().__getattr__(name)(*args, **kwargs)
         except WorkerGone as exc:
-            if not kwargs.get("safe", self._safe) or kwargs.get("safe") is False:
+            safe = kwargs.get("safe")
+            if not (self._safe if safe is None else safe):
                 raise
             from ..results import OperationResult
             return OperationResult(False, name, None, exc)
@@ -137,17 +137,23 @@ class _SSHHandler(_Session):
     def _lines(self, way, command, stop_event, status, options):
         from . import far
         run = beside(self, far.LineRun, self, way, command, options, status)
-        while True:
-            lines, dropped, over, last, error = run.take(bool(stop_event is not None and stop_event.is_set()), status.get("pid"))
-            if dropped:
-                yield [f"[{dropped} lines skipped: they came faster than they could be shown]"]
-            if lines:
-                yield lines
-            if over:
-                status.update(last)
-                if error is not None:
-                    raise error
-                return
+        over = False
+        try:
+            while not over:
+                lines, dropped, over, last, error = run.take(bool(stop_event is not None and stop_event.is_set()), status.get("pid"))
+                if dropped:
+                    yield [f"[{dropped} lines skipped: they came faster than they could be shown]"]
+                if lines:
+                    yield lines
+            status.update(last)
+            if error is not None:
+                raise error
+        finally:
+            if not over:                        # nobody reads on: the command ends there too
+                try:
+                    run.take(True)
+                except WorkerGone:
+                    pass
 
     def disconnect(self, sticky=False):
         if sticky:

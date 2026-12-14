@@ -12,6 +12,7 @@ from . import __version__
 
 def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    sys._nikshbridge_program = True            # (a built program: its workers are started with the same file)
     if args[:1] == ["--nikshbridge-worker"]:
         from .worker.host import main as work
         work()

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import threading
 
+import os
+
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -27,8 +29,9 @@ class LocalTerminalWidget(StripPage):
     _HINT_MS = 6000                      # how long a hint stays in the status line
     log = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, session=None):
         super().__init__(parent)
+        self.session = dict(session or {})
         from .terminal import ReaderThread          # noqa: F401 - used in _start
         from .vt100 import Vt100Terminal
         self.shell = None
@@ -59,6 +62,8 @@ class LocalTerminalWidget(StripPage):
         self.which = QComboBox()
         self.which.setObjectName("shellChoice")
         self.which.addItems(available_shells())
+        if self.session.get("shell") in available_shells():
+            self.which.setCurrentText(self.session["shell"])
         self.which.setToolTip("The shell: choosing another starts it in this tab")
         self.which.activated.connect(lambda _i: self.restart())
         restart = row_button("Restart", "refresh", "green",
@@ -95,7 +100,8 @@ class LocalTerminalWidget(StripPage):
 
     def _start(self):
         from .terminal import ReaderThread, Writer
-        shell = LocalShell(self.which.currentText() or None)
+        folder = os.path.expanduser(self.session.get("folder") or "")
+        shell = LocalShell(self.which.currentText() or None, folder if os.path.isdir(folder) else None)
         try:
             shell.start()
         except Exception as exc:
@@ -121,7 +127,6 @@ class LocalTerminalWidget(StripPage):
             # the intro (intro.py) — not for a console, which draws its whole
             # screen itself from the top and would wipe it at once
             self._intro_shown = True
-            import os
             self.term.notice(intro.build(
                 intro.local_chips(shell.label, getattr(shell, "cwd", None) or os.getcwd()),
                 self.term.cols).encode("utf-8"))

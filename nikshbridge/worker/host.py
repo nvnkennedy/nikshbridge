@@ -17,6 +17,8 @@ class _Host:
         self._at_end = []
 
     def run(self, function, *args, **kwargs):
+        if not getattr(function, "__module__", "").startswith("nikshbridge.") or not hasattr(function, "__qualname__"):
+            raise TypeError("only a function of this package runs in a worker")
         return function(*args, **kwargs)
 
     def ping(self):
@@ -70,13 +72,23 @@ def main() -> None:
                 pass
         _leave()
 
-    peer = Peer(lambda size: os.read(source, min(size, 1 << 20)), put, trusts=True, on_end=ended)
+    peer = Peer(lambda size: os.read(source, min(size, 1 << 20)), put, serves=True, on_end=ended)
     _host.peer = peer
     peer._objects[0] = [_host, 1 << 30]
     peer._refs[id(_host)] = 0
+    threading.Thread(target=peer.look_after, name="care", daemon=True).start()
     peer.serve()
 
 
-def kept_objects() -> int:
+def kept_objects(_weight=b"") -> int:
     """How many objects the window still holds here (a leak would show as a growing number)."""
     return len(_host.peer._objects)
+
+
+def _lines_for_tests(tell):
+    """A generator whose end asks the window something (tests/app/test_worker.py)."""
+    try:
+        yield 1
+        yield 2
+    finally:
+        tell("the end")

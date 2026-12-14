@@ -6,6 +6,6 @@ are used like the objects themselves. A worker that crashes or hangs ends only i
 """
 
 from .client import Worker
-from .wire import Remote, WorkerGone
+from .wire import Remote, WorkerGone, beside
 
-__all__ = ["Worker", "Remote", "WorkerGone"]
+__all__ = ["Worker", "Remote", "WorkerGone", "beside"]

@@ -790,15 +790,22 @@ def stylesheet(name: str = "dark") -> str:
     QWidget#pageToolbar {{ background: {c['ribbon']}; border-bottom: 1px solid {c['border']}; }}
     QLabel#mutedHint {{ color: {c['dim']}; font-size: 9.5pt; }}
 
-    /* ---- the New connection dialog (session_dialog.py) ---- */
+    /* ---- New session (session_dialog.py) ---- */
     QWidget#dialogHead {{ background: {c['ribbon']}; border: none;
         border-bottom: 1px solid {c['border']}; }}
     QLabel#dialogTitle {{ color: {c['text']}; font-size: 14pt; font-weight: 600; }}
-    QRadioButton#typeCard {{ background: {c['raised']}; color: {c['text']};
-        border: 1px solid {c['border']}; border-radius: 9px; padding: 9px 12px;
-        spacing: 10px; font-size: 10.5pt; }}
-    QRadioButton#typeCard:hover {{ border-color: {atext}; }}
-    QRadioButton#typeCard:checked {{ background: {c['sel']}; border: 1px solid {atext}; }}
+    QWidget#kindColumn {{ background: {c['panel']}; border: none; border-right: 1px solid {c['border']}; }}
+    QRadioButton#kindRow {{ background: transparent; color: {c['text']}; border: none;
+        border-left: 3px solid transparent; border-radius: 6px; padding: 10px 26px 10px 8px;
+        spacing: 10px; font-size: 11pt; }}
+    QRadioButton#kindRow::indicator {{ width: 0px; height: 0px; image: none; border: none; background: transparent; }}
+    QRadioButton#kindRow:hover {{ background: {c['raised']}; }}
+    QRadioButton#kindRow:checked {{ background: {c['sel']}; border-left-color: {atext}; font-weight: 600; }}
+    QRadioButton#kindRow:focus {{ border-left-color: {atext}; }}
+    QPushButton#startPin {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']};
+        border-radius: 8px; padding: 6px 10px; text-align: left; }}
+    QPushButton#startPin:hover, QPushButton#startPin:focus {{ border-color: {atext}; }}
+    QLabel#startAsk {{ color: {c['dim']}; font-size: 11pt; }}
     QComboBox#iconChoice {{ font-size: 16pt; padding: 1px 9px; }}
     QComboBox#iconChoice QAbstractItemView {{ font-size: 16pt; }}
     QPushButton#quickLink {{ background: transparent; color: {c['text']};
