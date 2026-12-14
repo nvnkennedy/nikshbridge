@@ -39,7 +39,7 @@ def quiet(away):
 
 
 def environment(home):
-    env = {n: v for n, v in os.environ.items() if not n.startswith(("ADBCENTRAL", "SHELLCENTRAL", "NIKSHBRIDGE", "ANDROID_"))}
+    env = {n: v for n, v in os.environ.items() if n == "NIKSHBRIDGE_SOAK" or not n.startswith(("ADBCENTRAL", "SHELLCENTRAL", "NIKSHBRIDGE", "ANDROID_"))}
     env.update(HOME=home, USERPROFILE=home, TEMP=home, TMP=home, TMPDIR=home, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8",
                QT_QPA_PLATFORM="offscreen", QT_FORCE_STDERR_LOGGING="1", ANDROID_ADB_SERVER_PORT="5999", ANDROID_USER_HOME=home,
                PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring", NIKSHBRIDGE_HOME=os.path.join(home, ".nikshbridge"),
