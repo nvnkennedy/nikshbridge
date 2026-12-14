@@ -139,7 +139,7 @@ class EmbeddedSession(QObject):
         self._page = page
         self.name = name
         self.kind: str = getattr(page, "session_kind", "other")
-        self.state = "connecting" if self.kind in ("ssh", "serial") else "open"
+        self.state = "connecting" if self.kind in ("ssh", "serial", "adb") else "open"
         if hasattr(page, "connected"):
             page.connected.connect(self._on_link)
         if hasattr(page, "failed"):
@@ -177,7 +177,7 @@ class EmbeddedSession(QObject):
         term = self.terminal
         if term is None:
             raise TypeError(f"a {self.kind} tab has no terminal")
-        if self.kind in ("ssh", "serial") and self.state != "connected":
+        if self.kind in ("ssh", "serial", "adb") and self.state != "connected":
             raise RuntimeError(f"session {self.name!r} is {self.state}, not connected; "
                                f"send from its connected signal")
         term._send(data.encode("utf-8") if isinstance(data, str) else bytes(data))
@@ -294,15 +294,27 @@ def _serial_over_ssh_description(device: str, host: str, *, username=None, port=
         "ignore_hostkey": ignore_host_key, "quick_cmds": ",".join(quick_commands)}
 
 
+def _device_description(serial: str = "", *, host=None, port=5555, server_host=None, server_port=5037, first_page="Terminal", name=None,
+                        quick_commands=()) -> dict:
+    if first_page not in ("Terminal", "Remote"):
+        raise ValueError("first_page is \"Terminal\" or \"Remote\"")
+    return {"name": name or serial or host or "Device", "type": "adb", "serial": "" if host else serial or "", "host": host or "", "port": port,
+            "server_host": server_host or "", "server_port": server_port, "first_page": first_page, "quick_cmds": ",".join(quick_commands)}
+
+
 _DESCRIPTIONS = {"ssh": _ssh_description, "serial": _serial_description,
-                 "serial_over_ssh": _serial_over_ssh_description}
+                 "serial_over_ssh": _serial_over_ssh_description, "adb": _device_description}
 SAVED_KINDS = tuple(_DESCRIPTIONS)
 
 
 def _saved_row(session: dict) -> dict:
     """A saved session for a host: what it connects to, no secret and no hint
     of one."""
-    serial = session.get("type") == "serial"
+    kind = session.get("type")
+    if kind in ("adb", "local"):
+        return {"name": session.get("name"), "kind": kind, "host": session.get("host") or None, "device": session.get("serial") or None,
+                "username": None, "port": (session.get("port") or 5555) if session.get("host") else None}
+    serial = kind == "serial"
     remote = not serial or bool(session.get("via_ssh"))
     return {"name": session.get("name"),
             "kind": ("serial_over_ssh" if remote else "serial") if serial else "ssh",
@@ -421,6 +433,14 @@ class NikShBridgeWidget(QWidget):
             ignore_host_key=ignore_host_key, quick_commands=quick_commands),
             password or "")
 
+    def open_device(self, serial: str = "", *, host: Optional[str] = None, port: int = 5555, server_host: Optional[str] = None,
+                    server_port: int = 5037, first_page: str = "Terminal", name: Optional[str] = None,
+                    quick_commands: Sequence[str] = ()) -> EmbeddedSession:
+        """Open a phone or head unit over ADB (not saved): by its *serial*, or by *host* and *port* over the network; with neither, the only
+        device there is. *server_host*: another PC that shares its devices. *first_page*: "Terminal", or "Remote" for its screen."""
+        return self._open(_device_description(serial, host=host, port=port, server_host=server_host, server_port=server_port,
+                                              first_page=first_page, name=name, quick_commands=quick_commands))
+
     def open_saved(self, name: str) -> Optional[EmbeddedSession]:
         """Open a session saved in NikShBridge, with its stored passwords. ``KeyError``
         if there is none by that name; ``None`` if the user declined to take over
@@ -481,15 +501,16 @@ class NikShBridgeWidget(QWidget):
     def saved_sessions(self) -> List[dict]:
         """The saved sessions, ``{"name", "kind", "host", "device", "username",
         "port"}`` each (``None`` where one does not apply), without their
-        passwords. ``kind``: ``"ssh"``, ``"serial"`` or ``"serial_over_ssh"``."""
+        passwords. ``kind``: ``"ssh"``, ``"serial"``, ``"serial_over_ssh"``, ``"adb"`` (``device``: its
+        serial) or ``"local"`` (a console)."""
         self._reload_saved()
         return [_saved_row(session) for session in self._win.store.sessions]
 
     def save_session(self, kind: str, name: str, *, overwrite: bool = False,
                      **options) -> str:
         """Save a session without opening it; returns its name. *kind* is
-        ``"ssh"``, ``"serial"`` or ``"serial_over_ssh"``, *options* those of
-        ``connect_ssh`` / ``open_serial`` / ``open_serial_over_ssh`` except the
+        ``"ssh"``, ``"serial"``, ``"serial_over_ssh"`` or ``"adb"``, *options* those of
+        ``connect_ssh`` / ``open_serial`` / ``open_serial_over_ssh`` / ``open_device`` except the
         passwords: none is stored, and the password vault is not changed. A name
         in use is refused (``ValueError``) unless *overwrite*."""
         self._require_running()
@@ -506,7 +527,7 @@ class NikShBridgeWidget(QWidget):
             raise ValueError("a saved session needs a name")
         session = describe(name=name, **options)
         for key in ("host", "device"):
-            if key in session and not str(session[key] or "").strip():
+            if key in session and kind != "adb" and not str(session[key] or "").strip():
                 raise ValueError(f"{key} must not be empty")
         self._win.store.save_without_secrets(session, overwrite=overwrite)
         self._win.refresh_sessions()

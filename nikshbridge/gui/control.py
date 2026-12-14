@@ -145,11 +145,11 @@ def _wait(value) -> float:
 
 
 _OPEN_FLAGS = ("legacy_algorithms", "ignore_host_key")
-_OPEN_PORTS = ("port", "jump_port")
-_OPEN_TEXT = ("host", "device", "username", "password", "domain", "key_file", "name",
+_OPEN_PORTS = ("server_port", "port", "jump_port")
+_OPEN_TEXT = ("serial", "server_host", "first_page", "host", "device", "username", "password", "domain", "key_file", "name",
               "jump_host", "jump_username", "jump_password", "jump_domain")
 # optional arguments for which null means "the default", as it did in 2.0
-_OPEN_DEFAULTED = _OPEN_FLAGS + _OPEN_PORTS + ("baudrate", "quick_commands")
+_OPEN_DEFAULTED = _OPEN_FLAGS + _OPEN_PORTS + ("server_port", "baudrate", "quick_commands")
 
 
 def _open_args(options: dict) -> dict:
@@ -1183,6 +1183,10 @@ class ControlBridge(QObject):
         options = _open_args(dict(options, device=device, host=host))
         return self._open(self.widget.open_serial_over_ssh, options.pop("device"),
                           options.pop("host"), **options)
+
+    def cmd_open_device(self, rid, serial="", **options):
+        options = _open_args(dict(options, serial=serial))
+        return self._open(self.widget.open_device, options.pop("serial") or "", **options)
 
     def cmd_open_saved(self, rid, name):
         if name not in self.widget.saved_session_names():

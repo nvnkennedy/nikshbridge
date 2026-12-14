@@ -568,7 +568,7 @@ def setup_server_main(argv=None) -> int:
         except OSError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
-        extra += ["-ZipPath", os.path.join(found, openssh.for_this_pc())]
+        extra = ["-ZipPath", os.path.join(found, openssh.for_this_pc()), *extra]
     cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
            "-File", script] + extra
     print("Launching OpenSSH Server setup (will prompt for Administrator)...")

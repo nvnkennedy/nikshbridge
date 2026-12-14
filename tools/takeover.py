@@ -6,7 +6,8 @@
 
 docs/upstream.json holds, for each tool, the commit that is contained here and the map: the first pattern that fits a file
 says the folder it belongs to; null = NikShBridge has its own, a change there is reported for a person to look at; false = of no
-interest here. "words" are replaced in every text taken over, the program's name above all.
+interest here. A place that does not end with "/" is the file itself. "words" are replaced in every text taken over, the program's name
+above all; a third entry in a line of the map names one more list of words for the files it fits.
 
 "update" is a three-way merge of each file: the old tool's version then, its version now, and ours. Exit 0 = everything that has
 a place went in, 10 = something does not fit (the report says what; those files are left as they were), 1 = it could not run.
@@ -35,10 +36,12 @@ def git(clone, *args, check=True):
 
 def target(tool, name):
     """The path here of the old tool's file *name*, None = our own, False = of no interest."""
-    for pattern, place in tool["map"]:
-        if fnmatch.fnmatchcase(name, pattern):
-            return place + name.rsplit("/", 1)[-1] if place else place
-    return None
+    place = _entry(tool, name)[1]
+    return place + name.rsplit("/", 1)[-1] if place and place.endswith("/") else place
+
+
+def _entry(tool, name):
+    return next((entry for entry in tool["map"] if fnmatch.fnmatchcase(name, entry[0])), [name, None])
 
 
 def content(tool, clone, commit, name):
@@ -48,7 +51,8 @@ def content(tool, clone, commit, name):
     data = git(clone, "show", f"{commit}:{name}")
     if name.endswith(TEXT):
         text = data.decode("utf-8").replace("\r\n", "\n")
-        for old, new in tool["words"]:
+        more = _entry(tool, name)[2:]
+        for old, new in [*(tool[more[0]] if more else []), *tool["words"]]:
             text = text.replace(old, new)
         data = text.encode("utf-8")
     return data
@@ -169,7 +173,8 @@ def dump(state):
     """JSON with one line for each entry of the map."""
     text = json.dumps(state, indent=2, ensure_ascii=False)
     import re
-    return re.sub(r"\[\s+(\"[^\"\n]*\"),\s+(\"[^\"\n]*\"|null|false)\s+\]", r"[\1, \2]", text) + "\n"
+    return re.sub(r"\[\s+(\"(?:[^\"\\\n]|\\.)*\"),\s+(\"(?:[^\"\\\n]|\\.)*\"|null|false)(?:,\s+(\"\w+\"))?\s+\]",
+                  lambda m: f"[{m[1]}, {m[2]}{', ' + m[3] if m[3] else ''}]", text) + "\n"
 
 
 if __name__ == "__main__":

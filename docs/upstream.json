@@ -11,14 +11,8 @@
       ["pip install -U adbcentral", "pip install -U nikshbridge"],
       ["pip install adbcentral", "pip install nikshbridge"],
       ["pip-upgrade adbcentral", "pip-upgrade nikshbridge"],
-      [
-        "args[:3] == [\"-m\", \"adbcentral\",",
-        "args[:4] == [\"-m\", \"nikshbridge\", \"adb\","
-      ],
-      [
-        "\"-m\", \"adbcentral\"",
-        "\"-m\", \"nikshbridge\", \"adb\""
-      ],
+      ["args[:3] == [\"-m\", \"adbcentral\",", "args[:4] == [\"-m\", \"nikshbridge\", \"adb\","],
+      ["\"-m\", \"adbcentral\"", "\"-m\", \"nikshbridge\", \"adb\""],
       ["-m adbcentral ", "-m nikshbridge adb "],
       ["from adbcentral import fetch_tools; fetch_tools()", "from nikshbridge.adb import fetch_tools; fetch_tools()"],
       ["from adbcentral import tools, toolsdl; d", "from nikshbridge.adb import tools, toolsdl; d"],
@@ -27,47 +21,26 @@
       ["  adbcentral ", "  nikshbridge adb "],
       [": adbcentral ", ": nikshbridge adb "],
       ["(adbcentral ", "(nikshbridge adb "],
-      [
-        "\"adbcentral ",
-        "\"nikshbridge adb "
-      ],
+      ["\"adbcentral ", "\"nikshbridge adb "],
       ["Python and adbcentral are", "Python and NikShBridge are"],
       ["version('adbcentral')", "version('nikshbridge')"],
       ["(?:adbcentral[\\w.]*: )?", "(?:nikshbridge[\\w.]*: )?"],
-      [
-        "startswith(\"adbcentral/\")",
-        "startswith(\"nikshbridge/\")"
-      ],
-      [
-        "\"adbcentral.{",
-        "\"nikshbridge.adb.{"
-      ],
-      [
-        "logger=\"adbcentral.",
-        "logger=\"nikshbridge.adb."
-      ],
+      ["startswith(\"adbcentral/\")", "startswith(\"nikshbridge/\")"],
+      ["\"adbcentral.{", "\"nikshbridge.adb.{"],
+      ["logger=\"adbcentral.", "logger=\"nikshbridge.adb."],
       ["`adbcentral.", "`nikshbridge.adb."],
       [" adbcentral serve", " nikshbridge adb serve"],
       ["adbcentral-", "nikshbridge-"],
       ["adbcentral_", "nikshbridge_"],
-      [
-        "\"adbcentral.gui\"",
-        "\"nikshbridge.adb.gui\""
-      ],
+      ["\"adbcentral.gui\"", "\"nikshbridge.adb.gui\""],
       [":adbcentral serve", ":nikshbridge adb serve"],
       ["~adbcentral.", "~nikshbridge.adb."],
       ["for adbcentral. Catch", "for the ADB engine. Catch"],
       ["Python and adbcentral but", "Python and NikShBridge but"],
-      [
-        "\"adbcentral/",
-        "\"nikshbridge/"
-      ],
+      ["\"adbcentral/", "\"nikshbridge/"],
       ["Scripts/adbcentral", "Scripts/nikshbridge"],
       ["Name: adbcentral", "Name: nikshbridge"],
-      [
-        "\"adbcentral\"",
-        "\"nikshbridge\""
-      ],
+      ["\"adbcentral\"", "\"nikshbridge\""],
       ["'adbcentral'", "'nikshbridge'"],
       ["ADBCENTRAL_", "NIKSHBRIDGE_"],
       ["Users\\\\someone", "Users\\\\jane"],
@@ -85,6 +58,7 @@
       ["Device → Restart ADB server", "More › Restart the adb server"]
     ],
     "map": [
+      ["CLI.md", "docs/COMMANDS_ADB.md", "docs_words"],
       ["adbcentral/__init__.py", null],
       ["adbcentral/__main__.py", null],
       ["adbcentral/README.md", false],
@@ -204,6 +178,15 @@
       ["adbcentral/*", null],
       ["pyproject.toml", null],
       ["*", false]
+    ],
+    "docs_words": [
+      ["adbcentral-gui", "nikshbridge-gui"],
+      ["pip install \"adbcentral[gui]\"", "pip install nikshbridge"],
+      ["python -m adbcentral ", "python -m nikshbridge adb "],
+      ["~/.adbcentral", "~/.nikshbridge"],
+      ["ADBCENTRAL_", "NIKSHBRIDGE_"],
+      ["`adbcentral`", "`nikshbridge adb`"],
+      ["adbcentral ", "nikshbridge adb "]
     ]
   },
   "shellcentral": {
@@ -222,15 +205,15 @@
       ["pypi.org/pypi/shellcentral", "pypi.org/pypi/nikshbridge"],
       ["shellcentral==", "nikshbridge=="],
       ["import shellcentral; print(shellcentral.__version__)", "import nikshbridge; print(nikshbridge.__version__)"],
-      [
-        "\"shellcentral.__version__\"",
-        "\"nikshbridge.__version__\""
-      ],
+      ["\"shellcentral.__version__\"", "\"nikshbridge.__version__\""],
       ["SHELLCENTRAL_PASSWORD", "NIKSHBRIDGE_PASSWORD"],
       ["SHELLCENTRAL_JUMP_PASSWORD", "NIKSHBRIDGE_JUMP_PASSWORD"],
       ["Installing shellcentral (pip)", "Installing nikshbridge (pip)"]
     ],
     "map": [
+      ["EMBEDDING.md", "docs/HOSTS.md", "docs_words"],
+      ["CLI.md", "docs/COMMANDS_SSH.md", "docs_words"],
+      ["examples/*.py", "examples/", "docs_words"],
       ["shellcentral/README.md", false],
       ["shellcentral/__main__.py", null],
       ["shellcentral/paths.py", null],
@@ -258,6 +241,28 @@
       ["shellcentral/*", null],
       ["pyproject.toml", null],
       ["*", false]
+    ],
+    "docs_words": [
+      ["pip install \"shellcentral[gui]\"", "pip install nikshbridge"],
+      ["pip install shellcentral[gui]", "pip install nikshbridge"],
+      ["pip install shellcentral", "pip install \"nikshbridge[ssh]\""],
+      ["python -m shellcentral.gui", "python -m nikshbridge"],
+      ["-m\", \"shellcentral.gui\"", "-m\", \"nikshbridge\""],
+      ["-m shellcentral.gui", "-m nikshbridge"],
+      ["python -m shellcentral ", "python -m nikshbridge ssh "],
+      ["shellcentral-setup", "nikshbridge ssh setup-server"],
+      ["shellcentral-shortcut", "nikshbridge ssh shortcut"],
+      ["shellcentral-docs", "nikshbridge ssh docs"],
+      ["shellcentral-gui", "nikshbridge-gui"],
+      ["shellcentral.gui", "nikshbridge.gui"],
+      ["shellcentral.embed_client", "nikshbridge.embed_client"],
+      ["shellcentral.embed_qt", "nikshbridge.embed_qt"],
+      ["from shellcentral import", "from nikshbridge.ssh.engine import"],
+      ["import shellcentral", "import nikshbridge"],
+      ["~/.shellcentral", "~/.nikshbridge"],
+      ["SHELLCENTRAL_HOME", "NIKSHBRIDGE_HOME"],
+      ["`shellcentral`", "`nikshbridge ssh`"],
+      ["shellcentral ", "nikshbridge ssh "]
     ]
   }
 }

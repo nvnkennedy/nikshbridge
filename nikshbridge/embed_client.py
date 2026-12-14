@@ -517,6 +517,10 @@ class NikShBridgeProcess:
         return self.call("open_serial_over_ssh", device=device, host=host,
                          **options)["session"]
 
+    def open_device(self, serial: str = "", **options) -> str:
+        """Open a phone or head unit over ADB; options as NikShBridgeWidget.open_device (host, port, first_page, …)."""
+        return self.call("open_device", serial=serial, **options)["session"]
+
     def open_saved(self, name: str) -> str:
         return self.call("open_saved", name=name)["session"]
 

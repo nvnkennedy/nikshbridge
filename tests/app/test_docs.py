@@ -1,0 +1,66 @@
+"""The references say what the programs take: each command and option, each request and event of a host, the examples."""
+
+import argparse
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+from conftest import ROOT
+
+from nikshbridge.adb import cli as adb_cli
+from nikshbridge.ssh import cli as ssh_cli
+
+ROOT = Path(ROOT)
+
+
+def text(name):
+    return (ROOT / "docs" / name).read_text(encoding="utf-8")
+
+
+def commands(parser):
+    return {name: sub for action in parser._actions if isinstance(action, argparse._SubParsersAction) for name, sub in action.choices.items()}
+
+
+@pytest.mark.parametrize("name, kind, cli", [("COMMANDS_SSH.md", "ssh", ssh_cli), ("COMMANDS_ADB.md", "adb", adb_cli)])
+def test_every_command_is_documented_and_no_other(name, kind, cli):
+    written = set(re.findall(rf"(?m)^### `nikshbridge {kind} ([a-z-]+)`", text(name)))
+    assert written == set(commands(cli.build_parser()))
+
+
+@pytest.mark.parametrize("name, cli", [("COMMANDS_SSH.md", ssh_cli), ("COMMANDS_ADB.md", adb_cli)])
+def test_every_long_option_is_documented(name, cli):
+    page = text(name)
+    missing = {f"{command} {option}" for command, parser in commands(cli.build_parser()).items() for action in parser._actions
+               if action.help != argparse.SUPPRESS for option in action.option_strings if option.startswith("--") and option != "--help" and option not in page}
+    assert not missing
+
+
+def test_every_request_of_a_host_is_documented():
+    from nikshbridge.gui import control
+    page = text("HOSTS.md")
+    names = {n[4:] for c in vars(control).values() if isinstance(c, type) for n in vars(c) if n.startswith("cmd_")}
+    assert len(names) > 30 and not {n for n in names if f"`{n}`" not in page}
+
+
+def test_every_public_name_of_the_widget_is_documented():
+    from nikshbridge.gui.embed import NikShBridgeWidget
+    page = text("HOSTS.md")
+    names = {n for n in vars(NikShBridgeWidget) if not n.startswith("_") and not n[0].isupper() and callable(getattr(NikShBridgeWidget, n))}
+    qt = {"closeEvent", "resizeEvent", "minimumSizeHint", "sizeHint", "event", "eventFilter", "changeEvent", "showEvent", "hideEvent", "focusInEvent"}
+    assert not {n for n in names - qt if n not in page}
+
+
+def test_links_inside_the_references_lead_somewhere():
+    for name in ("HOSTS.md", "COMMANDS_SSH.md", "COMMANDS_ADB.md"):
+        page = text(name)
+        heads = {re.sub(r"[^\w\- ]", "", h.lower()).strip().replace(" ", "-") for h in re.findall(r"(?m)^#+ (.+)$", page)}
+        broken = {link for link in re.findall(r"\]\(#([^)]+)\)", page) if link not in heads}
+        assert not broken, f"{name}: {sorted(broken)[:8]}"
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "examples").glob("*.py")), ids=lambda p: p.name)
+def test_the_examples_load(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)

@@ -91,9 +91,9 @@ def test_every_file_of_the_map_is_here():
     state = json.loads((ROOT / "docs" / "upstream.json").read_text(encoding="utf-8"))
     for name, tool in state.items():
         assert len(tool["commit"]) == 40, name
-        for pattern, place in tool["map"]:
+        for pattern, place, *_ in tool["map"]:
             if place and "*" not in pattern:
-                assert (ROOT / place / pattern.rsplit("/", 1)[-1]).is_file(), f"{pattern} -> {place}"
+                assert (ROOT / place / (pattern.rsplit("/", 1)[-1] if place.endswith("/") else "")).is_file(), f"{pattern} -> {place}"
 
 
 # ---- the guard ----
