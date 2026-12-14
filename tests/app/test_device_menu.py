@@ -62,6 +62,9 @@ def test_a_connected_device_is_in_the_list_and_one_click_opens_it(window, qapp):
 
 def test_a_click_opens_the_saved_session_of_the_device(window):
     window.store.save({"name": "Mine", "type": "adb", "serial": SERIAL})
+    window.refresh_sessions()
+    [row] = rows(window, "saved")
+    assert not rows(window, "device") and row.data(Qt.UserRole + 3).endswith("connected")        # listed once, as connected
     page = window.open_device(SERIAL)
     assert page.session["name"] == "Mine" and window.open_device(SERIAL) is page
 

@@ -19,6 +19,12 @@ LEAVE_OUT = ["tkinter", "unittest", "pydoc_data", "PySide6.QtNetwork", "PySide6.
              "numpy", "PIL", "setuptools", "pip"]
 
 
+def package_data():
+    """The package's files that are no Python: icons, the script that sets up an SSH server."""
+    listed = subprocess.run(["git", "ls-files", "nikshbridge"], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
+    return [ROOT / name for name in listed if not name.endswith(".py")]
+
+
 def main():
     folder = Path(tempfile.mkdtemp(prefix="nikshbridge-app-"))
     try:
@@ -26,12 +32,18 @@ def main():
         entry.write_text("import sys\n\nfrom nikshbridge.__main__ import main\n\nsys.exit(main())\n", encoding="utf-8")
         command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--noupx", "--name", "NikShBridge",
                    "--icon", ROOT / "nikshbridge" / "assets" / "icon.ico", "--paths", ROOT, "--distpath", folder / "out", "--workpath", folder / "work",
-                   "--specpath", folder, "--collect-submodules", "nikshbridge", "--collect-data", "nikshbridge", "--collect-submodules", "keyring.backends",
+                   "--specpath", folder, "--collect-submodules", "nikshbridge", "--collect-submodules", "keyring.backends",
                    "--copy-metadata", "keyring"]
+        data = package_data()
+        for path in data:                        # (by name: what PyInstaller does not find by itself it leaves out without an error)
+            command += ["--add-data", f"{path}{os.pathsep}{path.relative_to(ROOT).parent.as_posix()}"]
         for name in LEAVE_OUT:
             command += ["--exclude-module", name]
         subprocess.run([str(c) for c in [*command, entry]], check=True, cwd=folder)
         app = folder / "out" / "NikShBridge"
+        absent = [str(path.relative_to(ROOT)) for path in data if not (app / "_internal" / path.relative_to(ROOT)).is_file()]
+        if absent:
+            sys.exit("Not in the program: " + ", ".join(absent))
         shutil.copy(ROOT / "LICENSE", app)
         size = sum(f.stat().st_size for f in app.rglob("*") if f.is_file())
         (ROOT / "dist").mkdir(exist_ok=True)

@@ -653,13 +653,14 @@ class MainWindow(QMainWindow):
         from . import carry
         sessions = [getattr(w, "session", None) or {} for w in self._all_sessions()]
         busy = {s.get("serial") or (f"{s['host']}:{s.get('port') or 5555}" if s.get("host") else "") for s in sessions if s.get("type") == "adb"}
+        busy |= {s.get("serial") for s in self.store.sessions if s.get("type") == "adb" and not s.get("server_host")}      # (its saved row says it)
         watch = getattr(self, "_devices", None)
         found = [d for d in watch.devices() if d.serial not in busy] if watch is not None else []
         icon = glyphs.kind_icon("adb")
         devices = [(d.serial, d.name, icon, f"{d.serial} · {d.how}" if d.ready else d.state, f"{d.name} ({d.serial})\n{d.hint or 'Click to open it'}")
                    for d in found]
         shown, known = {k.key for k in kinds.shown()}, {carry._key(s) for s in [*self.store.sessions, *sessions]}
-        there = {d.serial for d in found} | busy
+        there = ({d.serial for d in found} | busy) - {"", None}
         recent = [(s, s["name"], glyphs.kind_icon(glyphs.kind_of(s)), self._where(s), f"{s['name']}\nClick to open it again")
                   for s in carry.recent() if s["type"] in shown and carry._key(s) not in known and s.get("serial") not in there]
         return devices, recent
@@ -1849,9 +1850,14 @@ class MainWindow(QMainWindow):
             open_rows.append((w, name, self._page_icon(w, ring="raised"), where))
         # an open session is under Open now, not a second time below it
         open_names = {s.get("name") for s in ((getattr(w, "session", None) or {}) for w in self._all_sessions()) if not s.get("unsaved")}
+        watch = getattr(self, "_devices", None)
+        here = {d.serial for d in watch.devices() if d.ready} if watch is not None else set()
+
+        def there(s):                   # a saved device that is connected right now
+            return s.get("type") == "adb" and bool(s.get("serial")) and s["serial"] in here and not s.get("server_host")
         saved_rows = [(s.get("name"),
-                       glyphs.kind_icon(glyphs.kind_of(s), emoji=s.get("icon")),
-                       self._where(s), bool(s.get("pinned")))
+                       glyphs.kind_icon(glyphs.kind_of(s), "ok" if there(s) else None, emoji=s.get("icon"), ring="raised"),
+                       self._where(s) + (" · connected" if there(s) else ""), bool(s.get("pinned")))
                       for s in self.store.sessions if s.get("name") not in open_names]
         devices, recent = self._found_rows()
         self._sessions_panel.fill(open_rows, saved_rows, keep=keep, nothing_saved=not self.store.sessions, devices=devices, recent=recent)
