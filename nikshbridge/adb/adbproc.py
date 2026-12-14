@@ -276,7 +276,7 @@ def _pause_text(reason: str) -> str:
 def paused() -> Optional[str]:
     """Why nothing starts for the calling thread ("NikShBridge is paused:
     ..."), or None while it may start adb and scrcpy.  Another NikShBridge of
-    this account that is paused counts too (see :mod:`adbcentral.neighbours`)."""
+    this account that is paused counts too (see :mod:`nikshbridge.adb.neighbours`)."""
     if getattr(_Gate.exempt, "on", False):
         return None
     reason = _Gate.reason
@@ -566,7 +566,7 @@ _REAL_CALL = subprocess.call
 
 def call(cmd, *, timeout=None, **kwargs) -> int:
     """:func:`subprocess.call` for an adb client that shares this console
-    (``adbcentral shell``), started by :func:`popen` (in the job): its exit
+    (``nikshbridge adb shell``), started by :func:`popen` (in the job): its exit
     code; ``TimeoutExpired`` after *timeout*, the client ended.  A stand-in
     for subprocess.call (a test's) is called as it is."""
     if subprocess.call is not _REAL_CALL:

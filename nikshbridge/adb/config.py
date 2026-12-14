@@ -384,7 +384,7 @@ class ScrcpyOptions:
 
         Every other audio setting goes back to scrcpy's own default (codec,
         bit rate, buffers), so nothing else changes what runs on the head
-        units.  The CLI (``--automotive-audio``, ``adbcentral audio``), the GUI
+        units.  The CLI (``--automotive-audio``, ``nikshbridge adb audio``), the GUI
         (a head unit's screen with audio on) and
         ``ADBHandler.capture_audio`` all come through here.  Returns self."""
         self.no_audio = False

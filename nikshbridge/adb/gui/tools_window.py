@@ -7,8 +7,8 @@ the PC, the running adb server; Update (or Reinstall) for each, Update all,
 a progress bar and the real error under its tool.  The automatic update (once
 a day) is turned on and off here, and "Check now" asks Google and scrcpy's
 GitHub releases at once.  Everything comes from ``toolsdl`` (``tools_report``,
-``check_tool``, ``update_tool``), the same as ``adbcentral tools status`` and
-``adbcentral update``; nothing here stops the adb server.
+``check_tool``, ``update_tool``), the same as ``nikshbridge adb tools status`` and
+``nikshbridge adb update``; nothing here stops the adb server.
 """
 
 from __future__ import annotations
@@ -162,7 +162,7 @@ class _ToolCard(QFrame):
         if state == "older-in-use":
             rows.append(("note", html.escape(
                 "it runs because it is set on purpose (Settings > Tools with \"Use exactly "
-                "this copy\", or ADBCENTRAL_" + self.tool.upper() + "); untick or clear it to "
+                "this copy\", or NIKSHBRIDGE_" + self.tool.upper() + "); untick or clear it to "
                 "run the newest")))
         for other in r.get("others") or []:
             relation = {"older": "older, not used", "same": "same release, not used",

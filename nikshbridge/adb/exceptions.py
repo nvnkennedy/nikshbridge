@@ -1,4 +1,4 @@
-"""Exception hierarchy for adbcentral. Catch ADBError for everything."""
+"""Exception hierarchy for the ADB engine. Catch ADBError for everything."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class ADBNotFoundError(ADBError):
     """The adb (or scrcpy) executable could not be located on the system.
 
     ``configured`` is the path that was set on purpose (``adb_path``,
-    ``--adb-path``, ``ADBCENTRAL_ADB``…) when it is that path that names no
+    ``--adb-path``, ``NIKSHBRIDGE_ADB``…) when it is that path that names no
     executable, or None when none could be found at all."""
 
     def __init__(self, *args, configured=None):
@@ -79,7 +79,7 @@ class ADBConnectionError(ADBError):
 class ADBTimeoutError(ADBError):
     """An adb operation exceeded its allotted time: its adb client was ended.
 
-    ``result`` is the :class:`~adbcentral.results.CommandResult` of what the
+    ``result`` is the :class:`~nikshbridge.adb.results.CommandResult` of what the
     command printed before it was ended (``timed_out`` True, exit code 124),
     or None.  ``timed_out`` is always True."""
 
@@ -101,7 +101,7 @@ class ADBNotConnectedError(ADBError):
 
     Raised when adb itself reports the target as not connected — a stale serial,
     or a network device nobody ran ``adb connect`` for (see
-    :meth:`~adbcentral.core.ADBHandler.wait_for_device`).
+    :meth:`~nikshbridge.adb.core.ADBHandler.wait_for_device`).
     """
 
 
@@ -124,7 +124,7 @@ class ADBTransferError(ADBError):
 
 class ADBCancelledError(ADBConnectionError, ADBTransferError):
     """The call was cancelled (its ``cancel=``): its adb client was ended at
-    once.  ``result`` is the :class:`~adbcentral.results.CommandResult` of what
+    once.  ``result`` is the :class:`~nikshbridge.adb.results.CommandResult` of what
     it printed until then (``cancelled`` True, exit code 124), or None.
 
     Also an ADBConnectionError and an ADBTransferError: a cancelled connect or

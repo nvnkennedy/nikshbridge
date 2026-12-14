@@ -368,7 +368,7 @@ def _listens_on_all_interfaces(port: int, timeout: float = 0.5) -> Optional[bool
 
 def server_is_shared(port: int = DEFAULT_ADB_SERVER_PORT, adb_path: str | None = None) -> bool:
     """True if an adb server is up AND listening beyond loopback — i.e. another
-    machine could drive this PC's devices (``adbcentral serve``, ``adb -a``).
+    machine could drive this PC's devices (``nikshbridge adb serve``, ``adb -a``).
 
     Uses socket probes, never ``adb devices`` (which silently STARTS a
     localhost-only daemon when none is running). A PC without a LAN address
@@ -635,7 +635,7 @@ def open_firewall(
             failed.append(p)
     if not opened:
         return (
-            "firewall: could not open ports (run NikShBridge/`adbcentral serve` as "
+            "firewall: could not open ports (run NikShBridge/`nikshbridge adb serve` as "
             f"Administrator, or open TCP 5037 + {TUNNEL_PORT_FIREWALL_RANGE} manually)"
         )
     where = _on_networks(scope) + (f" for {remote}" if remote else "")
@@ -923,7 +923,7 @@ def _startup_dir() -> str:
         raise RuntimeError(
             "APPDATA is not set, so this account's Windows Startup folder cannot "
             "be located. Use the SYSTEM startup task instead:  "
-            "adbcentral serve --startup-task"
+            "nikshbridge adb serve --startup-task"
         )
     return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
 
@@ -1000,25 +1000,25 @@ def _quotable(path: str, what: str) -> str:
 
 
 def _serve_launcher(port: int, adb_path: str | None = None, *, short_paths: bool = False) -> str:
-    """The quoted command that runs ``adbcentral serve`` headlessly.
+    """The quoted command that runs ``nikshbridge adb serve`` headlessly.
 
     *adb_path* pins the adb executable into the command so the background
     launcher can never fork a second toolchain (see :func:`_pinned_adb`).
 
-    The standalone (PyInstaller) exe cannot do this: ``ADBCentral.exe -m adbcentral
+    The standalone (PyInstaller) exe cannot do this: ``NikShBridge.exe -m adbcentral
     serve`` just opens the GUI and never starts a server, so a login launcher or
     SYSTEM task built from it would silently share nothing."""
     if getattr(sys, "frozen", False):
         raise RuntimeError(
             "The standalone NikShBridge executable cannot run the headless 'serve' "
             "command at startup. Install the Python package on this PC "
-            "(pip install adbcentral) and run:  adbcentral serve --startup-task"
+            "(pip install nikshbridge) and run:  nikshbridge adb serve --startup-task"
         )
     python = windowless_python()
     if short_paths:
         python = _short_path(python)
         adb_path = _short_path(adb_path) if adb_path else adb_path
-    cmd = f'"{_quotable(python, "interpreter")}" -m adbcentral serve --port {validate_port(port)}'
+    cmd = f'"{_quotable(python, "interpreter")}" -m nikshbridge adb serve --port {validate_port(port)}'
     if adb_path:
         cmd += f' --adb-path "{_quotable(adb_path, "adb")}"'
     return cmd
@@ -1036,8 +1036,8 @@ def install_startup(port: int = DEFAULT_ADB_SERVER_PORT, adb_path: str | None = 
     adb = _pinned_adb(adb_path)
     d = _startup_dir()
     os.makedirs(d, exist_ok=True)
-    bat = os.path.join(d, "adbcentral-shared-adb.bat")
-    # pythonw -m adbcentral serve, detached, no window. The bytes must be written
+    bat = os.path.join(d, "nikshbridge-shared-adb.bat")
+    # pythonw -m nikshbridge adb serve, detached, no window. The bytes must be written
     # in the codepage cmd.exe reads, not UTF-8.
     encoding = _batch_encoding()
     text = f'@echo off\r\nstart "" /b {_serve_launcher(port, adb)}\r\n'
@@ -1051,7 +1051,7 @@ def install_startup(port: int = DEFAULT_ADB_SERVER_PORT, adb_path: str | None = 
             raise RuntimeError(
                 "the interpreter path cannot be written into a batch file cmd.exe "
                 f"can read ({encoding}). Use the SYSTEM startup task instead:  "
-                "adbcentral serve --startup-task"
+                "nikshbridge adb serve --startup-task"
             ) from exc
     with open(bat, "wb") as fh:
         fh.write(data)
@@ -1063,7 +1063,7 @@ def uninstall_startup() -> bool:
     if os.name != "nt":
         return False
     try:
-        bat = os.path.join(_startup_dir(), "adbcentral-shared-adb.bat")
+        bat = os.path.join(_startup_dir(), "nikshbridge-shared-adb.bat")
     except RuntimeError:
         return False  # no Startup folder -> nothing was ever installed
     if os.path.exists(bat):
@@ -1072,11 +1072,11 @@ def uninstall_startup() -> bool:
     return False
 
 
-_SERVE_TASK = "ADBCentralSharedADB"
+_SERVE_TASK = "NikShBridgeSharedADB"
 
 
 def _serve_task_installed() -> bool:
-    """True when the SYSTEM startup task of ``adbcentral serve`` exists."""
+    """True when the SYSTEM startup task of ``nikshbridge adb serve`` exists."""
     try:
         found = subprocess.run(
             ["schtasks", "/query", "/tn", _SERVE_TASK],
@@ -1360,7 +1360,7 @@ def _protected_adb(adb: str) -> str:
     if not root:
         raise RuntimeError("ProgramFiles is not set, so there is no folder to keep the "
                            "startup task's adb in")
-    folder = os.path.join(root, "ADBCentral", "adb")
+    folder = os.path.join(root, "NikShBridge", "adb")
     copy = os.path.join(folder, ADB_WINDOWS_FILES[0])
     try:
         os.makedirs(folder, exist_ok=True)
@@ -1407,7 +1407,7 @@ def install_serve_task(
 
     With *run_now*, success means the TASK's server is listening for other
     machines.  ``schtasks /run`` only reports that the task was launched, and
-    a server already on the port (the one ``adbcentral serve`` itself started a
+    a server already on the port (the one ``nikshbridge adb serve`` itself started a
     moment earlier) answered the check before the task had done anything, so
     a task that could not even start Python passed.  That server is stopped
     first, the port is polled for *ready_timeout* seconds, and when the task
@@ -1459,7 +1459,7 @@ def install_serve_task(
             "the startup task runs as SYSTEM what accounts without administrator rights "
             "can change (%s): any program of theirs could take over this PC through it. "
             "Install Python and NikShBridge for all users (under Program Files), then run  "
-            "adbcentral serve --startup-task  again.", ", ".join(open_to_others))
+            "nikshbridge adb serve --startup-task  again.", ", ".join(open_to_others))
     if run_now:
         before = _serve_on(port)
         if before:
@@ -1482,7 +1482,7 @@ def install_serve_task(
                 f"Scheduled Task {_SERVE_TASK} was started but no adb server is "
                 f"listening on port {port} for other machines after {ready_timeout:g}s"
                 + (f" — {last}" if last else "")
-                + ". Check that Python and adbcentral are installed machine-wide "
+                + ". Check that Python and NikShBridge are installed machine-wide "
                 "(SYSTEM cannot see a per-user install)."
                 + _serve_again(before, port, adb)
             )

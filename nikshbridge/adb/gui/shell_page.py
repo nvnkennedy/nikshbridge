@@ -1,0 +1,503 @@
+"""The Terminal of an ADB session: the device's own ``adb shell`` in a real console (a Windows pseudo console, a pty elsewhere).
+
+adb sees a console, so the device's shell has its line editing, Tab, colours, Ctrl+C and full-screen programs as in any terminal, at the
+size of this one. Above it: Restart, Stop, Clear, Copy all, Save output, the text size, and the Quick commands.
+
+adb is started, and ended, on threads of their own; the window never waits for it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
+
+from ...gui import qtutil, vt100
+from ...gui.localshell import LocalShell
+from ...gui.page_bar import page_row, row_button, row_separator, set_row_compact
+from ...gui.terminal import ReaderThread, Writer
+from ...gui.vt100 import Vt100Terminal
+from ..results import strip_ansi
+from . import icons, looks
+from .device_access import refusal_line
+
+# a line that leaves the shell, at the end of the line the cursor was on
+_LEAVES = re.compile(r"(?:^|[$#>%;&|]\s*|\s)(?:exit|logout)(?:\s+\d+)?\s*;?\s*$")
+
+
+class DeviceShell(LocalShell):
+    """``adb [-H -P] -s SERIAL shell`` as a process with a console of its own. What a shell on this PC started ends with it; here that could
+    be adb's server, so only the adb client is ended."""
+
+    def __init__(self, handler, cols: int, rows: int):
+        super().__init__()
+        self.handler, self._size = handler, (cols, rows)
+        self.exit_code = None
+
+    def start(self) -> None:
+        from .. import adbproc
+        self._serve()
+        argv = [*self.handler._base(target=True), "shell"]
+        with adbproc.starting():                 # (raises while NikShBridge is paused)
+            self._started_at = (time.monotonic(), time.time())
+            if os.name != "nt":
+                self._start_posix(argv)
+            else:
+                from ...gui.conpty import PseudoConsole
+                self._console = self._proc = PseudoConsole(argv, cols=self._size[0], rows=self._size[1])
+                _admit(self._console)
+            adbproc.track(self._proc)
+        self.uses_pty, self.echoes_input = True, False
+
+    def _serve(self) -> None:
+        """With no server adb starts one by itself, as a child of this console: it would end with it."""
+        from .. import tools
+        config = self.handler.config
+        if not config.adb_server_host and not tools.is_adb_server_alive(port=config.adb_server_port):
+            tools.ensure_adb_server(self.handler.adb_path, timeout=12.0, port=config.adb_server_port)
+
+    def _start_posix(self, argv) -> None:
+        import fcntl
+        import pty
+        import struct
+        import subprocess
+        import termios
+        master, slave = pty.openpty()
+        try:
+            self._slave_name = os.ttyname(slave)
+        except OSError:
+            self._slave_name = None
+        cols, rows = self._size
+        try:
+            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            # (its own session with the pty as its terminal: adb asks /dev/tty nothing, but Ctrl+C and the size come through it)
+            self._proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, start_new_session=True, close_fds=True,
+                                          env=dict(os.environ, TERM="xterm-256color"))
+        except BaseException:
+            os.close(master)
+            raise
+        finally:
+            os.close(slave)
+        self._master = master
+
+    def wait(self, timeout: float = 2.0):
+        """adb's exit code once its output has ended; None if it does not say."""
+        proc = self._proc
+        try:
+            self.exit_code = proc.wait(timeout=timeout) if proc is not None else None
+        except Exception:
+            self.exit_code = None
+        return self.exit_code
+
+    def close(self) -> None:
+        console = self._console
+        if console is None:
+            super().close()
+            return
+        self._proc = self._console = None        # (a write in between finds neither)
+        console.close()
+        try:
+            console.wait(timeout=5)
+        except Exception:
+            pass
+
+
+def _admit(console) -> None:
+    """Into the job every adb client is in: it ends with this process, however that ends."""
+    from ..adbproc import _Job
+    job = _Job.handle()
+    if job is None:
+        return
+    api = _Job.api()
+    process = api.OpenProcess(0x0100 | 0x0001, False, console.pid)       # SET_QUOTA | TERMINATE
+    if process:
+        try:
+            api.AssignProcessToJobObject(job, process)
+        finally:
+            api.CloseHandle(process)
+
+
+class _OpenThread(QThread):
+    ok = Signal(object)
+    fail = Signal(str)
+
+    def __init__(self, shell):
+        super().__init__()
+        self.shell = shell
+
+    def run(self):
+        try:
+            self.shell.start()
+        except Exception as exc:
+            self.fail.emit(" ".join(str(exc).split()) or type(exc).__name__)
+        else:
+            self.ok.emit(self.shell)
+
+
+class ShellPage(QWidget):
+    """A Terminal page. It opens its shell once the device is there (:meth:`set_handler`) and the page shows for the first time.
+
+    ``lost``: the shell ended by itself (not by ``exit``): the session asks what became of the device."""
+
+    log = Signal(str)
+    lost = Signal()
+    access_refused = Signal(str)
+    ACCESS_NOTICE_S = 60.0
+    QUICK_TERMINAL_MIN = 240         # the least height the terminal keeps with the Quick row above it
+
+    def __init__(self, status: QLabel = None, parent=None, quick: str = ""):
+        super().__init__(parent)
+        self.handler = None
+        self.shell = self.reader = self.writer = None
+        self._opening = None
+        self._wanted = False         # the page was shown: its shell is wanted
+        self._paused = ""            # why no shell may open now
+        self._closed = False
+        self._typed = ("", 0.0)      # the line the last Enter was pressed on, and when
+        self._refused_at = 0.0
+        self._log_gate = qtutil.SignalGate(self.log)
+        self._refusal_gate = qtutil.SignalGate(self.access_refused)
+
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        self.toolbar, row = page_row()
+        self.btn_restart = row_button("Restart", "refresh", "green", "Close this shell and open a fresh one")
+        self.btn_restart.clicked.connect(lambda: self.restart())
+        self.btn_stop = row_button("Stop", "stop", "on-danger", role="danger", tip="Stop the running command (Ctrl+C)")
+        self.btn_stop.clicked.connect(lambda: self.interrupt())
+        clear = row_button("Clear", "eraser", "amber", "Clear the screen (what was on it stays in the scrollback)")
+        clear.clicked.connect(lambda: self.clear())
+        copy = row_button("Copy all", "copy", "blue", "Copy all of this terminal's output to the clipboard")
+        copy.clicked.connect(lambda: self.term.copy_all())
+        save = row_button("Save output", "save", "teal", "Save all of this terminal's output…")
+        save.clicked.connect(lambda: self.term._save_output())
+        smaller = row_button("A−", None, tip="Smaller text in every terminal (Ctrl+Minus)")
+        larger = row_button("A+", None, tip="Larger text in every terminal (Ctrl+Plus)")
+        smaller.clicked.connect(lambda: self._zoom(-1))
+        larger.clicked.connect(lambda: self._zoom(1))
+        row.addWidget(self.btn_restart)
+        row.addWidget(row_separator())
+        row.addWidget(self.btn_stop)
+        row.addWidget(row_separator())
+        for button in (clear, copy, save):
+            row.addWidget(button)
+        row.addWidget(row_separator())
+        row.addWidget(smaller)
+        row.addWidget(larger)
+        self.btn_quick = row_button("Quick", "more", "text", "Quick commands: run one, edit them, show or hide their row")
+        self.btn_quick.setIcon(icons.icon("zap", "amber"))
+        self._quick_menu = QMenu(self)
+        self._quick_menu.setToolTipsVisible(True)
+        self.btn_quick.clicked.connect(self._show_quick_menu)
+        row.addWidget(self.btn_quick)
+        row.addStretch(1)
+        if status is not None:
+            row.addWidget(status)
+        column.addWidget(self.toolbar)
+
+        from .quick_commands import QuickRow
+        own = [{"name": "", "command": text.strip()} for text in (quick or "").split(",") if text.strip()]
+
+        class SessionRow(QuickRow):
+            def set_commands(self, rows):        # (the session's own first)
+                super().set_commands(own + list(rows))
+
+        self.quick_row = looks.dress(SessionRow())
+        self.quick_row.run.connect(self.run_quick_command)
+        self.quick_row.wanted_changed.connect(self._place_quick_row)
+        self.quick_row.hide()        # (until its room is known)
+        column.addWidget(self.quick_row)
+
+        self.term = Vt100Terminal(send_fn=self._send)
+        self.term.resized.connect(self._on_resize)
+        self.term.on_reconnect = self._reconnect_key
+        self.term.on_interrupt = lambda: self.reader.flush() if self.reader is not None else None
+        column.addWidget(self.term, 1)
+        self.reconnect_asked = None  # Shift+R while nothing runs: the session decides (the device may be away)
+
+    # ---- the shell ----
+    @property
+    def live(self) -> bool:
+        return self.shell is not None and self.reader is not None
+
+    @property
+    def opening(self) -> bool:
+        return self._opening is not None
+
+    def set_handler(self, handler) -> None:
+        """The device is there."""
+        self.handler = handler
+        if self._wanted:
+            self._open()
+
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        self._wanted = True
+        if self.handler is not None and self.shell is None:
+            # on the next turn: the page has its size by then
+            qtutil.single_shot(0, self, lambda: self._open() if self.shell is None else None)
+
+    def _open(self) -> None:
+        if self._closed or self._paused or self._opening is not None or self.handler is None:
+            return
+        self._end_shell()
+        self.term.reconnect_armed = False
+        shell = DeviceShell(self.handler, self.term.cols, self.term.rows)
+        thread = self._opening = _OpenThread(shell)
+        thread.ok.connect(self._on_open)
+        thread.fail.connect(self._on_open_failed)
+        thread.start()
+
+    def _on_open(self, shell) -> None:
+        thread, self._opening = self._opening, None
+        qtutil.park_thread(thread)
+        if self._closed or self._paused:
+            qtutil.run_teardown(shell.close, "adb-shell-close")
+            return
+        self.shell = shell
+        gate = self._log_gate
+        self.writer = Writer(shell.write, name="adb-shell-input", chunk=1024,
+                             on_error=lambda exc: gate.emit(f"[ERROR] adb shell input: {exc}"))
+        if shell.console:
+            # a new console starts by wiping the screen: what is there goes into the scrollback first
+            self.term.after_output(self.term.clear)
+        reader = self.reader = ReaderThread(shell.read)
+        reader.closed.connect(lambda r=reader: self._on_end(r))
+        reader.start()
+        self.term.set_source(lambda maxn=262144: self._watched(reader.pull(maxn)), reader.take_dropped)
+        self._on_resize(self.term.cols, self.term.rows)
+
+    def _on_open_failed(self, why: str) -> None:
+        thread, self._opening = self._opening, None
+        qtutil.park_thread(thread)
+        if self._closed or self._paused:
+            return
+        self._say(f"the shell could not open: {why}", "31", armed=True)
+        self.log.emit(f"[ERROR] adb shell: {why}")
+        self.lost.emit()
+
+    def _on_end(self, reader) -> None:
+        """The shell's output has ended (the reader says so on its last breath)."""
+        if reader is not self.reader or self._closed:
+            return
+        code = self.shell.wait(0) if self.shell is not None else None
+        line, when = self._typed
+        # (an `exit` long ago left another shell, inside this one)
+        left = time.monotonic() - when < 5.0 and (bool(_LEAVES.search(line)) or line.endswith("\x04"))
+        self._typed = ("", 0.0)
+        self._end_shell()
+        if not left:
+            self.lost.emit()
+            return
+        how = f" (exit status {code})" if code else ""
+        self._say(f"the shell ended{how}", "33", armed=True)
+        self.log.emit(f"[INFO] the shell ended{how}")
+
+    def _end_shell(self) -> None:
+        reader, self.reader = self.reader, None
+        writer, self.writer = self.writer, None
+        shell, self.shell = self.shell, None
+        if reader is not None:
+            reader.stop()
+            qtutil.park_thread(reader)
+        if writer is not None:
+            writer.close()
+        if shell is not None:
+            qtutil.run_teardown(shell.close, "adb-shell-close")
+
+    def _say(self, text: str, colour: str, armed: bool = False) -> None:
+        gap = "  " if len(text) + 30 < self.term.cols else "\r\n"
+        tail = f"{gap}press \x1b[1mShift+R\x1b[0m to reconnect" if armed else ""
+        self.term.notice(f"\r\n\x1b[{colour}m[{text}]\x1b[0m{tail}\r\n".encode("utf-8"))
+        self.term.reconnect_armed = armed
+
+    def _watched(self, data: bytes) -> bytes:
+        """Output on its way to the terminal: a line in which the device refuses a change is offered help (at most once a minute)."""
+        if data and time.monotonic() - self._refused_at >= self.ACCESS_NOTICE_S:
+            line = refusal_line(strip_ansi(data[-8192:].decode("utf-8", "replace")))
+            if line:
+                self._refused_at = time.monotonic()
+                self._refusal_gate.emit(line)
+        return data
+
+    # ---- what the session tells it ----
+    def reconnect(self, text: str = "reconnected") -> None:
+        """A fresh shell (the device is back, or the old shell dropped)."""
+        self._paused = ""
+        if self._closed or not (self._wanted or self.shell is not None):
+            return
+        self._say(text, "32")
+        self._open()
+
+    def restart(self) -> None:
+        """Restart: a fresh shell, whatever runs in this one."""
+        if self._paused or self.handler is None:
+            self._reconnect_key()
+            return
+        if self._opening is None:
+            self.term.notice(b"\r\n")
+            self._open()
+        self.term.setFocus()
+
+    def pause(self, why: str) -> None:
+        """No shell until :meth:`reconnect`: the device, or adb, restarts."""
+        first, self._paused = not self._paused, why
+        self._end_shell()
+        if first and self._wanted:
+            self._say(f"{why}; this terminal opens again by itself", "33")
+
+    def pause_for_device_reboot(self) -> None:
+        self.pause("the device restarts")
+
+    def pause_for_adb_restart(self, why: str = "") -> None:
+        self.pause(why or "the adb server restarts")
+
+    def hold_for_adbd_restart(self, reason: str) -> None:
+        self.pause(reason)
+
+    def adb_restart_failed(self) -> None:
+        self.give_up("the adb server did not start")
+
+    def away(self) -> None:
+        """The device is gone; the session waits for it."""
+        self.pause("connection lost: waiting for the device")
+
+    def give_up(self, why: str) -> None:
+        """Nothing brings the shell back by itself."""
+        self._paused = why
+        self._say(why, "31", armed=True)
+
+    def _reconnect_key(self) -> None:
+        if self.reconnect_asked is not None:
+            self.reconnect_asked()
+        elif self.handler is not None:
+            self.reconnect()
+
+    # ---- input ----
+    def _send(self, data: bytes) -> None:
+        """Queue input for the shell; never blocks."""
+        writer, shell = self.writer, self.shell
+        if writer is None or shell is None:
+            return
+        if b"\r" in data or b"\n" in data or b"\x04" in data:
+            text = self._line_head() + data.decode("utf-8", "replace")
+            lines = [x for x in re.split(r"[\r\n]+", text) if x.strip()]
+            self._typed = (lines[-1] if lines else "", time.monotonic())
+        if data == b"\x03":
+            signalled = not shell.write_ready() and shell.signal_interrupt()
+            writer.interrupt(lambda: shell.send_interrupt(signalled))
+        else:
+            writer.send(data)
+
+    def interrupt(self) -> None:
+        """Stop: Ctrl+C, and what is not on the screen yet of a flood is dropped."""
+        self._send(b"\x03")
+        if self.reader is not None:
+            self.reader.flush()
+        self.term.setFocus()
+
+    def clear(self) -> None:
+        """The screen goes into the scrollback. A console draws with absolute positions, so it starts afresh from the cursor's line
+        as well (shrunk to one row and grown back, it keeps just that one)."""
+        shell = self.shell
+        if shell is not None and shell.console and not self.term.screen.in_alt_screen:
+            self.term.clear()
+            shell.resize(self.term.cols, 1)
+            shell.resize(self.term.cols, self.term.rows)
+        else:
+            self.term.clear()
+        self.term.setFocus()
+
+    def _on_resize(self, cols: int, rows: int) -> None:
+        writer, shell = self.writer, self.shell
+        if writer is not None and shell is not None:
+            writer.call(lambda: shell.resize(cols, rows), key="resize")
+
+    def _line_head(self) -> str:
+        """The text before the cursor on its line."""
+        screen = self.term.screen
+        try:
+            return screen.row_text(len(screen.history.top) + screen.cursor.y)[:screen.cursor.x]
+        except Exception:
+            return ""
+
+    def at_prompt(self) -> bool:
+        """Whether the shell waits for a command: the cursor sits right after something that ends as a prompt does."""
+        return (self.live and not self.term.screen.in_alt_screen
+                and self._line_head().rstrip().endswith(("$", "#", ">", "%")))
+
+    # ---- quick commands ----
+    def run_quick_command(self, command: str) -> bool:
+        """Run *command* at the shell's prompt; a message says why not while there is none."""
+        from . import fileutil
+        if self.at_prompt():
+            self._send(command.encode("utf-8") + b"\r")
+            self.term.setFocus()
+            return True
+        if self._opening is not None or (self._paused and not self.term.reconnect_armed) or self.handler is None:
+            title, detail = "Still connecting", "The terminal opens by itself"
+        elif not self.live:
+            title, detail = "This terminal is closed", "Press Shift+R to reconnect"
+        else:
+            title, detail = "The terminal is busy", "Quick commands run at the shell's prompt: stop what runs (Ctrl+C) first"
+        fileutil.activity_toast(self.window(), title, detail=detail, level="warning")
+        return False
+
+    def _show_quick_menu(self) -> None:
+        from . import quick_commands
+        menu = self._quick_menu
+        menu.clear()
+        self.quick_row.fill_menu(menu)
+        if menu.actions():
+            menu.addSeparator()
+        row = menu.addAction("Show as a row above the terminal")
+        row.setCheckable(True)
+        row.setChecked(self.quick_row.wanted())
+        if self.quick_row.wanted() and self.quick_row.isHidden():
+            row.setToolTip("The row shows where the terminal is high enough for it")
+        row.toggled.connect(lambda on: quick_commands.save({quick_commands.SHOWN_KEY: on}))
+        menu.addAction(icons.icon("edit", "blue"), "Edit the quick commands…", lambda: quick_commands.edit(self.quick_row))
+        menu.popup(self.btn_quick.mapToGlobal(self.btn_quick.rect().bottomLeft()))
+
+    def _place_quick_row(self) -> None:
+        """The Quick row shows where the terminal stays high enough under it."""
+        rest = self.height() - self.toolbar.sizeHint().height() - self.quick_row.HEIGHT
+        shown = self.quick_row.wanted() and rest >= self.QUICK_TERMINAL_MIN
+        if shown == self.quick_row.isHidden():
+            self.quick_row.setVisible(shown)
+
+    def resizeEvent(self, event):  # noqa: N802 - Qt API
+        super().resizeEvent(event)
+        self._place_quick_row()
+
+    @staticmethod
+    def _zoom(step: int) -> None:
+        pump = vt100._pump()
+        now = pump._size if pump._size is not None else vt100.settings.term_font_size()
+        pump.zoom(now + step)
+
+    # ---- the tab ----
+    def set_compact(self, compact: bool) -> None:
+        set_row_compact(self.toolbar, compact)
+
+    def focus_terminal(self) -> None:
+        self.term.setFocus()
+
+    def close_panel(self) -> None:
+        """End it; never waits."""
+        if self._closed:
+            return
+        self._closed = True
+        self._log_gate.close()
+        self._refusal_gate.close()
+        thread, self._opening = self._opening, None
+        qtutil.park_thread(thread, orphan={"ok": lambda shell: qtutil.run_teardown(shell.close, "adb-shell-close")})
+        self._end_shell()
+        try:
+            self.term.cleanup()
+        except Exception:
+            pass

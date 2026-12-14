@@ -1,0 +1,372 @@
+"""A made-up phone for the tests of an ADB session: an ``adb`` that plays one device, and the adb server's socket inside the test.
+
+``FakeDevice(folder, monkeypatch)`` writes the program (behind the launcher of tests/adbcentral/tests/fakeadb.py), opens a server on a free
+port and points the engine at both, so nothing here reaches an adb of this PC or port 5037. Its state is a file every call reads:
+
+* ``adb shell`` without a command is a shell in the console it was started in: ``echo``, ``size`` (the console's), ``sleep N`` (Ctrl+C ends
+  it), ``flood N``, ``colour``, ``exit [N]``, and ``drop`` (ends as a lost connection does);
+* the engine's own commands get the answers of a phone, or of a head unit (``play(automotive=True)``);
+* ``adb reboot`` takes the device away for ``reboot_s`` seconds and ends its shells; :meth:`unplug` and :meth:`plug` do it by hand.
+
+Every call is recorded: :meth:`calls`.
+"""
+
+from __future__ import annotations
+
+import glob
+import io
+import json
+import os
+import socket
+import stat
+import struct
+import threading
+import time
+import zipfile
+
+from fakeadb import _launcher, alive, gone, python
+
+SERIAL = "FAKE0123"
+
+SCRIPT = r'''
+import json, os, shutil, sys, threading, time
+
+PATH = os.environ["NIKSHBRIDGE_FAKE_DEVICE"]
+FOLDER = os.path.dirname(PATH)
+
+
+def read():
+    for _ in range(50):
+        try:
+            with open(PATH, encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            time.sleep(0.01)
+    return {}
+
+
+def change(**what):
+    data = dict(read(), **what)
+    temp = f"{PATH}.{os.getpid()}"
+    with open(temp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    for _ in range(100):
+        try:
+            return os.replace(temp, PATH)
+        except OSError:
+            time.sleep(0.01)
+
+
+def state():
+    data = read()
+    return data.get("state", "device") if time.time() >= data.get("away_until", 0) else ""
+
+
+def out(text):
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+
+def gone_ends_us():
+    boot = read().get("boot")
+
+    def watch():
+        while state() == "device" and read().get("boot") == boot:
+            time.sleep(0.1)
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def shell():
+    data = read()
+    gone_ends_us()
+    number = 0
+    while True:
+        out(f"{number}|" * bool(number) + data.get("prompt", "fake:/ $ "))
+        number = 0
+        try:
+            line = sys.stdin.readline()
+        except KeyboardInterrupt:
+            out("\n")
+            number = 130
+            continue
+        if not line:
+            return 0
+        word, _, rest = line.strip().partition(" ")
+        if word == "exit":
+            return int(rest or 0)
+        if word == "drop":
+            change(boot=time.time())
+            time.sleep(5)
+        elif word == "echo":
+            out(rest + "\n")
+        elif word == "size":
+            size = shutil.get_terminal_size((0, 0))
+            out(f"[{size.columns}x{size.lines}]\n")
+        elif word == "colour":
+            out("\x1b[32mgreen\x1b[0m plain\n")
+        elif word == "flood":
+            for i in range(int(rest)):
+                out(f"line {i}\n")
+        elif word == "sleep":
+            try:
+                time.sleep(float(rest))
+            except KeyboardInterrupt:
+                out("stopped\n")
+                number = 130
+        elif word:
+            out(f"/system/bin/sh: {word}: not found\n")
+            number = 127
+
+
+def command(text):
+    data = read()
+    for needle, answer in data.get("answers", []):
+        if needle in text:
+            out(answer)
+            return 0
+    if "__nikshbridge_probe_" in text:
+        mark = "__nikshbridge_probe_{}__\n".format
+        car = data.get("automotive")
+        out(mark("prompt") + "2000|shell|fake\n" + mark("props"))
+        for key, value in {"ro.product.manufacturer": "Acme", "ro.product.model": data.get("model", "Phone One"),
+                           "ro.build.version.release": "14", "ro.build.version.sdk": "34", "ro.product.device": "fake",
+                           "ro.product.cpu.abi": "arm64-v8a", "ro.serialno": "FAKE0123",
+                           "ro.build.characteristics": "automotive" if car else "default"}.items():
+            out(f"[{key}]: [{value}]\n")
+        out(mark("kind") + "feature:android.hardware.touchscreen\n"
+            + ("feature:android.hardware.type.automotive\n" if car else "") + "__nikshbridge_ch__\n"
+            + ("automotive" if car else "default") + "\n__nikshbridge_wm__\nPhysical size: 1080x2400\n")
+        out(mark("displays") + data.get("displays", "") + mark("end"))
+        return 0
+    if text.startswith("echo 1"):
+        out("1\n")
+    elif "ls -la" in text:
+        out("total 8\n"
+            "drwxrwx--x 2 root sdcard_rw 4096 2026-01-02 03:04 Download\n"
+            "-rw-rw---- 1 root sdcard_rw   12 2026-01-02 03:04 note.txt\n")
+    elif "pm list packages" in text:
+        out("package:com.example.one\npackage:com.example.two\n")
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    while args and args[0] in ("-s", "-H", "-P", "-L"):
+        args = args[2:]
+    folder = os.path.join(FOLDER, "calls")
+    os.makedirs(folder, exist_ok=True)               # (a file for each call: two processes cannot append to one at once)
+    name = os.path.join(folder, f"{time.time_ns()}-{os.getpid()}")
+    with open(name + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump({"pid": os.getpid(), "ppid": os.getppid(), "args": args, "all": sys.argv[1:]}, fh)
+    os.replace(name + ".tmp", name + ".json")
+    verb = args[0] if args else ""
+    if verb == "start-server":
+        open(os.path.join(FOLDER, "start"), "w").close()
+        time.sleep(0.2)
+        return 0
+    if verb == "version":
+        out("Android Debug Bridge version 1.0.41\nVersion 37.0.0-12345678\n")
+        return 0
+    if verb == "devices":
+        now = state()
+        out("List of devices attached\n" + (f"FAKE0123 {now} product:fake model:Phone_One device:fake transport_id:1\n" if now else ""))
+        return 0
+    if verb == "connect":
+        out(read().get("connect", f"connected to {args[1]}") + "\n")
+        return 0
+    if verb == "pair":
+        code = sys.stdin.readline().strip()
+        out(f"Successfully paired to {args[1]}\n" if code == "123456" else "Failed: wrong code\n")
+        return 0
+    if verb == "wait-for-device" or verb.startswith("wait-for"):
+        while state() != "device":
+            time.sleep(0.05)
+        return 0
+    now = state()
+    if now != "device":
+        sys.stderr.write("error: device unauthorized.\n" if now == "unauthorized" else "adb: device 'FAKE0123' not found\n")
+        return 1
+    if verb == "get-state":
+        out("device\n")
+    elif verb == "reboot":
+        change(away_until=time.time() + read().get("reboot_s", 1.0), boot=time.time())
+    elif verb == "shell" and len(args) == 1:
+        return shell()
+    elif verb in ("shell", "exec-out"):
+        return command(" ".join(args[1:]))
+    elif verb == "logcat":
+        gone_ends_us()
+        for i in range(100000):
+            out(f"01-02 03:04:05.{i % 1000:03d}  100  200 I Fake    : message {i}\n")
+            time.sleep(0.05)
+    return 0
+
+
+sys.exit(main())
+'''
+
+
+def build(folder) -> str:
+    os.makedirs(folder, exist_ok=True)
+    if os.name == "nt":
+        launcher = _launcher()
+        if not launcher:
+            raise RuntimeError("pip's launcher (distlib t64.exe) is not available")
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("__main__.py", SCRIPT)
+        path = os.path.join(folder, "adb.exe")
+        with open(path, "wb") as fh:
+            fh.write(launcher + ('#!"%s"\n' % python()).encode("utf-8") + archive.getvalue())
+        return path
+    path = os.path.join(folder, "adb")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(f"#!{python()}\n{SCRIPT}")
+    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return path
+
+
+class FakeDevice:
+    def __init__(self, folder, monkeypatch, *, server=True):
+        self.folder = str(folder)
+        self.path = build(os.path.join(self.folder, "bin"))
+        self.file = os.path.join(self.folder, "device.json")
+        self._write({})
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        assert self.port != 5037
+        monkeypatch.setenv("NIKSHBRIDGE_FAKE_DEVICE", self.file)
+        monkeypatch.setenv("NIKSHBRIDGE_ADB", self.path)
+        monkeypatch.setenv("NIKSHBRIDGE_AUTO_FETCH", "0")
+        monkeypatch.setenv("ANDROID_ADB_SERVER_PORT", str(self.port))
+        self._listener = None
+        self._closed = False
+        self._open = set()
+        if server:
+            self.open_server()
+        self._starter = threading.Thread(target=self._start_when_asked, daemon=True)
+        self._starter.start()
+
+    # ---- the device ----
+    def _write(self, data) -> None:
+        temp = self.file + ".test"
+        with open(temp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        for _ in range(100):
+            try:
+                return os.replace(temp, self.file)
+            except OSError:              # (an adb reads it this moment)
+                time.sleep(0.01)
+        raise OSError("the fake device's file stays in use")
+
+    def play(self, **what) -> "FakeDevice":
+        with open(self.file, encoding="utf-8") as fh:
+            data = json.load(fh)
+        self._write(dict(data, **what))
+        return self
+
+    def unplug(self) -> None:
+        self.play(away_until=time.time() + 3600, boot=time.time())
+
+    def plug(self) -> None:
+        self.play(away_until=0)
+
+    def calls(self, verb=None) -> list:
+        found = []
+        for path in sorted(glob.glob(os.path.join(self.folder, "calls", "*.json"))):
+            with open(path, encoding="utf-8") as fh:
+                found.append(json.load(fh))
+        return [c for c in found if verb is None or (c["args"] and c["args"][0] == verb)]
+
+    def shells(self) -> list:
+        """The interactive shells started, with their pids."""
+        return [c for c in self.calls("shell") if len(c["args"]) == 1]
+
+    def left_running(self) -> list:
+        """The adb programs (and their launchers) that still run."""
+        pids = {pid for c in self.calls() for pid in (c["pid"], c["ppid"])} - {os.getpid()}
+        return [pid for pid in pids if not gone(pid, 0.0 if not alive(pid) else 5.0)]
+
+    # ---- the server ----
+    def open_server(self) -> None:
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR if os.name != "nt" else socket.SO_EXCLUSIVEADDRUSE, 1)
+        listener.bind(("127.0.0.1", self.port))
+        listener.listen(20)
+        self._listener = listener
+        threading.Thread(target=self._accept, args=(listener,), daemon=True).start()
+
+    def kill_server(self) -> None:
+        """adb's server dies, as after a crash."""
+        listener, self._listener = self._listener, None
+        if listener is not None:
+            listener.close()
+        for conn in list(self._open):
+            conn.close()
+
+    def close(self) -> None:
+        self._closed = True
+        self.kill_server()
+
+    def _start_when_asked(self) -> None:
+        flag = os.path.join(self.folder, "start")
+        while not self._closed:
+            if os.path.exists(flag) and self._listener is None:
+                try:
+                    os.remove(flag)
+                    self.open_server()
+                except OSError:
+                    pass
+            time.sleep(0.05)
+
+    def _accept(self, listener) -> None:
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            self._open.add(conn)
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _listed(self) -> bytes:
+        try:
+            with open(self.file, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        if time.time() < data.get("away_until", 0):
+            return b""
+        return f"{SERIAL} {data.get('state', 'device')} product:fake model:Phone_One device:fake transport_id:1\n".encode()
+
+    def _serve(self, conn) -> None:
+        def reply(data):
+            conn.sendall(b"%04x" % len(data) + data)
+        try:
+            size = int(conn.recv(4, socket.MSG_WAITALL) or b"0", 16)
+            service = conn.recv(size, socket.MSG_WAITALL).decode()
+            if service == "host:version":
+                conn.sendall(b"OKAY")
+                reply(b"0029")
+            elif service == "host:devices-l":
+                conn.sendall(b"OKAY")
+                reply(self._listed() or b"")
+            elif service == "host:track-devices-l":
+                conn.sendall(b"OKAY")
+                last = None
+                while True:
+                    now = self._listed()
+                    if now is not None and now != last:
+                        reply(now)
+                        last = now
+                    time.sleep(0.05)
+            else:
+                text = b"unknown host service"
+                conn.sendall(b"FAIL" + b"%04x" % len(text) + text)
+        except (OSError, ValueError, struct.error):
+            pass
+        finally:
+            self._open.discard(conn)
+            conn.close()

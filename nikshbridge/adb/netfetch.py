@@ -14,7 +14,7 @@ Two ways, one after the other:
 Every failure is said plainly (:func:`describe_error`): an HTTP status,
 GitHub's API limit with the time it resets, a proxy that wants a sign-in, a
 name that could not be looked up, a certificate a proxy replaced, a timeout.
-``ADBCENTRAL_SYSTEM_FETCH=0`` turns the second way off.
+``NIKSHBRIDGE_SYSTEM_FETCH=0`` turns the second way off.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-USER_AGENT = "adbcentral"
+USER_AGENT = "nikshbridge"
 
 
 class FetchError(Exception):
@@ -163,17 +163,17 @@ try {
 } catch {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
 }
-$req = [Net.HttpWebRequest]::Create($env:ADBCENTRAL_FETCH_URL)
-$req.Method = $env:ADBCENTRAL_FETCH_METHOD
-$req.UserAgent = 'adbcentral'
-$req.AllowAutoRedirect = ($env:ADBCENTRAL_FETCH_FOLLOW -eq '1')
-$req.Timeout = [int]$env:ADBCENTRAL_FETCH_TIMEOUT_MS
-$req.ReadWriteTimeout = [int]$env:ADBCENTRAL_FETCH_TIMEOUT_MS
+$req = [Net.HttpWebRequest]::Create($env:NIKSHBRIDGE_FETCH_URL)
+$req.Method = $env:NIKSHBRIDGE_FETCH_METHOD
+$req.UserAgent = 'nikshbridge'
+$req.AllowAutoRedirect = ($env:NIKSHBRIDGE_FETCH_FOLLOW -eq '1')
+$req.Timeout = [int]$env:NIKSHBRIDGE_FETCH_TIMEOUT_MS
+$req.ReadWriteTimeout = [int]$env:NIKSHBRIDGE_FETCH_TIMEOUT_MS
 $proxy = [Net.WebRequest]::GetSystemWebProxy()
 $proxy.Credentials = [Net.CredentialCache]::DefaultCredentials
 $req.Proxy = $proxy
-if ($env:ADBCENTRAL_FETCH_ACCEPT) { $req.Accept = $env:ADBCENTRAL_FETCH_ACCEPT }
-if ($env:ADBCENTRAL_FETCH_ETAG) { $req.Headers.Add('If-None-Match', $env:ADBCENTRAL_FETCH_ETAG) }
+if ($env:NIKSHBRIDGE_FETCH_ACCEPT) { $req.Accept = $env:NIKSHBRIDGE_FETCH_ACCEPT }
+if ($env:NIKSHBRIDGE_FETCH_ETAG) { $req.Headers.Add('If-None-Match', $env:NIKSHBRIDGE_FETCH_ETAG) }
 $resp = $null
 try {
   $resp = $req.GetResponse()
@@ -194,12 +194,12 @@ $names = @('Location', 'ETag', 'X-RateLimit-Remaining', 'X-RateLimit-Reset', 'Co
 $headers = @{}
 foreach ($n in $names) { if ($resp.Headers[$n]) { $headers[$n] = $resp.Headers[$n] } }
 try {
-  if ($proxy.IsBypassed($req.RequestUri)) { $headers['X-ADBCentral-Proxy'] = 'direct' }
-  else { $headers['X-ADBCentral-Proxy'] = $proxy.GetProxy($req.RequestUri).AbsoluteUri }
+  if ($proxy.IsBypassed($req.RequestUri)) { $headers['X-NikShBridge-Proxy'] = 'direct' }
+  else { $headers['X-NikShBridge-Proxy'] = $proxy.GetProxy($req.RequestUri).AbsoluteUri }
 } catch { }
-if ($env:ADBCENTRAL_FETCH_OUT -and $code -ge 200 -and $code -lt 300) {
+if ($env:NIKSHBRIDGE_FETCH_OUT -and $code -ge 200 -and $code -lt 300) {
   $in = $resp.GetResponseStream()
-  $out = [IO.File]::Create($env:ADBCENTRAL_FETCH_OUT)
+  $out = [IO.File]::Create($env:NIKSHBRIDGE_FETCH_OUT)
   try { $in.CopyTo($out) } finally { $out.Close(); $in.Close() }
 }
 $resp.Close()
@@ -217,8 +217,8 @@ def _powershell() -> str | None:
 
 
 def system_fetch_supported() -> bool:
-    """True on Windows (with Windows PowerShell) unless ``ADBCENTRAL_SYSTEM_FETCH=0``."""
-    if (os.environ.get("ADBCENTRAL_SYSTEM_FETCH") or "").strip() == "0":
+    """True on Windows (with Windows PowerShell) unless ``NIKSHBRIDGE_SYSTEM_FETCH=0``."""
+    if (os.environ.get("NIKSHBRIDGE_SYSTEM_FETCH") or "").strip() == "0":
         return False
     return _powershell() is not None
 
@@ -239,19 +239,19 @@ def system_fetch(url: str, dest: str | None = None, *, headers: dict | None = No
     if out is None:
         import tempfile
 
-        fd, tmp = tempfile.mkstemp(prefix="adbcentral-fetch-", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(prefix="nikshbridge-fetch-", suffix=".tmp")
         os.close(fd)
         out = tmp
     headers = dict(headers or {})
     env = dict(os.environ)
     env.update({
-        "ADBCENTRAL_FETCH_URL": url,
-        "ADBCENTRAL_FETCH_METHOD": "GET",
-        "ADBCENTRAL_FETCH_FOLLOW": "1" if follow else "0",
-        "ADBCENTRAL_FETCH_TIMEOUT_MS": str(int(max(1.0, timeout) * 1000)),
-        "ADBCENTRAL_FETCH_OUT": out,
-        "ADBCENTRAL_FETCH_ACCEPT": headers.get("Accept", ""),
-        "ADBCENTRAL_FETCH_ETAG": headers.get("If-None-Match", ""),
+        "NIKSHBRIDGE_FETCH_URL": url,
+        "NIKSHBRIDGE_FETCH_METHOD": "GET",
+        "NIKSHBRIDGE_FETCH_FOLLOW": "1" if follow else "0",
+        "NIKSHBRIDGE_FETCH_TIMEOUT_MS": str(int(max(1.0, timeout) * 1000)),
+        "NIKSHBRIDGE_FETCH_OUT": out,
+        "NIKSHBRIDGE_FETCH_ACCEPT": headers.get("Accept", ""),
+        "NIKSHBRIDGE_FETCH_ETAG": headers.get("If-None-Match", ""),
     })
     try:
         # The script goes to standard input: virus scanners stop long encoded

@@ -70,6 +70,9 @@ class WriteAccessDialog(QDialog):
     def __init__(self, status: Optional[dict], *, path: str = "", error: str = "",
                  action: str = "", can_retry: bool = False, parent=None):
         super().__init__(parent)
+        from .looks import dress
+
+        dress(self)
         self.setWindowTitle("Make device files writable")
         self.setMinimumWidth(520)
         status = status or {}

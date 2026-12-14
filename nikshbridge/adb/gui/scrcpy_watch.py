@@ -155,7 +155,7 @@ def watch(session, hwnd, keep_log=None, limit=None) -> Watched:
     with _lock:
         _entries.append(entry)
         if _thread is None:
-            _thread = threading.Thread(target=_look_after, name="adbcentral-scrcpy-watch",
+            _thread = threading.Thread(target=_look_after, name="nikshbridge-scrcpy-watch",
                                        daemon=True)
             _thread.start()
     for call in list(_on_watch):
@@ -224,7 +224,7 @@ def _look_after() -> None:
             if not answers(entry.hwnd, ASK_TIMEOUT_MS):
                 # asked on by a thread of its own: the others' turn still comes
                 entry.suspect = True
-                threading.Thread(target=_judge, args=(entry,), name="adbcentral-scrcpy-hung",
+                threading.Thread(target=_judge, args=(entry,), name="nikshbridge-scrcpy-hung",
                                  daemon=True).start()
         _wake.wait(ASK_EVERY_S)
 

@@ -602,7 +602,7 @@ def _png_dir() -> str:
     a name. mkdtemp gives a new folder that only this user can write to."""
     global _PNG_DIR
     if _PNG_DIR is None or not os.path.isdir(_PNG_DIR):
-        _PNG_DIR = tempfile.mkdtemp(prefix="adbcentral-qss-")
+        _PNG_DIR = tempfile.mkdtemp(prefix="nikshbridge-qss-")
         atexit.register(shutil.rmtree, _PNG_DIR, True)
     return _PNG_DIR
 
@@ -623,7 +623,7 @@ def _cached_png(kind: str, color: str, width: int, height: int, paint) -> str:
     paint(p, color)
     p.end()
     try:
-        path = os.path.join(_png_dir(), f"adbcentral-{kind}-{color.lstrip('#')}.png")
+        path = os.path.join(_png_dir(), f"nikshbridge-{kind}-{color.lstrip('#')}.png")
     except OSError:  # no temp folder can be made: the rules go without images
         return ""
     if not pm.save(path):

@@ -7,7 +7,7 @@ each more one is another that can hang.  Settings › Screen › Screens at once
 start beyond it first pauses screens nobody sees (:func:`make_room`): they
 start again by themselves when their page shows and there is room.
 
-A panel (:class:`~adbcentral.gui.mirror_panel.MirrorPanel`) is asked what it
+A panel (:class:`~nikshbridge.adb.gui.mirror_panel.MirrorPanel`) is asked what it
 does (``wants_screen``, ``can_pause``); nothing is kept here that could differ
 from it.  All of this runs on the window's thread, and a start counts from the
 moment it is let through, so two quick starts cannot both take the last place.

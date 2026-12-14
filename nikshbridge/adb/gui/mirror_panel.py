@@ -1330,7 +1330,8 @@ class _IdleScreen(QWidget):
         for widget in squeezed:
             widget.setVisible(True)
         squeezed = []
-        room = self.height() - 8 - 16  # the outline's least margin, the content's
+        # the outline's least margin, its bezel (the last button lay on it), the content's
+        room = self.height() - 8 - 2 * 10 - 16
         for widget in (self.glyph, self.hint, self.btn_window):
             if self._content_size()[1] <= room:
                 break
@@ -3891,7 +3892,7 @@ class MirrorPanel(QWidget):
         """The audio of one scrcpy session, as scrcpy is started by hand:
 
         * on, for a head unit (``self.automotive``): car playback, exactly
-          :data:`~adbcentral.config.AUTOMOTIVE_AUDIO_ARGS`
+          :data:`~nikshbridge.adb.config.AUTOMOTIVE_AUDIO_ARGS`
           (``--audio-source=playback --audio-dup --require-audio``);
         * on, for any other device: scrcpy's own default, no audio option;
         * off: ``--no-audio`` (the speaker button, a view with no sound of its
@@ -4191,7 +4192,7 @@ class MirrorPanel(QWidget):
         chrome = list(win.findChildren(QDockWidget))
         chrome += [bar for bar in win.findChildren(QToolBar) if bar.parentWidget() is win]
         chrome += [win.menuWidget(), win.findChild(QStatusBar, "", Qt.FindDirectChildrenOnly),
-                   getattr(win, "_sidebar_handle", None)]
+                   getattr(win, "_sessions_handle", None), getattr(win, "_tab_row", None)]
         parent = self.parentWidget()
         while parent is not None and parent is not win:
             if isinstance(parent, QTabWidget):
@@ -5546,7 +5547,7 @@ class MirrorPanel(QWidget):
             # title unique: a quick Stop/Start — or a new tile that reuses a
             # freed panel address — can never adopt the previous, dying window.
             opts.window_title = (
-                f"adbcentral-embed-{os.getpid()}-{id(self):x}-{_next_window_nonce()}"
+                f"nikshbridge-embed-{os.getpid()}-{id(self):x}-{_next_window_nonce()}"
             )
             opts.window_borderless = True
             if not record:
@@ -5584,7 +5585,7 @@ class MirrorPanel(QWidget):
         self._retire_log()
         self._log_path = os.path.join(
             tempfile.gettempdir(),
-            f"adbcentral-scrcpy-{os.getpid()}-{id(self):x}-{time.monotonic_ns()}.log",
+            f"nikshbridge-scrcpy-{os.getpid()}-{id(self):x}-{time.monotonic_ns()}.log",
         )
         self._embed_on = do_embed
         self._separate_hwnd = None
@@ -5625,7 +5626,7 @@ class MirrorPanel(QWidget):
     def _scrcpy_needs_installing(self) -> bool:
         """True when no scrcpy can be found and NikShBridge can download one.
 
-        A path set on purpose that names no scrcpy (ADBCENTRAL_SCRCPY) is not
+        A path set on purpose that names no scrcpy (NIKSHBRIDGE_SCRCPY) is not
         replaced by a download: its error says what to correct."""
         if self._install_tried:
             return False  # already tried for this start: report what is wrong
@@ -6374,7 +6375,7 @@ class MirrorPanel(QWidget):
                 "through its firewall.\n"
                 "  2. Make sure its adb server was started shared "
                 "(NikShBridge → Remote → “Start shared server on THIS PC”, or "
-                "`adbcentral serve`).\n\n"
+                "`nikshbridge adb serve`).\n\n"
                 "MOST RELIABLE: run NikShBridge ON that PC (e.g. via RDP) and "
                 "connect to the device locally (USB/Network) — then there's no "
                 "network video tunnel at all. Mirroring a remote device's screen "
@@ -7042,7 +7043,9 @@ def finish_recordings(window) -> bool:
     if window.isMinimized():
         # a minimized window hides its dialogs with it: show what it waits for
         window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
-    dialog = _SavingDialog(saves, window)
+    from .looks import dress
+
+    dialog = dress(_SavingDialog(saves, window))
     timer = QTimer(dialog)
 
     def look():

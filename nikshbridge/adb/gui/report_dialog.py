@@ -168,7 +168,9 @@ def render_report_image(title: str, summary: str) -> QImage:
 def show_report_dialog(parent, title: str, text: str, stem: str, description: str = "") -> None:
     """Show a table-based summary, optional raw dump, and useful exports."""
     summary, detail = split_report(text)
-    dlg = QDialog(parent)
+    from .looks import dress
+
+    dlg = dress(QDialog(parent))
     dlg.setWindowTitle(title)
     fit_on_screen(dlg, 820, 600)
     root = QVBoxLayout(dlg)

@@ -89,21 +89,21 @@ def _split_kept(pieces):
     if tail:
         yield tail
 
-# The history files of this process are named adbcentral-<OWNER>-xxxxxxxx.log,
-# and the process holds <logs>/.adbcentral-<OWNER>.lock for as long as it runs.
+# The history files of this process are named nikshbridge-<OWNER>-xxxxxxxx.log,
+# and the process holds <logs>/.nikshbridge-<OWNER>.lock for as long as it runs.
 # The clean-up at start (app._sweep_stale_logs) removes only files whose owner
 # is gone: another NikShBridge's could be deleted while it still wrote them (on
 # Linux nothing stops the delete, and on Windows the older part of a history
 # is closed between writes).
 OWNER = f"{os.getpid()}-{os.urandom(3).hex()}"
-_OWNER_RE = re.compile(r"^adbcentral-(\d+-[0-9a-f]{6})-[^-]+\.log$")
-_LOCK_RE = re.compile(r"^\.adbcentral-(\d+-[0-9a-f]{6})\.lock$")
+_OWNER_RE = re.compile(r"^nikshbridge-(\d+-[0-9a-f]{6})-[^-]+\.log$")
+_LOCK_RE = re.compile(r"^\.nikshbridge-(\d+-[0-9a-f]{6})\.lock$")
 _claimed = {}  # logs folder -> this process's lock there (None: could not be taken)
 _claimed_lock = threading.Lock()
 
 
 def _owner_lock_path(folder: str, owner: str) -> str:
-    return os.path.join(folder, f".adbcentral-{owner}.lock")
+    return os.path.join(folder, f".nikshbridge-{owner}.lock")
 
 
 def _claim(folder: str) -> None:
@@ -247,7 +247,7 @@ class Scrollback:
         self._writer = threading.Thread(
             target=self._writer_main,
             args=(self._queue, generation),
-            name="adbcentral-scrollback",
+            name="nikshbridge-scrollback",
             daemon=True,
         )
         self._writer.start()
@@ -360,7 +360,7 @@ class Scrollback:
             d = user_path("logs")
             os.makedirs(d, exist_ok=True)
             _claim(d)  # before the first file: a file of ours is never unowned
-            fd, path = tempfile.mkstemp(prefix=f"adbcentral-{OWNER}-", suffix=".log", dir=d)
+            fd, path = tempfile.mkstemp(prefix=f"nikshbridge-{OWNER}-", suffix=".log", dir=d)
             made.append(path)
             fh = os.fdopen(fd, "wb")
             with self._lock:
@@ -389,7 +389,7 @@ class Scrollback:
                     low = self._low_on_space(d)
                 if part_bytes and (low or (part_limit and part_bytes + len(data) > part_limit)):
                     fh.close()
-                    fd, new_path = tempfile.mkstemp(prefix=f"adbcentral-{OWNER}-", suffix=".log",
+                    fd, new_path = tempfile.mkstemp(prefix=f"nikshbridge-{OWNER}-", suffix=".log",
                                                     dir=d)
                     made.append(new_path)
                     fh = os.fdopen(fd, "wb")

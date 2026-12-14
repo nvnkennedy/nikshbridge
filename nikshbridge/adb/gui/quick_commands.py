@@ -214,7 +214,9 @@ class QuickRow(QWidget):
 
 def edit(parent) -> bool:
     """The dialog that edits the list; True when it was saved."""
-    dialog = QuickCommandsDialog(commands(), parent.window())
+    from .looks import dress
+
+    dialog = dress(QuickCommandsDialog(commands(), parent.window()))
     try:
         if dialog.exec() != QDialog.Accepted:
             return False

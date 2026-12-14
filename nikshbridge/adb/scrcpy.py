@@ -411,7 +411,7 @@ def stop_all(timeout: float = 5.0) -> int:
         stopped.append(session)
 
     workers = [
-        threading.Thread(target=stop, args=(session,), name="adbcentral-scrcpy-stop", daemon=True)
+        threading.Thread(target=stop, args=(session,), name="nikshbridge-scrcpy-stop", daemon=True)
         for session in live_sessions()
     ]
     for worker in workers:
@@ -469,7 +469,7 @@ _FAILURES = (
         re.I)),
 )
 _LEVEL_PREFIX = re.compile(r"^(?:\[server\]\s*)?(?:VERBOSE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL):\s*")
-# Kinds that are about the audio: `adbcentral audio` / `scrcpy` exit with 4.
+# Kinds that are about the audio: `nikshbridge adb audio` / `scrcpy` exit with 4.
 AUDIO_FAILURES = ("audio-unsupported", "audio-capture")
 
 
@@ -774,14 +774,14 @@ def launch_scrcpy(
     you can mirror a device plugged into another machine); a host that is this
     PC uses its own server (see :attr:`ScrcpySession.tunnel_host`).
 
-    Every start is logged (logger ``adbcentral.scrcpy``, and the session log's
+    Every start is logged (logger ``nikshbridge.adb.scrcpy``, and the session log's
     header) with the scrcpy executable that runs and the release it reports,
     and the adb it is given: the one place every screen, recording and audio
     capture of the CLI, the GUI and an embedded NikShBridge starts scrcpy.
 
     *capture* writes scrcpy's output to a session log of its own when no
     *log_path* is given (see :meth:`ScrcpySession.wait_started`).  *in_job*
-    starts it in NikShBridge's kill-on-close job (see :mod:`adbcentral.adbproc`),
+    starts it in NikShBridge's kill-on-close job (see :mod:`nikshbridge.adb.adbproc`),
     so it ends with the program that started it, a crash too.
 
     Raises :class:`ADBNotFoundError` if scrcpy is missing, or
@@ -884,7 +884,7 @@ def launch_scrcpy(
 # Session logs new_session_log() made, in the temp folder: one older than a
 # day is a leftover (Windows keeps a running scrcpy's log from being deleted).
 # A name of their own: the window's screens keep logs of theirs there too.
-_SESSION_LOG_PREFIX = "adbcentral-capture-"
+_SESSION_LOG_PREFIX = "nikshbridge-capture-"
 _SESSION_LOG_KEEP_S = 24 * 3600
 
 
