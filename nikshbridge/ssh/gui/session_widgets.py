@@ -1,0 +1,1574 @@
+"""Session tab widgets: an SSH tab (interactive terminal + SFTP browser + logs)
+and a Serial tab (interactive serial console). Everything that touches the
+network or a port — connecting, probing, opening the serial bridge, releasing it,
+disconnecting, and every keystroke, paste and window-size change — runs off the
+GUI thread, so the window never blocks."""
+
+from __future__ import annotations
+
+import os
+import re
+import socket
+import threading
+import time
+
+from PySide6.QtCore import QThread, Signal, QTimer, Qt
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBar,
+                               QToolButton, QMessageBox)
+
+from ..engine.config import SSHConfig
+from ..engine.core import SSHHandler
+from ..engine.serial_handler import SerialHandler
+from ...results import OperationResult
+from ...gui import glyphs, intro, qtutil, split_view
+from ...gui.page_bar import (FILES_PAGE, PageBar, PageTabs, StripPage, page_row, quick_button, row_button, row_label,
+                       row_separator, set_row_compact)
+from .ssh_setup import SetupBar, login_for
+from ...gui.terminal import ReaderThread, Writer
+from ...gui.vt100 import Vt100Terminal
+from ...gui.file_browser import FileBrowser
+from ...gui.logs_tab import LogsTab
+
+# a connection that dies sooner than this after it opened is reconnected only
+# after a growing pause (2, 4, 8 … 30 s), not in a tight loop
+_QUICK_DROP = 5.0
+_MAX_BACKOFF = 30.0
+
+
+def _channel_reader(chan):
+    """``read_fn`` for a :class:`ReaderThread` on a paramiko channel (whose
+    timeout is short, so the reader notices being stopped). EOF is reported
+    only once everything already received has been read: checking
+    ``eof_received`` / ``closed`` first lost the last output — logout and
+    reboot messages, the serial bridge's BUSY line."""
+    def read():
+        try:
+            data = chan.recv(65536)
+        except socket.timeout:
+            # nothing yet — or a channel closed under us with nothing left
+            return None if chan.closed and not chan.recv_ready() else b""
+        except Exception:
+            return None
+        return data or None              # b"": closed / EOF, and drained
+    return read
+
+
+def _channel_writer(chan):
+    """``write_fn`` for a :class:`Writer` on a paramiko channel. The channel's
+    timeout is the reader's 0.1 s (paramiko has one for both directions), and
+    ``sendall`` raised socket.timeout mid-paste whenever the window was full
+    that long — a paste to a small-window server (Dropbear: 24 KB) over a slow
+    VPN lost its rest. Here a full window just means "try again"; the Writer
+    gives up only when nothing at all is taken for a minute."""
+    def write(data: bytes):
+        if chan.closed:
+            raise OSError("the connection is closed")
+        try:
+            return chan.send(data)
+        except socket.timeout:
+            return 0
+    return write
+
+
+def config_from_session(s: dict, password: str, jump_password: str) -> SSHConfig:
+    policy = "ignore" if s.get("ignore_hostkey", True) else "auto"
+    # A blank password field means "no password" — pass None, not "". With None
+    # the handler tries the key file, the agent and the default keys, and only
+    # then a blank-password login. Passing "" told it to send an empty password
+    # and switched key lookup OFF, although the dialog says to leave the field
+    # blank for key logins — so key-based login from the GUI could never work.
+    jump = None
+    if s.get("use_jump") and s.get("jhost"):
+        jump = SSHConfig(host=s["jhost"], port=s.get("jport", 22),
+                         username=s.get("juser") or None,
+                         domain=s.get("jdomain") or None,
+                         password=jump_password or None,
+                         host_key_policy=policy,
+                         enable_legacy_algorithms=s.get("legacy", False))
+    return SSHConfig(
+        host=s.get("host", ""), port=s.get("port", 22),
+        username=s.get("user") or None, domain=s.get("domain") or None,
+        password=password or None, key_filename=s.get("key_file") or None,
+        jump_host=jump, host_key_policy=policy,
+        enable_legacy_algorithms=s.get("legacy", False),
+    )
+
+
+class _EngineLog:
+    """A log_callback that forwards the handler's own log lines (connect, each
+    command, errors) to the GUI log. They used to go to stderr only, which a
+    windowed app does not have. DEBUG chatter is left out.
+
+    The handler logs from other threads, and still logs while it is disconnected
+    on a teardown thread after its tab is gone; ``close()`` (from close_session)
+    stops that before the widget is deleted — emitting into it then crashed."""
+
+    def __init__(self, signal, name: str):
+        self._gate = qtutil.SignalGate(signal)
+        self._name = name
+
+    def __call__(self, message: str) -> None:
+        if not message.startswith("[DEBUG]"):
+            self._gate.emit(f"{message}  ({self._name})")
+
+    def close(self) -> None:
+        self._gate.close()
+
+
+_LOG_END_WAIT = 4.0          # s the log commands get to end before the connection goes
+
+
+def _close_handler(handler, logs=()):
+    """Close a handler nobody is waiting for any more, off the GUI thread:
+    once the Logs page's workers have ended their commands on the target, which
+    they do over this connection (*logs*: LogsTab.end_stream's Events)."""
+    if handler is not None:
+        closer = ((lambda: handler.disconnect(sticky=True)) if isinstance(handler, SSHHandler)
+                  else getattr(handler, "disconnect", None) or getattr(handler, "close", None))
+        if closer is not None:
+            def close():
+                deadline = time.monotonic() + _LOG_END_WAIT
+                for over in logs:
+                    over.wait(max(0.0, deadline - time.monotonic()))
+                closer()
+            qtutil.run_teardown(close, "close-orphan")
+
+
+# ls colours on a target whose shell does not colour a listing by itself
+# (busybox, toybox, QNX): after the connect, the target is asked once, over a
+# channel of its own and without a log line, for its login shell and whether
+# its ls takes --color=auto. Only a minimal shell gets the line: bash and zsh
+# systems set an alias of their own, and keep a history the line would land
+# in. It is typed only on the first prompt, once the output has gone quiet and
+# while nothing else has been typed or sent (a command typed at once, a host
+# program's first line, a password prompt are never mixed with it); otherwise
+# not at all. Its echo is not shown: the output after it is held back until
+# the mark it prints, and only the echo is dropped. A shell that already has
+# an ls alias keeps it; the leading space keeps it out of a history that
+# honours that.
+_LS_PROBE = ('echo "$SHELL"; ls --color=auto -d / >/dev/null 2>&1 && echo ls-colour-ok; '
+             'uname -s')
+_LS_SHELLS = frozenset(("sh", "ash", "dash", "ksh", "mksh", "pdksh", "busybox", "hush"))
+_LS_MARK = b"\x1b]7719;shc\x07"     # (short: the ksh line on QNX must stay under 250)
+# The one line typed at a session's start: the ls alias and/or the Tab list's
+# prompt set-up (tab_completion.setup_part; on bash its first-word rule),
+# then the mark that ends what is not shown. Under 250 characters (a shell
+# without a line editor reads a line through the terminal's own input buffer:
+# 255 on QNX), but where the kernel is Linux (its terminal takes 4095) and on
+# bash (it reads the line with its line editor, and its rule alone is longer).
+# Over it, the line is the Tab list's set-up alone: under 250 by itself.
+_LS_PART = "alias ls >/dev/null 2>&1 || alias ls='ls --color=auto'"
+_LS_END = "printf '\\033]7719;shc\\007'"
+# ksh's own print (-n: no new line after the mark): QNX's sh is a ksh without
+# printf ("sh: printf: cannot execute"), and with no mark the line's echo used
+# to be shown after the hold's 3 s. Its error goes nowhere: a login whose
+# profile starts another shell (no print there) shows none.
+_LS_END_KSH = "print -n '\\033]7719;shc\\007' 2>/dev/null"
+_LINE_MAX = 250
+_ECHO_LEN = 10               # how much of the line's echo identifies it
+# a terminal's own answers to the shell (cursor position, who it is): not typing
+_TERMINAL_REPLY = re.compile(rb"\x1b\[[\d;?>]*[Rcn]")
+_LS_POLL_MS = 150            # how often the first prompt is looked for
+_LS_QUIET_S = 0.3            # no output for this long: the prompt is complete
+_LS_GIVE_UP_S = 10.0         # no quiet prompt by then: no line for this session
+_LS_PROMPT_END = ("$", "#", ">", "%")
+_LS_HOLD_MS = 3000           # the most the output after the line is held back
+_LS_HOLD_MAX = 64 * 1024     # ... and the most of it
+
+
+def _echo_at(held: bytes, echo: bytes) -> int:
+    """Where the start line's echo begins in *held* (-1: not there), also when
+    only its first few bytes (5 or more) have come, at the end of *held*."""
+    if not echo:
+        return -1
+    at = held.find(echo)
+    if at >= 0:
+        return at
+    for size in range(min(len(echo) - 1, len(held)), 4, -1):     # 5 bytes at least
+        if held.endswith(echo[:size]):
+            return len(held) - size
+    return -1
+
+
+def _without_echo(held: bytes, echo: bytes) -> bytes:
+    """*held* without the start line's echo (from where *echo* begins to the
+    end of that line), for output released with no mark: the line typed at
+    the session's start is never shown. The prompt line it was typed on is
+    cleared, drawn anew by what follows (the shell's next prompt)."""
+    at = _echo_at(held, echo)
+    if at < 0:
+        return held
+    end = held.find(b"\n", at)
+    if end < 0:                      # the echo has not ended: none of it is shown
+        return held[:at] + b"\r\x1b[K"
+    return held[:at] + b"\r\x1b[K" + held[end + 1:]
+
+
+# The server's own line at a login whose home folder does not exist (sshd's
+# "Could not chdir to home directory /root: No such file or directory", a
+# head unit's root): looked for only in a connection's first output, it goes
+# to the log instead of the terminal.
+_START_NOISE = re.compile(rb"(?:^|(?<=\n))Could not chdir to home directory [^\r\n]*\r*\n")
+_START_NOISE_BYTES = 4096
+_LATE_ECHO_S = 5.0           # an echo that comes after the hold is left out this long
+_LATE_ECHO_SLACK = 256       # ... and no more of the output than the line and this
+
+
+def _ls_colours_wanted(handler) -> bool:
+    """Whether the line typed at the session's start sets the ls alias."""
+    return _ls_probe(handler)[0]
+
+
+def _ls_probe(handler) -> tuple:
+    """(whether the line typed at the session's start sets the ls alias,
+    whether the target's kernel is Linux). known_os says "linux" for any
+    Unix (QNX too), whose terminal may read a line of only 255 characters."""
+    from ...gui import settings as _s
+    if not _s.get("ls_colors") or handler.known_os != "linux":
+        return False, False
+    if getattr(handler, "command_way", None) == "login":
+        return False, False              # no exec channel: a login shell per probe
+    handler._emit = lambda level, msg: None      # a check: no lines in the log
+    try:
+        result = handler.run(_LS_PROBE, timeout=4)
+    finally:
+        try:
+            del handler._emit
+        except AttributeError:
+            pass
+    value = getattr(result, "value", result)
+    lines = (getattr(value, "stdout", "") or "").splitlines()
+    shell = os.path.basename(lines[0].strip()) if lines else ""
+    wanted = "ls-colour-ok" in lines[1:] and (not shell or shell in _LS_SHELLS)
+    return wanted, any(line.strip() == "Linux" for line in lines[1:])
+
+
+class _SshConnectThread(QThread):
+    ok = Signal(object, object)     # handler, shell
+    fail = Signal(str)
+
+    def __init__(self, cfg, log_callback=None):
+        super().__init__()
+        self.cfg = cfg
+        self._log = log_callback
+        self._cancel = threading.Event()
+        self._handler = None             # ours until it is handed over (ok)
+        self.no_ssh_server_on = ""       # (see SSHConnectionError), set before fail
+        self.ls_colours = False          # the start line sets the ls alias (_LS_PART)
+        self.linux = False               # ... and the target's kernel is Linux
+        self.timings = []                # (step, seconds) of this connect, for the log
+
+    def cancel(self):
+        """The tab closed: stop connecting (within a fraction of a second), and
+        what is asked of the target after the login."""
+        self._cancel.set()
+        handler = self._handler
+        if handler is not None and self.isRunning():
+            qtutil.run_teardown(lambda: handler.disconnect(sticky=True), "stop-connect")
+
+    def run(self):
+        h = None
+        last = time.monotonic()
+
+        def step(name):
+            nonlocal last
+            now = time.monotonic()
+            self.timings.append((name, now - last))
+            last = now
+        try:
+            h = self._handler = SSHHandler(self.cfg, safe=True, quiet=True,
+                                           log_callback=self._log)
+            res = h.connect(cancel=self._cancel)
+            if isinstance(res, OperationResult) and not res.success:
+                self.no_ssh_server_on = getattr(res.error, "no_ssh_server_on", "")
+                self.fail.emit(str(res.error)); return
+            step("sign-in")
+            sh = h.open_shell()
+            shell = sh.value if isinstance(sh, OperationResult) else sh
+            step("shell")
+            # Probe the remote OS HERE: it costs one or two round trips, and the
+            # welcome banner and the Logs tab then read the cached answer instead
+            # of running commands on the GUI thread.
+            try:
+                h.detect_os()
+            except Exception:
+                pass
+            step("system check")
+            try:
+                self.ls_colours, self.linux = _ls_probe(h)
+            except Exception:
+                self.ls_colours = self.linux = False
+            step("ls check")
+            self._handler = None
+            self.ok.emit(h, shell)
+        except Exception as exc:
+            if h is not None:
+                try:
+                    h.disconnect()
+                except Exception:
+                    pass
+            self.fail.emit(f"{type(exc).__name__}: {exc}")
+
+
+def _stop_connect(thread) -> None:
+    """Ask a connect thread whose tab is closing to stop (a serial port's open
+    has no such thing: it is quick)."""
+    cancel = getattr(thread, "cancel", None)
+    if cancel is not None:
+        try:
+            cancel()
+        except RuntimeError:             # its C++ side is gone: it has ended
+            pass
+
+
+def _address(session: dict) -> str:
+    """user@host:port of an SSH session (or of the machine a serial port is on)."""
+    s = session or {}
+    host = s.get("host") or ""
+    user = s.get("user") or ""
+    where = f"{host}:{s.get('port', 22)}"
+    return f"{user}@{where}" if user else where
+
+
+class SshSessionWidget(StripPage):
+    session_kind = "ssh"
+    log = Signal(str)
+    connected = Signal(bool, str)        # ok, message  -> main window status
+    ssh_setup_asked = Signal(str, dict)  # a PC without an SSH server, its login
+    failed = Signal(str)                 # error message -> main window status
+    notify = Signal(str, str)            # text, kind   -> main window toast
+
+    def __init__(self, session: dict, password: str, jump_password: str, parent=None):
+        super().__init__(parent)
+        self.session = session
+        self.handler = None
+        self.shell = None
+        self.reader = None
+        self._ct = None
+        self._closed = False
+
+        # the pages (Terminal | File transfer | Logs, and more File transfer pages) down the page
+        # bar on the left; the pages' own tab bar is hidden
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
+        self.inner = PageTabs()
+        self.inner.currentChanged.connect(self._on_inner_tab)
+        self.page_bar = PageBar(self.inner)
+        self.page_bar.page_middle_clicked.connect(self._close_page_at)
+        self.page_bar.page_context_menu.connect(self._page_menu)
+        self.page_bar.reconnect_clicked.connect(self._manual_reconnect)
+        lay.addWidget(self.page_bar)
+        lay.addWidget(self.inner, 1)
+        self.status = QLabel(f"{_address(session)}  ·  connecting…")
+        self.status.setObjectName("pageStatus")
+
+        # --- Terminal page (its row of buttons + VT100) ---
+        term_page = self.term_page = QWidget()
+        tlay = QVBoxLayout(term_page); tlay.setContentsMargins(0, 0, 0, 0)
+        tlay.setSpacing(0)
+        self.toolbar, quick = page_row()
+        quick.addWidget(row_label("Quick"))
+        cmds = [c.strip() for c in (session.get("quick_cmds") or "").split(",")
+                if c.strip()] or ["slog2info", "journalctl", "dmesg", "ls", "ps"]
+        for cmd in cmds:
+            b = quick_button(cmd, f"Send: {cmd}")
+            b.clicked.connect(lambda _=False, c=cmd: self._send_cmd(c))
+            quick.addWidget(b)
+        quick.addWidget(row_separator())
+        ctrlc = row_button("Ctrl-C", "stop", "on-danger", role="danger",
+                           tip="Send Ctrl-C (interrupt the running command)")
+        ctrlc.clicked.connect(self._interrupt)
+        quick.addWidget(ctrlc)
+        quick.addWidget(row_separator())
+        paste = row_button("Paste", "paste", "blue", "Paste the clipboard into the terminal")
+        paste.clicked.connect(lambda: (self.term.paste_clipboard(), self.term.setFocus()))
+        clr = row_button("Clear", "eraser", "amber",
+                         "Clear the screen (what was on it stays in the scrollback)")
+        clr.clicked.connect(lambda: (self.term.clear(), self.term.setFocus()))
+        copy_all = row_button("Copy all", "copy", "blue",
+                              "Copy all of this terminal's output to the clipboard")
+        copy_all.clicked.connect(lambda: self.term.copy_all())
+        save = row_button("Save output", "save", "teal", "Save all of this terminal's output…")
+        save.clicked.connect(lambda: self.term._save_output())
+        quick.addWidget(paste); quick.addWidget(clr); quick.addWidget(copy_all)
+        quick.addWidget(save)
+        quick.addStretch(1)
+        quick.addWidget(self.status)
+        tlay.addWidget(self.toolbar)
+        self.setup_bar = SetupBar()
+        self.setup_bar.asked.connect(self._ask_ssh_setup)
+        tlay.addWidget(self.setup_bar)
+        # A real, native VT100 terminal: click in it and type — keystrokes,
+        # arrows, Tab-completion, Ctrl-C, paste etc. all go straight to the PTY.
+        self.term = Vt100Terminal(send_fn=self._send)
+        self.term.resized.connect(self._on_term_resize)
+        tlay.addWidget(self.term, 1)
+        self.inner.addTab(term_page, "Terminal")
+
+        # --- SFTP tab (filled after connect) ---
+        # more file browsers on the connection, opened by "New tab" (closable)
+        self._more_files = []
+        self._files_opened = 1
+        self.sftp_page = QWidget()
+        QVBoxLayout(self.sftp_page).addWidget(QLabel("Connecting…"))
+        self.inner.addTab(self.sftp_page, FILES_PAGE)
+
+        # --- Logs tab ---
+        self.logs_tab = LogsTab(session.get("log_cmd") or "")
+        self.inner.addTab(self.logs_tab, "Logs")
+
+        self._cfg = config_from_session(session, password, jump_password)
+        self._engine_log = _EngineLog(self.log, session.get("name", ""))
+        self._write_gate = qtutil.SignalGate(self.log)   # the writer thread's errors
+        self._writer = None
+        self._user_closed = False          # set in close_session -> no auto-reconnect
+        self._reconnecting = False
+        self._reconnect_until = 0.0
+        self._connected_at = 0.0           # time.monotonic() of the last connect
+        self._quick_drops = 0              # connections in a row that died at once
+        self._ls_hold = None               # output held back after the start line
+        self._ls_wanted = False            # the start line sets the ls alias (_LS_PART)
+        self._ls_linux = False             # the target's kernel is Linux (a long line fits)
+        self._line_echo = b""              # how the start line's echo begins
+        self._ls_input_seen = False        # typed or sent since this connection opened
+        self._start_noise = 0              # bytes of the first output still looked at
+        self._late_echo = None             # (echo, until, dropping, budget): _drop_late_echo
+        self._line_len = 0                 # the start line's length
+        self._opened_at = None             # time.monotonic() the connect started
+        self._ls_last_output = 0.0
+        self._ls_waiting_since = None      # looking for the first prompt since
+        self._tabs = None                  # Tab completion (see tab_completion.py)
+        self.term.on_reconnect = self._manual_reconnect   # Shift+R when disconnected
+        self._connecting = True            # the first connect: until it is through or failed
+        self._sync_reconnect()
+        self._connect()
+
+    def _log_timings(self, timings):
+        """One line in the log: where the time to open the session went."""
+        if not timings or self._opened_at is None:
+            return
+        total = time.monotonic() - self._opened_at
+        steps = ", ".join(f"{name} {seconds:.2f} s" for name, seconds in timings)
+        self.log.emit(f"[INFO] {self.session.get('name', '')}: open in {total:.2f} s "
+                      f"({steps})")
+
+    def _ask_ssh_setup(self, host):
+        self.ssh_setup_asked.emit(host, login_for(self._cfg, host))
+
+    def _connect(self):
+        self._opened_at = time.monotonic()
+        self.setup_bar.offer("")
+        # (the previous attempt has finished; parking is only a safety net)
+        qtutil.park_thread(self._ct, orphan={"ok": lambda h, _shell: _close_handler(h)})
+        self._ct = _SshConnectThread(self._cfg, self._engine_log)
+        self._ct.ok.connect(self._on_connected)
+        self._ct.fail.connect(self._on_reconnect_fail if self._reconnecting
+                              else self._on_fail)
+        self._ct.start()
+
+    def _sync_reconnect(self):
+        """Reconnect in the strip: not while a connect is under way."""
+        self.page_bar.set_reconnect_state(True, not (self._connecting or self._reconnecting
+                                                     or self._user_closed))
+
+    # ---- the line typed at the session's start (see _LS_MARK) ----
+    def _start_ls_line(self):
+        """Look for the first prompt; the line goes out on it, or never."""
+        self._ls_waiting_since = time.monotonic()
+        timer = getattr(self, "_ls_timer", None)
+        if timer is None:
+            timer = self._ls_timer = QTimer(self)
+            timer.setInterval(_LS_POLL_MS)
+            timer.timeout.connect(self._ls_try_send)
+        timer.start()
+
+    def _stop_ls_line(self):
+        timer = getattr(self, "_ls_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._ls_waiting_since = None
+
+    def _ls_try_send(self):
+        since = getattr(self, "_ls_waiting_since", None)
+        now = time.monotonic()
+        if (since is None or self._closed or self._writer is None or self.reader is None
+                or self._ls_input_seen or now - since > _LS_GIVE_UP_S):
+            self._stop_ls_line()
+            return
+        if now - self._ls_last_output < _LS_QUIET_S or not self._at_first_prompt():
+            return
+        if self._opened_at is not None:      # (once per connection: the log's timings)
+            self.log.emit(f"[INFO] {self.session.get('name', '')}: first prompt "
+                          f"{self._ls_last_output - self._opened_at:.2f} s after the start")
+            self._opened_at = None
+        tabs = self._tabs
+        tab_part = tabs.setup_part() if tabs is not None else ""
+        if tab_part is None:
+            return                       # the Tab list's probe has not answered yet
+        parts = [part for part in ((_LS_PART if self._ls_wanted else ""), tab_part) if part]
+        end = _LS_END_KSH if getattr(tabs, "kind", None) == "ksh" else _LS_END
+        if (len(" " + "; ".join(parts + [end]) + "\r") > _LINE_MAX and len(parts) > 1
+                and not self._ls_linux and getattr(tabs, "kind", None) != "bash"):
+            parts = [tab_part]           # (the shorter line: the Tab list's set-up)
+        self._stop_ls_line()
+        if not parts:
+            return
+        # a leading space: shells that honour it keep the line out of their history
+        line = (" " + "; ".join(parts + [end]) + "\r").encode()
+        self._line_echo = line[:_ECHO_LEN]
+        self._line_len = len(line)
+        hold = self._ls_hold = (bytearray(), time.monotonic())
+        self._writer.send(line)                  # (not _send: that is the user's input)
+        if tabs is not None and tab_part:
+            tabs.setup_sent()
+        # (this hold's own: after a reconnect, another hold may be running)
+        qtutil.single_shot(_LS_HOLD_MS, self, lambda: self._release_ls_hold(hold))
+
+    def _at_first_prompt(self) -> bool:
+        """The cursor sits right after a prompt on the main screen."""
+        screen = self.term.screen
+        try:
+            if screen.in_alt_screen:
+                return False
+            cursor = screen.cursor
+            row = screen.row_text(len(screen.history.top) + cursor.y)
+        except Exception:
+            return False
+        before, after = row[:cursor.x].rstrip(), row[cursor.x:]
+        return bool(before) and before.endswith(_LS_PROMPT_END) and not after.strip()
+
+    def _shown_output(self, reader):
+        """*reader*'s output as the terminal shows it: while the ls line runs,
+        held back until its mark, which ends what is not shown."""
+        def pull(maxn=262144):
+            data = reader.pull(maxn)
+            if data:
+                self._ls_last_output = time.monotonic()
+                if self._start_noise > 0 and reader is self.reader:
+                    data = self._drop_start_noise(data)
+            if self._ls_hold is None or reader is not self.reader:
+                if self._late_echo is not None and data and reader is self.reader:
+                    data = self._drop_late_echo(data)
+                return data
+            held, _since = self._ls_hold
+            held += data
+            mark = held.find(_LS_MARK)
+            if mark >= 0:
+                self._ls_hold = None
+                after = bytes(held[mark + len(_LS_MARK):])
+                echo = held.find(self._line_echo, 0, mark) if self._line_echo else -1
+                if echo < 0:                 # no echo to drop: all but the mark
+                    return bytes(held[:mark]) + after
+                # only the echo goes (what came before it is shown); the prompt
+                # line it was typed on is drawn anew by the shell's next
+                # prompt, which follows the mark
+                return bytes(held[:echo]) + b"\r\x1b[K" + after
+            if len(held) > _LS_HOLD_MAX:
+                self._ls_hold = None
+                return bytes(held)
+            return b""
+        return pull
+
+    def _drop_start_noise(self, data: bytes) -> bytes:
+        """*data*, from a connection's first output, without the server's
+        "Could not chdir to home directory" line (see _START_NOISE)."""
+        self._start_noise -= len(data)
+        found = _START_NOISE.search(data)
+        if found is None:
+            return data
+        self._start_noise = 0            # (once per connection)
+        said = found.group().decode("utf-8", "replace").strip()
+        self.log.emit(f"[INFO] {self.session.get('name', '')}: the server said: {said}")
+        return data[:found.start()] + data[found.end():]
+
+    def _show_held_output(self):
+        """The connection ends or is replaced: what the start line held back is
+        shown once the output still on its way has gone through the hold (in
+        order, the line's echo still dropped if its mark comes), and before
+        any notice that follows."""
+        hold = self._ls_hold
+        if hold is not None:
+            self.term.after_output(lambda: self._release_ls_hold(hold))
+
+    def _release_ls_hold(self, hold=None):
+        """No mark in time (a shell that ran the line otherwise), or the
+        connection ended: what was held is shown as it came. *hold*: only that
+        hold (the timer of a line typed on an earlier connection does nothing)."""
+        if hold is not None and self._ls_hold is not hold:
+            return
+        hold, self._ls_hold = self._ls_hold, None
+        if hold is None or self._closed:
+            return
+        held, echo = bytes(hold[0]), self._line_echo
+        at = _echo_at(held, echo)
+        if echo and (at < 0 or held.find(b"\n", at) < 0):
+            # the echo has not come (a slow target), or not to its end: it is
+            # still left out when it comes, for a while (see _drop_late_echo)
+            budget = self._line_len + _LATE_ECHO_SLACK - (len(held) - at if at >= 0 else 0)
+            self._late_echo = (echo, time.monotonic() + _LATE_ECHO_S, at >= 0, budget)
+        if held:
+            # (through the Tab list's filter; the line's echo is never shown)
+            self.term.feed_output(_without_echo(held, echo))
+
+    def _drop_late_echo(self, data: bytes) -> bytes:
+        """*data* without the start line's echo that came after its hold
+        ended: from where it begins to the end of its line (no more than the
+        line's own length and a little: output that never ends a line, a
+        program in raw mode, is shown)."""
+        echo, until, dropping, budget = self._late_echo
+        if time.monotonic() > until:
+            self._late_echo = None
+            return data
+        head = b""
+        if not dropping:
+            at = _echo_at(data, echo)
+            if at < 0:
+                return data
+            head, data = data[:at] + b"\r\x1b[K", data[at:]
+        end = data.find(b"\n")
+        if (len(data) if end < 0 else end) > budget:
+            self._late_echo = None       # too long for the echo: not the echo
+            return head + data
+        if end < 0:                      # its line goes on in the next output
+            self._late_echo = (echo, until, True, budget - len(data))
+            return head
+        self._late_echo = None
+        return head + data[end + 1:]
+
+    def _drop_reader(self):
+        """Stop the current reader without waiting on the GUI thread. It is
+        parked, so it can finish on its own and is never destroyed mid-run."""
+        reader, self.reader = self.reader, None
+        if reader is not None:
+            reader.stop()
+            qtutil.park_thread(reader)
+
+    def _drop_writer(self):
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            writer.close()
+
+    def _on_write_error(self, exc):
+        self._write_gate.emit(f"[ERROR] send: {exc}")    # (on the writer thread)
+
+    def _on_connected(self, handler, shell):
+        if self._closed:                   # the tab was closed while connecting
+            _close_handler(handler)
+            return
+        # re-entrant: this also runs on a successful auto/Shift+R reconnect, so
+        # tear down the previous connection's pieces first.
+        was_reconnect = self._reconnecting
+        self._reconnecting = self._connecting = False
+        self._sync_reconnect()
+        self._reconnect_until = 0.0
+        self._connected_at = time.monotonic()
+        self.term.reconnect_armed = False
+        self._release_ls_hold()          # (the previous connection's: before its end)
+        self._drop_reader()
+        self._drop_writer()
+        previous = self.handler
+        self.handler = handler
+        self.shell = shell
+        if previous is not None and previous is not handler:
+            # a reconnect made a NEW handler; the old one (and its jump host
+            # connection) used to be left open for the life of the app
+            _close_handler(previous, self.logs_tab.end_stream())
+        if shell is None:
+            self._on_fail("Connected, but the interactive shell could not open.")
+            return
+        host = self.session.get("host")
+        os_name = getattr(handler, "known_os", "") or ""
+        self.status.setText("  ·  ".join(x for x in (
+            _address(self.session), os_name, f"connected {time.strftime('%H:%M')}") if x))
+        self.log.emit(f"[OK] {self.session['name']}: "
+                      f"{'reconnected' if was_reconnect else 'connected'}")
+        if was_reconnect:
+            self.term.notice(b"\r\n\x1b[32m[reconnected]\x1b[0m\r\n")
+        else:
+            self._welcome_banner()
+        chan = shell.channel
+        chan.settimeout(0.1)               # the reader's; the writer copes with it
+        # keystrokes, pastes and resizes go out on a thread of their own
+        self._writer = Writer(_channel_writer(chan), on_error=self._on_write_error,
+                              name="ssh-input")
+        self.reader = ReaderThread(_channel_reader(chan))
+        self.reader.closed.connect(self._on_disconnected)
+        self.reader.start()
+        # the GUI drains on a timer, and is told when output had to be skipped
+        self._ls_input_seen = False
+        self._ls_last_output = time.monotonic()
+        self._start_noise = _START_NOISE_BYTES
+        self._late_echo = None
+        self._stop_ls_line()
+        self.term.set_source(self._shown_output(self.reader), self.reader.take_dropped)
+        probe = self.sender() if hasattr(self.sender(), "ls_colours") else self._ct
+        self._ls_wanted = bool(getattr(probe, "ls_colours", False))
+        self._ls_linux = bool(getattr(probe, "linux", False))
+        self._log_timings(getattr(probe, "timings", None))
+        self._start_ls_line()            # (the ls alias, the Tab list's set-up, or nothing)
+        # (before connected: what a host sends from that signal counts as typed,
+        # and no setup line goes in after it)
+        self._start_tab_completion(handler)
+        # only now: a host that sends its first line from this signal (as
+        # EMBEDDING.md shows) had it dropped while there was no writer yet
+        self.connected.emit(True, f"{'Reconnected' if was_reconnect else 'Connected'} to {host}")
+        # keyboard Ctrl-C should also drop the buffered flood, not just the button
+        self.term.on_interrupt = lambda: self.reader.flush() if self.reader else None
+        self._on_term_resize(self.term.cols, self.term.rows)
+
+        # focus the working terminal FIRST so an SFTP hiccup can't steal it
+        self.logs_tab.set_handler(handler)
+        self.inner.setCurrentIndex(0)
+        split_view.focus_terminal(self)
+
+        # populate the SFTP tab — never let an SFTP error break the session
+        rebind = getattr(self.sftp_page, "rebind", None)
+        if callable(rebind):
+            # a reconnect: the browsers keep their queues, transfer history and
+            # open editors, and just carry on over the new connection
+            for page in [self.sftp_page, *self._more_files]:
+                try:
+                    page.rebind(handler)
+                except Exception as exc:
+                    self.log.emit(f"[ERROR] SFTP browser: {exc}")
+            return
+        try:
+            browser = FileBrowser(handler)        # local | remote + transfers
+            browser.log.connect(self.log)
+            browser.notify.connect(self.notify)
+            browser.new_tab_requested.connect(self.add_files_tab)
+            idx = self.inner.indexOf(self.sftp_page)
+            self.inner.removeTab(idx)
+            self._discard_sftp_page()
+            self.sftp_page = browser
+            self.inner.insertTab(idx, browser, FILES_PAGE)
+        except Exception as exc:
+            self.log.emit(f"[ERROR] SFTP browser unavailable: {exc}")
+
+    def add_files_tab(self, remote_dir=".", local_dir=None):
+        """Another file browser on this connection (its New tab button), in
+        *remote_dir* and *local_dir*, as a tab of its own with a close button.
+        Returns it (None if there is no connection)."""
+        if self._closed or self.handler is None:
+            return None
+        try:
+            browser = FileBrowser(self.handler, local_start=local_dir or "",
+                                  remote_start=remote_dir or ".", save_start=False)
+        except Exception as exc:
+            self.log.emit(f"[ERROR] SFTP browser unavailable: {exc}")
+            return None
+        browser.log.connect(self.log)
+        browser.notify.connect(self.notify)
+        browser.new_tab_requested.connect(self.add_files_tab)
+        self._more_files.append(browser)
+        self._files_opened += 1
+        # before Logs (its stand-in while Logs is in a split keeps its place)
+        at = next((i for i in range(self.inner.count()) if self.inner.tabText(i) == "Logs"),
+                  self.inner.indexOf(self.logs_tab))
+        index = self.inner.insertTab(at if at >= 0 else self.inner.count(), browser,
+                                     f"{FILES_PAGE} {self._files_opened}")
+        close = QToolButton()
+        close.setObjectName("innerTabClose")
+        close.setIcon(glyphs.close_icon())
+        close.setAutoRaise(True)
+        close.setFixedSize(18, 18)
+        close.setFocusPolicy(Qt.NoFocus)
+        close.setToolTip("Close this file browser")
+        close.clicked.connect(lambda: self.close_files_tab(browser))
+        self.inner.tabBar().setTabButton(index, QTabBar.RightSide, close)
+        self.inner.setCurrentIndex(index)
+        return browser
+
+    def close_files_tab(self, browser, ask=True) -> bool:
+        """Close a file browser opened by New tab — asking first while it still
+        has transfers to finish (closing cancels them)."""
+        if browser not in self._more_files:
+            return False
+        if ask and browser.transferring and QMessageBox.question(
+                self, "Close file browser",
+                "This file browser is still transferring files.\n\n"
+                "Close it and cancel the transfers?") != QMessageBox.Yes:
+            return False
+        if browser not in self._more_files:      # the session closed meanwhile
+            return False
+        split_view.give_back(self, browser)      # out of the Split tab first
+        self._more_files.remove(browser)
+        try:
+            browser.close_browser()
+        except Exception:
+            pass
+        index = self.inner.indexOf(browser)
+        if index >= 0:
+            self.inner.removeTab(index)
+        browser.setParent(None)
+        browser.deleteLater()
+        return True
+
+    def _discard_sftp_page(self):
+        """Close and delete the page that is being replaced (removeTab only
+        hides it — on every reconnect one more browser used to be left behind)."""
+        old = self.sftp_page
+        closer = getattr(old, "close_browser", None)
+        if closer is not None:
+            try:
+                closer()
+            except Exception:
+                pass
+        old.setParent(None)
+        old.deleteLater()
+
+    def _on_disconnected(self):
+        # the reader signals this when the channel ends: either the remote shell
+        # ended (exit / logout, or an account whose shell quits at once) — then
+        # it stays down until Shift+R — or the link died, and it reconnects
+        # automatically for ~30 s
+        if self._user_closed or self._reconnecting:
+            return
+        self._show_held_output()         # (what came before the end, shown first)
+        status = self._exit_status()
+        if status is not None:
+            self._on_shell_ended(status)
+            return
+        self.connected.emit(False, f"Disconnected from {self.session.get('host')}")
+        # a connection that dies right after it opened would otherwise be
+        # retried in a tight connect / drop loop
+        lived = time.monotonic() - self._connected_at
+        self._quick_drops = self._quick_drops + 1 if lived < _QUICK_DROP else 0
+        delay = min(_MAX_BACKOFF, 2.0 ** self._quick_drops) if self._quick_drops else 0.0
+        self._start_reconnect(delay=delay)
+
+    def _exit_status(self):
+        """The shell's exit status (-1 if none came) when the remote shell ended
+        on its own, or None when the link died and it should reconnect.
+
+        Decided on the TRANSPORT, not the channel: when the connection dies,
+        paramiko closes every channel and sets its exit status event too (with
+        status -1), so "the channel has an exit status" was true for a VPN drop
+        or a reboot as well, and nothing reconnected. With the transport still
+        up, the shell itself ended (exit, logout, an account whose shell quits)."""
+        chan = getattr(self.shell, "channel", None)
+        if chan is None:
+            return None
+        try:
+            transport = chan.get_transport()
+            alive = transport is not None and transport.is_active()
+        except Exception:
+            alive = False
+        if not alive:
+            return None
+        try:
+            return chan.exit_status if chan.exit_status_ready() else -1
+        except Exception:
+            return -1
+
+    def _on_shell_ended(self, status):
+        host = self.session.get("host")
+        self._quick_drops = 0
+        self.status.setText(f"Session ended — {host}")
+        how = f" (exit status {status})" if status not in (None, -1) else ""
+        self.term.notice(f"\r\n\x1b[33m[the remote shell ended{how}]"
+                         f"\x1b[0m  press \x1b[1mShift+R\x1b[0m to reconnect\r\n"
+                         .encode("utf-8"))
+        self.term.reconnect_armed = True
+        self.log.emit(f"[INFO] {self.session.get('name')}: the remote shell ended{how}")
+        self.connected.emit(False, f"Session ended on {host}")
+
+    def _start_reconnect(self, window: float = 30.0, delay: float = 0.0):
+        self._show_held_output()         # (before the notice; once only)
+        self._reconnecting = True
+        self._sync_reconnect()
+        self.term.reconnect_armed = False
+        self._reconnect_until = time.time() + delay + window
+        self.status.setText("Connection lost — reconnecting…")
+        wait = f" in {delay:.0f}s, then" if delay else ""
+        self.term.notice(f"\r\n\x1b[33m[connection lost — reconnecting{wait} for "
+                         f"{window:.0f}s…]\x1b[0m\r\n".encode("utf-8"))
+        if delay:
+            # the tab as context: closed and deleted meanwhile, it does not run
+            qtutil.single_shot(int(delay * 1000), self, self._try_reconnect)
+        else:
+            self._try_reconnect()
+
+    def _try_reconnect(self):
+        if self._reconnecting and not self._user_closed:
+            self._connect()      # fail routes to _on_reconnect_fail while reconnecting
+
+    def _on_reconnect_fail(self, msg):
+        if self._user_closed:
+            return
+        if time.time() < self._reconnect_until:
+            self.term.notice(b".")                       # progress dots
+            qtutil.single_shot(3000, self, self._try_reconnect)
+            return
+        # window elapsed -> stop and let the user retry with Shift+R
+        self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
+        self._reconnecting = False
+        self._sync_reconnect()
+        self.status.setText("SSH connection closed")
+        self.term.notice("\r\n\x1b[31m[SSH connection closed]\x1b[0m  press "
+                         "\x1b[1mShift+R\x1b[0m to reconnect\r\n".encode("utf-8"))
+        self.term.reconnect_armed = True
+        split_view.focus_terminal(self)
+        self.connected.emit(False, f"SSH connection closed: {self.session.get('host')}")
+
+    def _manual_reconnect(self):
+        if self._user_closed or self._reconnecting:
+            return
+        self.term.reconnect_armed = False
+        self._quick_drops = 0              # asked for: no back-off
+        self._show_held_output()           # (before the notice)
+        self.term.notice("\r\n\x1b[33m[reconnecting…]\x1b[0m\r\n".encode("utf-8"))
+        self._start_reconnect()
+
+    def _on_fail(self, msg):
+        self._connecting = False
+        self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
+        self._sync_reconnect()
+        self.status.setText("Connect failed")
+        self.term.notice(f"\r\n\x1b[31m[connect failed]\x1b[0m {msg}\r\n".encode())
+        self.log.emit(f"[ERROR] {self.session['name']}: {msg}")
+        self.failed.emit(f"{self.session.get('name')}: {msg}")
+
+    def _start_tab_completion(self, handler):
+        """NikShBridge's Tab list for this shell (a new one on a reconnect);
+        never on a Windows target, whose shells keep their own Tab."""
+        self._stop_tab_completion()
+        if (getattr(handler, "known_os", "") or "") == "windows":
+            return
+        from .tab_completion import TabCompleter
+        # (its prompt set-up goes out in the line typed at the session's start)
+        self._tabs = TabCompleter(self.term, handler, self._send)
+
+    def _stop_tab_completion(self):
+        tabs, self._tabs = self._tabs, None
+        if tabs is not None:
+            tabs.close()
+
+    def _send(self, data: bytes):
+        """Queue input for the shell; never blocks. Ctrl-C is an interrupt: what
+        is still queued (the rest of a paste) is dropped and it goes first."""
+        writer = self._writer
+        if writer is None:
+            return
+        if not _TERMINAL_REPLY.fullmatch(data):
+            self._ls_input_seen = True       # typed: the start line is not typed now
+        if self._tabs is not None:
+            self._tabs.sent(data)
+        if data == b"\x03":
+            writer.interrupt(data)
+        else:
+            writer.send(data)
+
+    def _send_cmd(self, command: str):
+        """Used by the one-click Quick buttons (slog2info/journalctl/…)."""
+        self._send((command + "\n").encode("utf-8"))
+        self.term.setFocus()
+
+    def _welcome_banner(self):
+        """The intro, in the terminal on first connect: three lines, a frame
+        with the session's kind, name, address, OS and jump host (see intro.py)."""
+        # the connect thread already probed the OS; this never hits the network
+        osname = getattr(self.handler, "known_os", "") or ""
+        self.term.notice(intro.build(intro.ssh_chips(self.session, osname),
+                                     self.term.cols).encode("utf-8"))
+
+    # ---- the page bar ----
+    def _close_page_at(self, index):
+        """A middle click on a page: closes it if it is a file browser opened
+        by New tab (the others stay)."""
+        page = split_view.real_page(self, self.inner.widget(index))
+        if page in self._more_files:
+            self.close_files_tab(page)
+
+    def _page_menu(self, index, pos):
+        page = split_view.real_page(self, self.inner.widget(index))
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.addAction(glyphs.icon("plus", "blue"), "New file transfer page",
+                       lambda: self.add_files_tab()).setEnabled(self.handler is not None)
+        if page in self._more_files:
+            menu.addAction(glyphs.close_icon(), "Close this file browser",
+                           lambda: self.close_files_tab(page))
+        menu.exec(pos)
+
+    def set_compact(self, compact: bool) -> None:
+        """View › Layout: Compact (icons only, slimmer rows) or Standard."""
+        self.page_bar.set_compact(compact)
+        set_row_compact(self.toolbar, compact)
+        for page in [self.sftp_page, *self._more_files]:
+            setter = getattr(page, "set_compact", None)
+            if callable(setter):
+                setter(compact)
+
+    def _interrupt(self):
+        """Send Ctrl-C to the shell and immediately drop the buffered backlog, so
+        a flood (slog2info -w / journalctl -f) stops on screen at once instead of
+        trickling for seconds. Then refocus so the prompt + keyboard return."""
+        self._send(b"\x03")
+        try:
+            if self.reader:
+                self.reader.flush()        # discard not-yet-shown flood
+        except Exception:
+            pass
+        self.term.setFocus()
+
+    def _on_term_resize(self, cols, rows):
+        # a window-change request is an SSH message like any other: it waits for
+        # a rekey just the same, so it goes through the writer (latest size only)
+        shell, writer = self.shell, self._writer
+        if shell is not None and writer is not None:
+            writer.call(lambda: shell.resize(cols, rows), key="resize")
+
+    def _on_inner_tab(self, index):
+        # keep the terminal focused so keystrokes reach the shell
+        if self.inner.tabText(index) == "Terminal":
+            split_view.focus_terminal(self)
+
+    def close_session(self):
+        """Shut the session down. Never waits on the GUI thread, and leaves
+        nothing that could call back into this widget (it is deleted next)."""
+        if self._closed:
+            return
+        self._closed = True
+        self._engine_log.close()          # the handler outlives us on a teardown thread
+        self._write_gate.close()
+        self._user_closed = True          # stop any auto-reconnect
+        self._reconnecting = False
+        # a connect still in flight is stopped (to a machine that does not
+        # answer it went on for its whole timeout, every retry, and a host
+        # program that quit meanwhile was aborted by Qt); if it got through
+        # anyway, what it opened is closed
+        _stop_connect(self._ct)
+        qtutil.park_thread(self._ct, orphan={"ok": lambda h, _shell: _close_handler(h)})
+        logs = ()
+        try:
+            logs = self.logs_tab.close_tab()
+        except Exception:
+            pass
+        self._stop_tab_completion()
+        self._drop_reader()
+        self._drop_writer()
+        closer = getattr(self.sftp_page, "close_browser", None)
+        if closer is not None:
+            try:
+                closer()
+            except Exception:
+                pass
+        for page in self._more_files:
+            try:
+                page.close_browser()
+            except Exception:
+                pass
+        self._more_files = []
+        try:
+            self.term.cleanup()
+        except Exception:
+            pass
+        handler, self.handler, self.shell = self.handler, None, None
+        _close_handler(handler, logs)
+
+
+class _SerialConnectThread(QThread):
+    ok = Signal(object)
+    fail = Signal(str)
+
+    def __init__(self, device, baud):
+        super().__init__()
+        self.device, self.baud = device, baud
+
+    def run(self):
+        try:
+            # a short read timeout: the reader asks for whatever has arrived, and
+            # this bounds how long it takes to notice the tab was closed
+            h = SerialHandler(self.device, baudrate=self.baud, safe=True,
+                              quiet=True, timeout=0.1)
+            res = h.open()
+            if isinstance(res, OperationResult) and not res.success:
+                self.fail.emit(str(res.error)); return
+            self.ok.emit(h)
+        except Exception as exc:
+            self.fail.emit(f"{type(exc).__name__}: {exc}")
+
+
+class _SerialSshConnectThread(QThread):
+    """Connect the SSH handler and check whether the target serial port is busy
+    (so the GUI can ask before forcibly taking it). Serial-over-SSH then runs a
+    native bridge channel via handler.serial_bridge()."""
+    ok = Signal(object, bool)       # handler, busy
+    fail = Signal(str)
+
+    def __init__(self, cfg, device, log_callback=None):
+        super().__init__()
+        self.cfg = cfg
+        self.device = device
+        self._log = log_callback
+        self._cancel = threading.Event()
+        self._handler = None             # ours until it is handed over (ok)
+        self.no_ssh_server_on = ""       # (see SSHConnectionError), set before fail
+
+    def cancel(self):
+        """The tab closed: stop connecting (within a fraction of a second), and
+        what is asked of the target after the login."""
+        self._cancel.set()
+        handler = self._handler
+        if handler is not None and self.isRunning():
+            qtutil.run_teardown(lambda: handler.disconnect(sticky=True), "stop-connect")
+
+    def run(self):
+        h = None
+        try:
+            h = self._handler = SSHHandler(self.cfg, safe=True, quiet=True,
+                                           log_callback=self._log)
+            res = h.connect(cancel=self._cancel)
+            if isinstance(res, OperationResult) and not res.success:
+                self.no_ssh_server_on = getattr(res.error, "no_ssh_server_on", "")
+                self.fail.emit(str(res.error)); return
+            busy = False
+            try:
+                busy = bool(h.serial_in_use(self.device, mode="auto"))
+            except Exception:
+                busy = False
+            self._handler = None
+            self.ok.emit(h, busy)
+        except Exception as exc:
+            if h is not None:
+                try:
+                    h.disconnect()
+                except Exception:
+                    pass
+            self.fail.emit(f"{type(exc).__name__}: {exc}")
+
+
+class SerialSessionWidget(StripPage):
+    session_kind = "serial"
+    log = Signal(str)
+    connected = Signal(bool, str)
+    failed = Signal(str)
+    ssh_setup_asked = Signal(str, dict)
+
+    def __init__(self, session: dict, password: str = "", jump_password: str = "",
+                 parent=None):
+        super().__init__(parent)
+        self.session = session
+        self.password = password
+        self.jump_password = jump_password
+        self.via_ssh = bool(session.get("via_ssh"))
+        self.handler = None
+        self.shell = None
+        self.reader = None
+        self.bridge_chan = None        # raw SSH channel for native serial-over-SSH
+        self._jobs: set = set()        # worker threads (bridge open)
+        self._closed = False
+        self._released = False         # its port is another program's for now (release_port)
+        self._freeing = []             # … and still being closed: who waits for that
+        self._reopen = False           # … and wanted back as soon as that is done
+        self._engine_log = _EngineLog(self.log, session.get("name", ""))
+        self._write_gate = qtutil.SignalGate(self.log)   # the writer thread's errors
+        self._writer = None            # sends keystrokes / pastes off the GUI thread
+
+        # its one page, Terminal, on the page bar at the left
+        lay = QHBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
+        self.page_bar = PageBar(page=("Terminal", "terminal", "teal"))
+        lay.addWidget(self.page_bar)
+        # the page: its row of buttons over the terminal (a split view lends it)
+        self.term_page = QWidget()
+        body = QVBoxLayout(self.term_page); body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        lay.addWidget(self.term_page, 1)
+        dev = session.get("device") or ("/dev/ser1" if self.via_ssh else "COM5")
+        self.status = QLabel(f"{dev}  ·  opening…")
+        self.status.setObjectName("pageStatus")
+        # its row of buttons (NO input box) — this is a native terminal: click
+        # in it and type directly; keystrokes go straight to the port.
+        self.toolbar, crow = page_row()
+        ctrlc = row_button("Ctrl-C", "stop", "on-danger", role="danger",
+                           tip="Send Ctrl-C (0x03) to the port to interrupt a running command")
+        ctrlc.clicked.connect(self._interrupt)
+        crow.addWidget(ctrlc)
+        crow.addWidget(row_separator())
+        paste = row_button("Paste", "paste", "blue", "Paste the clipboard to the port")
+        paste.clicked.connect(lambda: (self.term.paste_clipboard(), self.term.setFocus()))
+        clr = row_button("Clear", "eraser", "amber",
+                         "Clear the screen (what was on it stays in the scrollback)")
+        clr.clicked.connect(lambda: (self.term.clear(), self.term.setFocus()))
+        copy_all = row_button("Copy all", "copy", "blue",
+                              "Copy all of this terminal's output to the clipboard")
+        copy_all.clicked.connect(lambda: self.term.copy_all())
+        save = row_button("Save output", "save", "teal", "Save all of this terminal's output…")
+        save.clicked.connect(lambda: self.term._save_output())
+        crow.addWidget(paste); crow.addWidget(clr); crow.addWidget(copy_all)
+        crow.addWidget(save)
+        cmds = [c.strip() for c in (session.get("quick_cmds") or "").split(",") if c.strip()]
+        if cmds:
+            crow.addWidget(row_separator())
+            crow.addWidget(row_label("Quick"))
+        for cmd in cmds:
+            b = quick_button(cmd, f"Send to the port: {cmd}")
+            b.clicked.connect(lambda _=False, c=cmd: self._send_quick(c))
+            crow.addWidget(b)
+        crow.addStretch(1)
+        crow.addWidget(self.status)
+        self.term = Vt100Terminal(send_fn=self._send)
+        self.term.resized.connect(self._on_term_resize)
+        body.addWidget(self.toolbar)
+        self.setup_bar = SetupBar()
+        self.setup_bar.asked.connect(self._ask_ssh_setup)
+        body.addWidget(self.setup_bar)
+        body.addWidget(self.term, 1)
+
+        if self.via_ssh:
+            cfg = self._cfg = config_from_session(session, password, jump_password)
+            self._ct = _SerialSshConnectThread(
+                cfg, session.get("device", "/dev/ser1"), self._engine_log)
+            self._ct.ok.connect(self._on_ssh_ok)
+            self._ct.fail.connect(self._on_fail)
+            self._ct.start()
+        else:
+            self._ct = _SerialConnectThread(session.get("device", "COM5"),
+                                            session.get("baud", 115200))
+            self._ct.ok.connect(self._on_open_local)
+            self._ct.fail.connect(self._on_fail)
+            self._ct.start()
+
+    def _ask_ssh_setup(self, host):
+        self.ssh_setup_asked.emit(host, login_for(self._cfg, host))
+
+    def _start_reader(self, read_fn):
+        self.reader = ReaderThread(read_fn)
+        # the port going away (unplugged, bridge ended, link dropped) used to
+        # leave the tab silently showing "Open"
+        self.reader.closed.connect(self._on_port_closed)
+        self.reader.start()
+        self.term.set_source(self.reader.pull, self.reader.take_dropped)
+        split_view.focus_terminal(self)
+
+    def _on_port_closed(self):
+        if self._closed:
+            return
+        dev = self.session.get("device", "the port")
+        self.status.setText(f"{dev} — closed")
+        self.term.notice(f"\r\n\x1b[31m[{dev} closed — the port was unplugged or the "
+                         f"link dropped; reopen the session to continue]\x1b[0m\r\n"
+                         .encode("utf-8"))
+        self.log.emit(f"[WARN] serial {dev} closed")
+        self.connected.emit(False, f"Serial {dev} closed")
+
+    # --- local serial (native interactive) ---
+    def _on_open_local(self, handler):
+        if self._closed or self._released:
+            _close_handler(handler)
+            return
+        self.handler = handler
+        dev = self.session.get("device")
+        self.status.setText(f"{dev}  ·  {self.session.get('baud')} baud  ·  open")
+        self.log.emit(f"[OK] serial {dev} open")
+        self._serial_banner(dev, self.session.get("baud"), False)
+
+        def read_fn():
+            # read_available returns what has arrived as soon as it arrives.
+            # (ser.read(4096) waited for 4096 bytes or the whole timeout, so
+            # every keystroke echoed up to a second late.)
+            try:
+                return handler.read_available()
+            except Exception:
+                return None
+
+        # pyserial blocks until every byte is out: 4 KB at 9600 baud is 4 s.
+        # Small chunks, so a Ctrl-C waits for at most ~0.5 s of a paste.
+        self._writer = Writer(lambda data: handler.write_bytes(data, safe=False),
+                              on_error=self._on_write_error, chunk=512,
+                              name="serial-input")
+        self._start_reader(read_fn)
+        # only now: what a host sends from this signal reaches the port
+        self.connected.emit(True, f"Serial {dev} open")
+
+    # --- the port to another program for a while; the tab and its text stay ---
+    def release_port(self, note: str = "", done=None) -> None:
+        """Close this PC's serial port and keep the tab. *done()* is called on the
+        GUI thread once the port is free. *note* (why) shows in the terminal."""
+        if self.via_ssh:
+            raise TypeError("release_port is for a serial port of this PC, not one over SSH")
+        if self._closed:
+            raise RuntimeError("the session is closed")
+        done = done or (lambda: None)
+        if self._released:
+            self._reopen = False
+            if self._freeing:
+                self._freeing.append(done)
+            else:
+                done()
+            return
+        self._released = True
+        dev = self.session.get("device", "the port")
+        qtutil.park_thread(self._ct, orphan={"ok": lambda h, *_: _close_handler(h)})
+        reader, self.reader = self.reader, None
+        if reader is not None:
+            reader.closed.disconnect(self._on_port_closed)      # (it was not unplugged)
+            reader.stop()
+            qtutil.park_thread(reader)
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            writer.close()
+        handler, self.handler = self.handler, None
+        self.status.setText(f"{dev}  ·  released")
+        why = f": {note}" if note else ""
+        self.term.notice(f"\r\n\x1b[33m[{dev} is released{why}]\x1b[0m\r\n".encode("utf-8"))
+        self.log.emit(f"[INFO] serial {dev} released{why}")
+        self._freeing.append(done)
+        self.connected.emit(False, f"Serial {dev} released{why}")
+        qtutil.run_job(self._jobs, (lambda: None) if handler is None else handler.close,
+                       on_done=self._port_freed, on_fail=self._port_freed)
+
+    def _port_freed(self, _result=None) -> None:
+        waiting, self._freeing = self._freeing, []
+        for done in waiting:
+            done()
+        if self._reopen:
+            self._open_released()
+
+    def reopen_port(self) -> None:
+        """Open the released port again: ``connected`` follows, or ``failed`` (no
+        question is asked; ask again when the other program is done)."""
+        if self._closed:
+            raise RuntimeError("the session is closed")
+        if not self._released:
+            return
+        if self._freeing:
+            self._reopen = True              # (as soon as it is closed)
+        else:
+            self._open_released()
+
+    def _open_released(self) -> None:
+        self._released = self._reopen = False
+        dev = self.session.get("device", "COM5")
+        self.status.setText(f"{dev}  ·  opening…")
+        self._ct = _SerialConnectThread(dev, self.session.get("baud", 115200))
+        self._ct.ok.connect(self._on_open_local)
+        self._ct.fail.connect(self._on_reopen_fail)
+        self._ct.start()
+
+    def _on_reopen_fail(self, msg) -> None:
+        if self._closed or self._released:
+            return
+        self._released = True                # reopen_port() tries again
+        dev = self.session.get("device", "the port")
+        self.status.setText(f"{dev}  ·  not open")
+        self.term.notice(f"\r\n\x1b[31m[{dev} could not be opened again]\x1b[0m {msg}\r\n"
+                         .encode("utf-8"))
+        self.log.emit(f"[WARN] serial {dev} could not be opened again: {msg}")
+        self.failed.emit(f"{self.session.get('name')}: {msg}")
+
+    # --- serial over SSH: a NATIVE, bidirectional bridge (char-by-char, Tab
+    #     completion, Ctrl-C all work). Keystrokes -> raw SSH channel -> port;
+    #     port -> channel -> terminal. Closing the channel releases the port.
+    def _on_ssh_ok(self, handler, busy=False):
+        if self._closed:
+            _close_handler(handler)
+            return
+        self.handler = handler
+        dev = self.session.get("device", "/dev/ser1")
+        baud = self.session.get("baud", 115200)
+        force = False
+        if busy:
+            from PySide6.QtWidgets import QMessageBox
+            r = QMessageBox.question(
+                self, "Port already in use",
+                f"{dev} is already in use on {self.session.get('host')}.\n\n"
+                f"Open it anyway (this will take the port from whatever is "
+                f"holding it)?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if r != QMessageBox.Yes:
+                self.status.setText(f"{dev} is in use — not opened")
+                self.term.notice(f"--- {dev} is in use; not opened ---\r\n".encode())
+                self.failed.emit(f"{self.session.get('name')}: {dev} in use")
+                return
+            force = True
+        self.status.setText(f"Opening {dev} on {self.session.get('host')}…")
+        # opening the bridge is an SSH round trip (plus up to several seconds of
+        # retries on the remote when forcing) — not on the GUI thread
+        qtutil.run_job(
+            self._jobs,
+            lambda: handler.serial_bridge(dev, baudrate=int(baud), mode="auto",
+                                          force=force),
+            on_done=self._on_bridge,
+            on_fail=lambda msg: self._on_fail(f"could not open serial bridge: {msg}"))
+
+    def _on_bridge(self, chan):
+        if self._closed:
+            try:
+                chan.close()
+            except Exception:
+                pass
+            return
+        dev = self.session.get("device", "/dev/ser1")
+        baud = self.session.get("baud", 115200)
+        self.bridge_chan = chan
+        chan.settimeout(0.1)               # the reader's; the writer copes with it
+        self.status.setText(f"{dev}  ·  {baud} baud  ·  on {_address(self.session)}  ·  open")
+        self.log.emit(f"[OK] serial-over-SSH {dev} (native bridge)")
+        self._serial_banner(dev, baud, True)
+        self._writer = Writer(_channel_writer(chan), on_error=self._on_write_error,
+                              name="serial-bridge-input")
+        self._start_reader(_channel_reader(chan))
+        # only now: what a host sends from this signal reaches the port
+        self.connected.emit(True, f"Serial over SSH: {dev}")
+        # match the remote PTY to our terminal so the conpty doesn't pad the
+        # output with stray blank lines.
+        self._on_term_resize(self.term.cols, self.term.rows)
+
+    def _on_write_error(self, exc):
+        self._write_gate.emit(f"[ERROR] serial write: {exc}")   # (writer thread)
+
+    def _on_term_resize(self, cols, rows):
+        # keep the remote bridge's PTY the SAME size as our terminal — an oversized
+        # (250x50) conpty was repositioning output across a taller screen, which is
+        # what produced the stray blank lines in serial-over-SSH. (Through the
+        # writer: an SSH request can wait seconds on a slow or rekeying link.)
+        chan, writer = self.bridge_chan, self._writer
+        if chan is None or writer is None:
+            return
+
+        def resize():
+            if not chan.closed:
+                chan.resize_pty(width=int(cols), height=int(rows))
+        writer.call(resize, key="resize")
+
+    def _retry_open(self):
+        self.status.setText("Retrying…")
+        dev = self.session.get("device", "COM5")
+        self._ct = _SerialConnectThread(dev, self.session.get("baud", 115200))
+        self._ct.ok.connect(self._on_open_local)
+        self._ct.fail.connect(self._on_fail)
+        self._ct.start()
+
+    def _on_fail(self, msg):
+        if self._closed:
+            return
+        from PySide6.QtWidgets import QMessageBox
+        self.status.setText("Open failed")
+        self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
+        dev = self.session.get("device", "the port")
+        low = (msg or "").lower()
+        busy = any(k in low for k in ("access is denied", "permission", "in use",
+                                      "denied", "being used", "cannot open",
+                                      "could not open"))
+        if busy and not self.via_ssh:
+            self.term.notice(f"\r\n\x1b[31m[{dev} is in use by another "
+                             f"application]\x1b[0m\r\n".encode())
+            r = QMessageBox.question(
+                self, "Serial port in use",
+                f"{dev} is held by another application (a terminal program, another "
+                f"NikShBridge window, …).\n\nWindows does not let one app take a COM "
+                f"port away from another, so close it in that app first.\n\n"
+                f"Retry now?", QMessageBox.Retry | QMessageBox.Cancel,
+                QMessageBox.Retry)
+            if r == QMessageBox.Retry:
+                self._retry_open(); return
+            self.failed.emit(f"{self.session.get('name')}: {dev} in use")
+            self.log.emit(f"[ERROR] serial: {dev} in use (held by another app)")
+            return
+        self.term.notice(f"\r\n\x1b[31m[serial open failed]\x1b[0m {msg}\r\n".encode())
+        self.log.emit(f"[ERROR] serial: {msg}")
+        self.failed.emit(f"{self.session.get('name')}: {msg}")
+
+    def _send(self, data: bytes):
+        """Native input (via_ssh -> raw SSH bridge channel; local -> the port),
+        queued for the writer thread: never blocks. Ctrl-C drops what is still
+        queued and goes first."""
+        writer = self._writer
+        if writer is None:
+            return
+        if data == b"\x03":
+            writer.interrupt(data)
+        else:
+            writer.send(data)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # when this session tab is shown, put the cursor in the terminal so the
+        # user can type immediately (native terminal — no separate input box)
+        self.term.setFocus()
+
+    def _interrupt(self):
+        """Send Ctrl-C (0x03) to the port to interrupt a running command."""
+        self._send(b"\x03")
+        self.term.setFocus()
+
+    def _send_quick(self, cmd: str):
+        """One-click Quick command -> send to the port with a carriage return."""
+        self._send((cmd + "\r").encode("utf-8"))
+        self.term.setFocus()
+
+    def _serial_banner(self, dev, baud, via_ssh):
+        """The intro (three lines, see intro.py): the port, its speed, and the
+        machine it is on or the USB adapter's name."""
+        adapter = "" if via_ssh else intro.usb_adapter(dev)
+        self.term.notice(intro.build(intro.serial_chips(self.session, dev, baud, via_ssh, adapter),
+                                     self.term.cols).encode("utf-8"))
+
+    def set_compact(self, compact: bool) -> None:
+        """View › Layout: Compact (icons only, slimmer rows) or Standard."""
+        self.page_bar.set_compact(compact)
+        set_row_compact(self.toolbar, compact)
+
+    def close_session(self):
+        """Release the port and close the connection — on a background thread,
+        because the release is a remote command (seconds on Windows) and used to
+        freeze the window on every tab close and once per tab at exit. The main
+        window joins these teardowns before the process ends."""
+        if self._closed:
+            return
+        self._closed = True
+        self._engine_log.close()          # the handler outlives us on a teardown thread
+        self._write_gate.close()
+        # an open still in flight: stopped if it is a connect (see
+        # SshSessionWidget.close_session); what it opened anyway is closed
+        _stop_connect(self._ct)
+        qtutil.park_thread(self._ct, orphan={"ok": lambda h, *_: _close_handler(h)})
+        qtutil.close_jobs(self._jobs)
+        reader, self.reader = self.reader, None
+        if reader is not None:
+            reader.stop()
+            qtutil.park_thread(reader)
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            writer.close()                # a write still blocked ends with the port
+        try:
+            self.term.cleanup()
+        except Exception:
+            pass
+        handler, chan = self.handler, self.bridge_chan
+        self.handler, self.bridge_chan = None, None
+        device, via_ssh = self.session.get("device", ""), self.via_ssh
+
+        def teardown():
+            # Release the COM port reliably: EOF alone can leave the remote bridge
+            # orphaned (Windows OpenSSH), so EXPLICITLY kill it by PID over the
+            # still-open SSH connection, THEN tear the channel down. Otherwise the
+            # port stays locked ("access denied") next time. This also covers a
+            # bridge whose open was still in flight when the tab closed.
+            if chan is not None:
+                try:
+                    chan.shutdown_write()          # ask it to stop (EOF)
+                except Exception:
+                    pass
+            if via_ssh and handler is not None:
+                try:
+                    handler.serial_release(device, mode="auto", safe=True)
+                except Exception:
+                    pass
+            if chan is not None:
+                try:
+                    chan.close()
+                except Exception:
+                    pass
+            if handler is not None:
+                closer = ((lambda: handler.disconnect(sticky=True)) if isinstance(
+                    handler, SSHHandler) else getattr(handler, "disconnect", None) or handler.close)
+                try:
+                    closer()
+                except Exception:
+                    pass
+
+        if handler is not None or chan is not None:
+            qtutil.run_teardown(teardown, "serial-teardown")

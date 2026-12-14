@@ -1,0 +1,412 @@
+"""The Sessions panel: the sessions that are open now and the saved ones.
+
+A session is its kind's icon, its name and, in grey below it, its host or port
+(in the Compact layout on the right, in one line). Three groups, each with a header that folds it: *Open now* (a click
+brings that tab to the front), *Pinned* and *Saved* (a double-click or Enter
+connects; the pin at a row's right moves it up or back). While nothing is saved, a
+dashed card under the list saves the first one.
+
+The panel is beside the page, with the SessionsHandle between the two: a slim
+button as tall as the page that hides and shows it (see
+MainWindow.toggle_sidebar). The list is a QListWidget, ``session_list``: a saved session's row holds its name under
+Qt.UserRole, as the old sessions list's rows did.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                               QPushButton, QSizePolicy,
+                               QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout,
+                               QWidget)
+
+from . import glyphs, shapes, theme
+
+ROLE_KIND = Qt.UserRole + 1     # "group", "open" or "saved"
+ROLE_PAGE = Qt.UserRole + 2     # an open row's page widget
+ROLE_HOST = Qt.UserRole + 3     # the grey text on the right
+ROLE_GROUP = Qt.UserRole + 4    # a row's group ("open" / "saved"); a header's own
+ROLE_COUNT = Qt.UserRole + 5    # a header's count
+ROLE_PINNED = Qt.UserRole + 6   # a saved session's pin
+
+STANDARD_WIDTH = 210
+COMPACT_WIDTH = 190
+HANDLE_WIDTH = 22
+
+
+class _RowDelegate(QStyledItemDelegate):
+    """Paints the rows: group headers, and a session as icon, name and (in
+    grey, below or on the right) its host or port."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self._panel = panel
+
+    def sizeHint(self, option, index):  # noqa: N802 - Qt API
+        if self._panel.compact:
+            return QSize(option.rect.width(), 22)
+        line = self._panel.session_list.fontMetrics().lineSpacing()
+        two = index.data(ROLE_KIND) != "group" and bool(index.data(ROLE_HOST))
+        return QSize(option.rect.width(), max(24, line + 8) if not two else 2 * line + 7)
+
+    def paint(self, painter, option, index):
+        palette = theme.THEMES.get(theme.current_name(), theme.THEMES["dark"])
+        rect = option.rect
+        kind = index.data(ROLE_KIND)
+        painter.save()
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        if kind == "group":
+            folded = bool(index.data(Qt.CheckStateRole) == Qt.Unchecked)
+            icon = glyphs.icon("chevron-right" if folded else "chevron-down", "dim")
+            icon.paint(painter, QRect(rect.left() + 6, rect.top() + (rect.height() - 11) // 2,
+                                      11, 11))
+            font = QFont(option.font)
+            font.setBold(True)
+            font.setPointSizeF(max(6.0, option.font.pointSizeF() - 0.6))
+            painter.setFont(font)
+            painter.setPen(QColor(palette["dim"]))
+            text_rect = rect.adjusted(22, 0, -8, 0)
+            painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, index.data(Qt.DisplayRole))
+            painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignRight,
+                             str(index.data(ROLE_COUNT) or ""))
+            painter.restore()
+            return
+        selected = bool(option.state & QStyle.State_Selected)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        if selected or hovered:
+            painter.fillRect(rect, QColor(palette["sel"] if selected else palette["panel"]))
+        if selected:
+            painter.fillRect(QRect(rect.left(), rect.top(), 3, rect.height()),
+                             QColor(theme.accent_text(theme.current_name())))
+        icon = index.data(Qt.DecorationRole)
+        if icon is not None:
+            icon.paint(painter, QRect(rect.left() + 16, rect.top() + (rect.height() - 15) // 2,
+                                      15, 15))
+        left = rect.left() + 38
+        host = index.data(ROLE_HOST) or ""
+        metrics = option.fontMetrics
+        small = QFont(option.font)
+        small.setPointSizeF(max(6.0, option.font.pointSizeF() - 0.6))
+        from PySide6.QtGui import QFontMetrics
+        small_metrics = QFontMetrics(small)
+        text = index.data(Qt.DisplayRole) or ""
+        room = rect.right() - 8 - left
+        if kind == "saved":
+            pinned = bool(index.data(ROLE_PINNED))
+            spot = self.pin_rect(rect)
+            over = hovered and self._panel.pin_hovered(spot)
+            if pinned or hovered:            # (it can also be set from the row's menu)
+                painter.setOpacity(1.0 if pinned or over else 0.6)
+                glyphs.icon("pin", "blue" if pinned or over else "dim").paint(painter, spot)
+                painter.setOpacity(1.0)
+            room = spot.left() - 6 - left
+        if host and not self._panel.compact:
+            half = rect.height() // 2
+            painter.setPen(QPen(QColor(palette["text"])))
+            painter.setFont(option.font)
+            painter.drawText(QRect(left, rect.top() + 2, room, half - 1),
+                             Qt.AlignVCenter | Qt.AlignLeft,
+                             metrics.elidedText(text, Qt.ElideRight, room))
+            painter.setFont(small)
+            painter.setPen(QColor(palette["dim"]))
+            painter.drawText(QRect(left, rect.top() + half, room, half - 2),
+                             Qt.AlignVCenter | Qt.AlignLeft,
+                             small_metrics.elidedText(host, Qt.ElideMiddle, room))
+            painter.restore()
+            return
+        # the name first: the host gets what is left (at least a little)
+        host_width = 0
+        if host:
+            host_width = min(small_metrics.horizontalAdvance(host),
+                             max(36, room - metrics.horizontalAdvance(text) - 8))
+        name_room = room - (host_width + 8 if host else 0)
+        name = metrics.elidedText(text, Qt.ElideRight, max(10, name_room))
+        painter.setPen(QPen(QColor(palette["text"])))
+        painter.setFont(option.font)
+        painter.drawText(QRect(left, rect.top(), max(10, name_room), rect.height()),
+                         Qt.AlignVCenter | Qt.AlignLeft, name)
+        if host:
+            painter.setFont(small)
+            painter.setPen(QColor(palette["dim"]))
+            host = small_metrics.elidedText(host, Qt.ElideLeft, host_width)
+            painter.drawText(QRect(rect.right() - 8 - host_width, rect.top(), host_width,
+                                   rect.height()), Qt.AlignVCenter | Qt.AlignRight, host)
+        painter.restore()
+
+    def pin_rect(self, rect) -> QRect:
+        """Where a saved session's pin is in its row *rect*."""
+        return QRect(rect.right() - 8 - 14, rect.top() + (rect.height() - 14) // 2, 14, 14)
+
+    def editorEvent(self, event, model, option, index):  # noqa: N802 - Qt API
+        """A click on the pin pins or unpins and opens nothing."""
+        if (index.data(ROLE_KIND) == "saved"
+                and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                                     QEvent.MouseButtonDblClick)
+                and event.button() == Qt.LeftButton
+                and self.pin_rect(option.rect).adjusted(-5, -8, 8, 8).contains(
+                    event.position().toPoint())):
+            if event.type() == QEvent.MouseButtonRelease:
+                self._panel.pin_clicked.emit(index.data(Qt.UserRole), not index.data(ROLE_PINNED))
+            return True
+        return super().editorEvent(event, model, option, index)
+
+
+class EmptyCard(QFrame):
+    """The dashed card while nothing is saved, with the button that changes it."""
+
+    save_clicked = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("sessionsEmpty")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(10, 12, 10, 12)
+        column.setSpacing(4)
+        mark = QLabel()
+        mark.setObjectName("sessionsEmptyIcon")
+        mark.setAlignment(Qt.AlignCenter)
+        mark.setFixedHeight(22)
+        self._mark = mark
+        column.addWidget(mark)
+        self.title = QLabel("No sessions yet")
+        self.title.setObjectName("sessionsEmptyTitle")
+        font = self.title.font()
+        font.setBold(True)                   # (a host's own look; else the stylesheet's)
+        self.title.setFont(font)
+        self.text = QLabel("Save a host or a COM port once, then open it here with a double-click.")
+        self.text.setObjectName("sessionsEmptyText")
+        for label in (self.title, self.text):
+            label.setAlignment(Qt.AlignHCenter)
+            label.setWordWrap(True)
+            column.addWidget(label)
+        column.addSpacing(6)
+        self.button = QPushButton("Save your first session")
+        self.button.setProperty("role", "ok")
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.button.setToolTip("Name it and save it; nothing connects yet")
+        self.button.clicked.connect(self.save_clicked)
+        column.addWidget(self.button)
+
+    def paintEvent(self, event):  # noqa: N802 - Qt API
+        c = shapes.colors(self)
+        painter = QPainter(self)
+        shapes.box(painter, self.rect(), c["sel"], c["accent_text"], radius=10, width=2,
+                   dashed=True)
+        at = self._mark.geometry()
+        glyphs.icon("plus", "accent").paint(
+            painter, QRect(at.center().x() - 10, at.center().y() - 10, 21, 21))
+        painter.end()
+
+
+class SessionsHandle(QToolButton):
+    """The slim button beside the Sessions panel, as tall as the page: a click
+    anywhere on it hides or shows the panel and leaves the keyboard where it is;
+    Tab reaches it too."""
+
+    def __init__(self, key: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("sessionsHandle")
+        self._key = key
+        self.setFixedWidth(HANDLE_WIDTH)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.setIconSize(QSize(20, 20))
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.set_open(True)
+
+    def set_open(self, shown: bool) -> None:
+        self.setIcon(glyphs.icon("chevron-left" if shown else "chevron-right", "text"))
+        words = "Hide sessions" if shown else "Show sessions"
+        self.setAccessibleName(words)
+        self.setToolTip(f"{words} ({self._key})")
+
+
+class SessionsPanel(QFrame):
+    """See the module's notes. Signals: ``open_page(page)`` (an open session's
+    row was clicked), ``pin_clicked(name, pinned)``, ``save_first`` (the dashed
+    card's button), ``escape``."""
+
+    open_page = Signal(object)
+    pin_clicked = Signal(str, bool)
+    save_first = Signal()
+    escape = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("sessionsPanel")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.compact = False
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+
+        self.head = QWidget()
+        self.head.setObjectName("sessionsHead")
+        self.head.setAttribute(Qt.WA_StyledBackground, True)
+        head = QHBoxLayout(self.head)
+        head.setContentsMargins(6, 0, 4, 0)
+        head.setSpacing(4)
+        mark = QToolButton()
+        mark.setObjectName("sessionsMark")
+        mark.setIcon(glyphs.icon("bookmark", "blue"))
+        mark.setIconSize(QSize(15, 15))
+        mark.setAutoRaise(True)
+        mark.setFocusPolicy(Qt.NoFocus)
+        title = QLabel("Sessions")
+        title.setObjectName("sessionsTitle")
+        head.addWidget(mark)
+        head.addWidget(title)
+        head.addStretch(1)
+        column.addWidget(self.head)
+
+        self.session_list = QListWidget()
+        self.session_list.setObjectName("sessionTree")
+        self.session_list.setItemDelegate(_RowDelegate(self))
+        self.session_list.setMouseTracking(True)
+        self.session_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.session_list.itemClicked.connect(self._on_clicked)
+        column.addWidget(self.session_list, 1)
+        self.empty = EmptyCard()
+        self.empty.save_clicked.connect(self.save_first)
+        self._below = QWidget()              # (the card's room in the panel)
+        self._below.setObjectName("sessionsBelow")
+        room = QVBoxLayout(self._below)
+        room.setContentsMargins(9, 10, 9, 10)
+        room.addWidget(self.empty)
+        column.addWidget(self._below)
+        self._rest = column.count()
+        column.addStretch(0)
+        self._column = column
+        self._groups = {}
+        self.set_compact(False)
+
+    # ---- the rows ----
+    def fill(self, open_rows, saved_rows, keep=None):
+        """Rebuild the list. *open_rows*: [(page, name, icon, host)]; *saved_rows*:
+        [(name, icon, host, pinned)]. *keep*: the saved session to select again."""
+        folded = {key: item.data(Qt.CheckStateRole) == Qt.Unchecked
+                  for key, item in self._groups.items()}
+        lst = self.session_list
+        lst.clear()
+        self._groups = {}
+        if open_rows:
+            self._add_group("open", "Open now", len(open_rows), folded.get("open", False))
+            for page, name, icon, host in open_rows:
+                item = QListWidgetItem(icon, name)
+                item.setData(ROLE_KIND, "open")
+                item.setData(ROLE_GROUP, "open")
+                item.setData(ROLE_PAGE, page)
+                item.setData(ROLE_HOST, host)
+                item.setToolTip(f"{name} — open now: click to bring its tab to the front")
+                lst.addItem(item)
+        pinned = [row for row in saved_rows if row[3]]
+        others = [row for row in saved_rows if not row[3]]
+        for key, text, rows in (("pinned", "Pinned", pinned),
+                                ("saved", "Other saved" if pinned else "Saved", others)):
+            if rows:
+                self._add_group(key, text, len(rows), folded.get(key, False))
+                self._add_saved(key, rows, keep)
+        self._below.setVisible(not saved_rows)
+        lst.setVisible(bool(open_rows or saved_rows))
+        self._column.setStretch(self._rest, 0 if open_rows or saved_rows else 1)
+        self.apply_filter(self._filter)
+
+    def _add_saved(self, group, rows, keep):
+        lst = self.session_list
+        for name, icon, host, pinned in rows:
+            item = QListWidgetItem(icon, name)
+            item.setData(Qt.UserRole, name)
+            item.setData(ROLE_KIND, "saved")
+            item.setData(ROLE_GROUP, group)
+            item.setData(ROLE_PINNED, pinned)
+            item.setData(ROLE_HOST, host)
+            item.setToolTip(f"{name}  ({host}) — double-click or Enter to connect"
+                            if host else f"{name} — double-click or Enter to connect")
+            lst.addItem(item)
+            if keep is not None and name == keep:
+                lst.setCurrentItem(item)
+
+    def pin_hovered(self, spot) -> bool:
+        """Whether the mouse is on the pin at *spot* of the list."""
+        view = self.session_list.viewport()
+        return spot.adjusted(-3, -3, 3, 3).contains(view.mapFromGlobal(QCursor.pos()))
+
+    def _add_group(self, key, text, count, folded):
+        item = QListWidgetItem(text)
+        item.setData(ROLE_KIND, "group")
+        item.setData(ROLE_GROUP, key)
+        item.setData(ROLE_COUNT, count)
+        item.setData(Qt.CheckStateRole, Qt.Unchecked if folded else Qt.Checked)
+        item.setFlags(Qt.ItemIsEnabled)
+        item.setToolTip("Click to fold or unfold")
+        self.session_list.addItem(item)
+        self._groups[key] = item
+
+    _filter = ""
+
+    def apply_filter(self, text):
+        """Show the rows whose name or host contains *text* (and whose group is
+        not folded)."""
+        self._filter = (text or "").lower()
+        needle = self._filter
+        lst = self.session_list
+        for i in range(lst.count()):
+            item = lst.item(i)
+            kind = item.data(ROLE_KIND)
+            if kind == "group":
+                item.setHidden(False)
+                continue
+            group = self._groups.get(item.data(ROLE_GROUP))
+            folded = group is not None and group.data(Qt.CheckStateRole) == Qt.Unchecked
+            haystack = f"{item.text()} {item.data(ROLE_HOST) or ''}".lower()
+            item.setHidden(folded or (bool(needle) and needle not in haystack))
+
+    def saved_items(self):
+        """The saved sessions' rows, in order."""
+        lst = self.session_list
+        return [lst.item(i) for i in range(lst.count())
+                if lst.item(i).data(ROLE_KIND) == "saved"]
+
+    def _on_clicked(self, item):
+        kind = item.data(ROLE_KIND)
+        if kind == "group":
+            folded = item.data(Qt.CheckStateRole) == Qt.Unchecked
+            item.setData(Qt.CheckStateRole, Qt.Checked if folded else Qt.Unchecked)
+            self.apply_filter(self._filter)
+        elif kind == "open":
+            self.open_page.emit(item.data(ROLE_PAGE))
+
+    # ---- look ----
+    def set_compact(self, compact: bool) -> None:
+        self.compact = bool(compact)
+        self.setFixedWidth(COMPACT_WIDTH if compact else STANDARD_WIDTH)
+        self.head.setFixedHeight(28 if compact else 32)
+        self.session_list.doItemsLayout()
+        side = 3 if compact else 9
+        self._below.layout().setContentsMargins(side, 10, side, 10)
+        self._fit_empty()
+
+    def _fit_empty(self) -> None:
+        """The dashed card as high as its words need in the panel's width."""
+        room = self._below.layout().contentsMargins()
+        width = self.minimumWidth() - room.left() - room.right()
+        for label in (self.empty.title, self.empty.text):
+            label.ensurePolished()           # the stylesheet's font
+        self.empty.setFixedHeight(max(1, self.empty.heightForWidth(width)))
+
+    def changeEvent(self, event):  # noqa: N802 - Qt API
+        super().changeEvent(event)
+        if event.type() in (QEvent.StyleChange, QEvent.FontChange) and hasattr(self, "_below"):
+            self._fit_empty()
+
+    def showEvent(self, event):  # noqa: N802 - Qt API
+        super().showEvent(event)
+        self._fit_empty()
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt API
+        if event.key() == Qt.Key_Escape:
+            self.escape.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)

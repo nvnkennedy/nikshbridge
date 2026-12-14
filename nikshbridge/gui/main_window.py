@@ -1,0 +1,2634 @@
+"""The tabbed multi-session main window.
+
+Under the menu bar, one tab row: the Sessions icon (its panel floats over the
+page, or is pinned beside it), the session tabs, New, Quick connect and the
+work area button. Each session tab has its pages (an SSH session's Terminal,
+SFTP and Logs) on a bar down its left edge; the Split tab shows pages of
+several sessions side by side (see :mod:`shellcentral.gui.split_view`), the
+Pinned tab whole sessions (:mod:`shellcentral.gui.pinned_grid`). The log
+docks at the bottom, shown on demand; the status bar's chips say what is
+going on.
+
+The same window runs as the desktop app or, with ``WindowOptions(embedded=True)``,
+as a child widget of another application (see :mod:`shellcentral.gui.embed`)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+from PySide6.QtCore import Qt, QEvent, QSize, QTimer, QThread, Signal
+from PySide6.QtGui import QIcon, QKeySequence
+from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QDockWidget,
+                               QLabel, QLineEdit, QMessageBox, QToolButton,
+                               QApplication, QDialog, QFormLayout, QSpinBox,
+                               QDialogButtonBox, QWidgetAction)
+from PySide6.QtGui import QAction, QShortcut
+
+from . import glyphs, theme, qtutil
+from .. import __version__
+from .log_panel import LogPanel
+from .sessions import SessionStore, jump_password_for, jump_secret_to_store
+from .session_dialog import SessionDialog
+from .settings_dialog import SettingsDialog
+# NB: session_widgets pulls in paramiko (via ..core) — import it lazily, inside
+# open_session_named, so building the window doesn't load paramiko up front.
+
+ICON_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                         "assets", "icon.ico")
+
+INHERIT_THEME = "inherit"       # WindowOptions.theme: keep the host's own styling
+
+
+def unsaved_editor_count() -> int:
+    """Remote-file editors whose changes are not saved anywhere. They outlive a
+    closed session tab (offline), but not the window that owns them."""
+    import sys
+    remote_edit = sys.modules.get(__package__ + ".remote_edit")
+    if remote_edit is None:                 # no editor was ever opened
+        return 0
+    return len(remote_edit.unsaved_editors())
+
+
+def confirm_unsaved_editors(parent) -> bool:
+    """True when no editor has unsaved changes, or the user agrees to lose them."""
+    count = unsaved_editor_count()
+    if not count:
+        return True
+    return QMessageBox.question(
+        parent, "Unsaved remote files",
+        f"{count} remote file editor(s) have unsaved changes, which will be lost."
+        f"\n\nSave them first (or use \"Save a copy…\" if their session has "
+        f"closed). Quit anyway?",
+        QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+
+@dataclass(frozen=True)
+class WindowOptions:
+    """How a :class:`MainWindow` is hosted. The defaults are the desktop app.
+
+    ``embedded`` makes it a child widget that leaves the application alone: the
+    stylesheet, window icon and keyboard shortcuts stay inside it, closing it
+    never quits, and it offers neither Exit nor a self-update.
+    """
+    embedded: bool = False
+    menu_bar: bool = True
+    ribbon: bool = True
+    sidebar: bool = True
+    log_dock: bool = True
+    status_bar: bool = True
+    home: bool = True               # the start page while no session is open
+    settings_entry: bool = True     # File › Settings… (a host may show them itself)
+    theme: Optional[str] = None     # None: the saved theme; a name; INHERIT_THEME
+    layout: Optional[str] = None    # None: the saved layout; "standard" / "compact"
+
+
+class _RemoteInstallDialog(QDialog):
+    """Collects the WinRM details for installing OpenSSH on a remote machine."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Install SSH server on a remote machine")
+        self.setMinimumWidth(460)
+        from . import theme
+        lay = QVBoxLayout(self)
+        msg = QLabel("Install OpenSSH Server on another Windows machine over "
+                     "WinRM — fully offline (the bundled OpenSSH is pushed to it, "
+                     "no downloads). Needs WinRM (port 5985) reachable and a "
+                     "local-admin account on that machine.")
+        msg.setWordWrap(True); lay.addWidget(msg)
+        form = QFormLayout(); lay.addLayout(form)
+        self.host = QLineEdit(); self.host.setPlaceholderText("RDP machine IP, e.g. 10.0.0.20")
+        self.user = QLineEdit(); self.user.setPlaceholderText("a local-admin user on that machine")
+        self.domain = QLineEdit(); self.domain.setPlaceholderText("Windows domain (optional)")
+        self.password = QLineEdit(); self.password.setEchoMode(QLineEdit.Password)
+        theme.attach_eye(self.password)
+        self.port = QSpinBox(); self.port.setRange(1, 65535); self.port.setValue(22)
+        self.port.setToolTip("SSH port to open on the remote machine.")
+        form.addRow("Host", self.host)
+        form.addRow("User", self.user)
+        form.addRow("Domain", self.domain)
+        form.addRow("Password", self.password)
+        form.addRow("SSH port", self.port)
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.button(QDialogButtonBox.Ok).setText("Install")
+        btns.accepted.connect(self.accept); btns.rejected.connect(self.reject)
+        lay.addWidget(btns)
+
+    def values(self) -> dict:
+        return {"host": self.host.text().strip(), "user": self.user.text().strip(),
+                "domain": self.domain.text().strip(),
+                "password": self.password.text(), "port": self.port.value()}
+
+
+class _RemoteInstallThread(QThread):
+    progress = Signal(str)
+    done = Signal(bool, str)
+
+    def __init__(self, params, openssh_dir):
+        super().__init__()
+        self.p = params
+        self.openssh_dir = openssh_dir
+
+    def run(self):
+        from ..ssh.engine.winrm_bootstrap import enable_openssh_via_winrm_offline
+        try:
+            res = enable_openssh_via_winrm_offline(
+                self.p["host"], self.p["user"], self.p["password"], self.openssh_dir,
+                domain=self.p.get("domain") or None, ssh_port=self.p.get("port", 22),
+                log=self.progress.emit)
+            self.done.emit(True, res.get("status", "Running"))
+        except Exception as exc:
+            self.done.emit(False, f"{type(exc).__name__}: {exc}")
+
+
+class MainWindow(QMainWindow):
+    # for an embedding application (see embed.py)
+    session_opened = Signal(object, str)    # page widget, name
+    session_closed = Signal(object)         # page widget
+    current_page_changed = Signal(object)   # the tab now in front (None: no tab)
+    theme_changed = Signal(str)
+    sessions_panel_shown = Signal(bool)     # opened (True) or closed
+
+    def __init__(self, parent=None, options: Optional[WindowOptions] = None):
+        super().__init__(parent)
+        self.options = options or WindowOptions()
+        self.embedded = self.options.embedded
+        if self.embedded:
+            # QMainWindow's constructor forces Qt.Window; this makes it an
+            # ordinary child of whatever the host puts it in.
+            self.setWindowFlags(Qt.Widget)
+        else:
+            self.setWindowTitle("NikShBridge — SSH / Serial / SFTP / RDP terminal")
+            if os.path.exists(ICON_PATH):
+                self.setWindowIcon(QIcon(ICON_PATH))
+            self.resize(1200, 780)
+        self._set_theme_mode(self.options.theme)
+        # theme is applied app-wide in app.main(); set here too for safety
+        self._apply_stylesheet(theme.current_name())
+
+        self.store = SessionStore()
+        # sessions.json in use by another program at start-up: read it again until
+        # it can be (see reload_saved_sessions)
+        self._store_retry = QTimer(self)
+        self._store_retry.timeout.connect(self.reload_saved_sessions)
+        if self.store.unread:
+            self._store_retry.start(self._STORE_RETRY_MS)
+        self._states = {}                # page -> "ok" / "busy" / "down" (its dot)
+        self._title_numbers = {}         # session name -> the last "(n)" its tabs got
+        self._work_area_saved = None     # what F11 hid, to bring back
+        self._pins = []                  # the pinned sessions, in the order of the grid
+        self._pins_said = ""             # what the status bar said of them last
+        self._grid = None                # the Pinned tab, while they are side by side
+        self._watched_window = None      # whose screenChanged, and the screen whose
+        self._watched_screen = None      # signals, _room_may_have_changed hears
+        self._room_timer = QTimer(self)
+        self._room_timer.setSingleShot(True)
+        self._room_timer.setInterval(self._ROOM_SETTLE_MS)
+        self._room_timer.timeout.connect(self._sync_pins)
+        from . import settings as _s
+        # View › Layout: Compact. Chosen by the host: for this run only, not saved
+        self.layout_locked = self.options.layout is not None
+        self._compact_ribbon = (self.options.layout == "compact" if self.layout_locked
+                                else bool(_s.get("compact_ribbon")))
+        self.named_actions = {}          # stable name -> QAction, for embedders
+        self._build_actions()
+        self._build_menubar()
+        self._build_center()
+        self._build_sidebar()
+        self._build_log_dock()
+        if self.embedded:
+            self._scope_menu_shortcuts()
+            for dock in (self._sidebar_dock, self._log_dock):
+                # a dock floating off on its own would leave the host's window
+                dock.setFeatures(dock.features() & ~QDockWidget.DockWidgetFloatable)
+
+        from .status_bar import StatusBar
+        self.setStatusBar(StatusBar())
+        self.statusBar().showMessage("Ready — open a session, or New › New SSH session")
+        self._build_status_chips()
+        self._install_shortcuts()
+        from .toast import ToastHost
+        self._toasts = ToastHost(self, show_log=self._show_log)
+        self._home = None
+        self._start_tab = None           # File › Start page while sessions are open
+        if self.options.home:
+            from .start_page import StartPage
+            self._home = StartPage(self)
+            self._content.addWidget(self._home)
+        self.refresh_sessions()
+        self._sync_content()
+        self._apply_layout()
+        if self.embedded:
+            o = self.options
+            self.set_chrome(menu_bar=o.menu_bar, ribbon=o.ribbon, sidebar=o.sidebar,
+                            status_bar=o.status_bar, settings_entry=o.settings_entry)
+            # the log is one click away (its chip) unless the host does not want it
+            self._log_chip.setVisible(bool(o.log_dock))
+            if not o.log_dock:
+                self._toasts.show_log = None     # (the cards offer no Show log)
+        # with the window as context: deleted first (a host that dropped it at
+        # once), the report does not run on a deleted window
+        qtutil.single_shot(0, self, self._report_store_problems)
+
+    def _set_theme_mode(self, choice):
+        """``None``: the user's saved theme. A name: that theme, chosen by the
+        embedding application for this run only (theme_locked). INHERIT_THEME: no
+        stylesheet of ours; icon / log colours follow the host's palette."""
+        self.theme_locked = choice is not None
+        self._inherit_style = choice == INHERIT_THEME
+        if self._inherit_style:
+            theme.set_active(theme.closest_to_palette(self.palette()))
+        elif choice:
+            theme.set_active(choice)
+
+    def current_theme(self) -> str:
+        return INHERIT_THEME if self._inherit_style else theme.current_name()
+
+    def set_theme(self, name):
+        """Switch theme now: a theme name or INHERIT_THEME. Saved as the user's
+        choice unless the embedding application decides the theme."""
+        if name != INHERIT_THEME:
+            if theme.resolve_name(name, None) is None:
+                raise ValueError(f"unknown theme {name!r}")
+            name = theme.resolve_name(name)      # a retired one: the one of its kind
+        if self.theme_locked or name == INHERIT_THEME:
+            self._set_theme_mode(name)
+        else:
+            from . import settings as _s
+            _s.save({"theme": name})
+        if self._inherit_style:
+            self.setStyleSheet("")
+        self._sync_theme_menu()
+        self.apply_theme(theme.current_name())
+
+    def _apply_stylesheet(self, name):
+        """App-wide when this window IS the application. Hosted, only this widget
+        tree (dialogs and menus inherit it from their parent), or nothing at all
+        when the host's own styling is to be kept — then only the check boxes'
+        boxes and radio buttons' rings are NikShBridge's (see indicators.py): some
+        styles draw them from a dark palette in a colour that does not show.
+
+        The font: NikShBridge's own (theme.ui_font, Segoe UI on Windows) on this
+        window, unless the host's look is kept — then the host's."""
+        from . import indicators
+        from PySide6.QtGui import QFont
+        # (with the host's look kept, a font it asked for itself still counts)
+        font = None if self._inherit_style and not theme.host_font_set() \
+            else theme.ui_font()
+        # QFont(): nothing of its own, the host's font comes through again
+        self.setFont(font if font is not None else QFont())
+        if not self.embedded:
+            QApplication.instance().setStyleSheet(theme.stylesheet(name))
+        elif self._inherit_style:
+            indicators.follow(self)
+        else:
+            indicators.leave(self)
+            self.setStyleSheet(theme.stylesheet(name))
+
+    def _scope_menu_shortcuts(self):
+        """Hosted, a shortcut must only work while the keyboard is inside NikShBridge;
+        the default (window) context would steal the host's Ctrl+S and friends, and
+        where both define a key Qt fires neither. That context needs the action on
+        a widget holding the focus, and a menu's own widgets never do."""
+        for entry in self.menuBar().actions():
+            for action in entry.menu().actions():
+                if not action.shortcut().isEmpty():
+                    action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+                    self.addAction(action)
+
+    def set_chrome(self, *, menu_bar=None, ribbon=None, sidebar=None, log_dock=None,
+                   status_bar=None, settings_entry=None):
+        """Show or hide the parts around the tabs; ``None`` leaves one as it is.
+
+        ``ribbon``: the tab row's tools (New, Quick connect, the work area
+        button). ``sidebar``: the Sessions panel and its handle (shown: open
+        or closed, as the user left it). ``log_dock``: the log and its chip.
+        ``settings_entry``: File › Settings… (a host that shows NikShBridge's
+        settings on a page of its own hides it; show_settings() still opens
+        the dialog)."""
+        if settings_entry is not None:
+            self.named_actions["settings"].setVisible(bool(settings_entry))
+        if sidebar is not None:
+            self._sidebar_by_host = not sidebar
+            self._sidebar_dock.setVisible(bool(sidebar) and not self.in_work_area())
+        if ribbon is not None:
+            self._ribbon.setVisible(bool(ribbon))
+            self._new_button.setVisible(bool(ribbon))
+        if log_dock is not None:
+            self._log_dock.setVisible(bool(log_dock))
+            self._log_chip.setVisible(bool(log_dock))
+            # the cards' Show log: not while the host keeps the log out
+            self._toasts.show_log = self._show_log if log_dock else None
+        for value, part in ((menu_bar, self.menuBar()), (status_bar, self.statusBar())):
+            if value is not None:
+                part.setVisible(bool(value))
+        self._sync_sidebar()
+
+    def shown_parts(self) -> dict:
+        """The parts set_chrome() decides, as they are: ``{part: shown}`` (the
+        sidebar: its handle is offered; the log: open, or its chip there)."""
+        return {"menu_bar": not self.menuBar().isHidden(),
+                "ribbon": not self._ribbon.isHidden(),
+                "sidebar": not self._sidebar_by_host,
+                "log_dock": not (self._log_dock.isHidden() and self._log_chip.isHidden()),
+                "status_bar": not self.statusBar().isHidden(),
+                "settings_entry": self.named_actions["settings"].isVisible()}
+
+    def _report_store_problems(self):
+        """Say so when sessions.json / settings.json could not be read. Staying
+        silent would look like the sessions just vanished. A damaged file was
+        copied aside; one that another program held open (a passing lock) was
+        not, and is read again (sessions: see reload_saved_sessions)."""
+        from . import settings as settings_mod
+        problems = [m for m in (self.store.load_problem, settings_mod.load_problem,
+                                settings_mod.save_problem) if m]
+        if not problems:
+            return
+        for message in problems:
+            self.log_panel.append(f"[ERROR] {message}")
+        notes = []
+        if any(getattr(m, "backup", None) for m in problems):
+            notes.append("NikShBridge is starting without it. Nothing was deleted: fix or "
+                         "restore the copy named above if you need what was in it.")
+        if any(getattr(m, "transient", False) for m in problems):
+            note = ("Nothing was copied or changed: another program (an antivirus "
+                    "scan, a backup or sync tool) had the file open, and NikShBridge "
+                    "does not write over a file it cannot read.")
+            if self.store.unread:
+                note += (" It reads the saved sessions again by itself and lists "
+                         "them as soon as it can.")
+            notes.append(note)
+        if not notes:
+            notes.append("NikShBridge is starting without it.")
+        QMessageBox.warning(self, "Saved data could not be read",
+                            "\n\n".join(problems + notes))
+
+    # ---- actions: the menus', the New menu's and the embedders' (named) ----
+    def _action(self, glyph, tone, text, slot, key=None, name=None, tip=None):
+        """A QAction with a glyph icon. *name*: its stable public name
+        (embed.py's action()); *key*: a shortcut or a list of them."""
+        icon = glyphs.icon(glyph, tone) if glyph else QIcon()
+        act = QAction(icon, text, self)
+        act.triggered.connect(lambda _checked=False: slot())
+        if key:
+            keys = key if isinstance(key, (list, tuple)) else [key]
+            act.setShortcuts([QKeySequence(k) for k in keys])
+        if tip:
+            act.setToolTip(tip)
+            act.setStatusTip(tip)
+        if name:
+            self.named_actions[name] = act
+        return act
+
+    def _build_actions(self):
+        a = self._action
+        self._act_new_ssh = a("server", "green", "New SSH session…",
+                              lambda: self.new_session(prefer_type="ssh"), name="session",
+                              tip="A host, a user and a password or key: saved, then connected")
+        self._act_new_serial = a("plug", "amber", "New serial session…",
+                                 lambda: self.new_session(prefer_type="serial"),
+                                 tip="A COM port here, or a port on an SSH machine")
+        self._act_save_session = a("bookmark", "blue", "Save a session (without connecting)…",
+                                   lambda: self.new_session(connect=False), key="Ctrl+N",
+                                   tip="Saved in the Sessions panel; connect when you like")
+        self._act_local = a("monitor", "blue", "Local terminal", self.open_local_terminal,
+                            key="Ctrl+Shift+L", name="local", tip="PowerShell or cmd on this PC")
+        self._act_ssh_server = a("server", "teal", "Set up SSH server on this PC…",
+                                 self.setup_ssh_server, name="ssh_server",
+                                 tip="OpenSSH, for remote use of this PC")
+        a("folder", "blue", "File transfer", lambda: self._show_inner("File transfer"),
+          name="sftp", tip="The open session's File transfer page (its files, push and pull)")
+        a("logs", "amber", "Logs", lambda: self._show_inner("Logs"), name="logs",
+          tip="The open session's Logs page")
+        a("split", "blue", "Split / unsplit", self.toggle_split, name="split",
+          tip="A Split tab with every open session's terminal side by side, "
+              "or back to tabs")
+        a("logs", "dim", "Show / hide the log", self.toggle_log, name="log_dock",
+          tip="NikShBridge's own log")
+        a("gear", "dim", "Settings…", self.show_settings, name="settings",
+          tip="Theme, terminal, jump host, machines")
+        if not self.embedded:           # updating would close and relaunch the host
+            a("update", "blue", "Check for updates…", self.check_updates, name="updates")
+        a("book", "purple", "Documentation", self._open_docs, name="help")
+        a("bookmark", "accent", "About NikShBridge", self.show_about, name="about")
+
+    # ---- menu bar ----
+    def _build_menubar(self):
+        mb = self.menuBar()
+        ic = theme.emoji_icon
+        named = self.named_actions
+
+        m_file = mb.addMenu("&File")
+        m_file.addAction(glyphs.icon("house", "accent"), "Start page", self.open_home)
+        m_file.addSeparator()
+        for act in (self._act_new_ssh, self._act_new_serial, self._act_save_session):
+            m_file.addAction(act)
+        m_file.addAction(self._act_local)
+        m_file.addSeparator()
+        m_file.addAction(glyphs.icon("save", "teal"), "Save terminal output…",
+                         self._save_current_output, QKeySequence("Ctrl+S"))
+        m_file.addSeparator()
+        m_file.addAction(self._act_ssh_server)
+        m_file.addAction(named["settings"])
+        if not self.embedded:           # leaving is the host's business
+            m_file.addSeparator()
+            m_file.addAction(ic("⏻", "#f06e60"), "Exit", self.close,
+                             QKeySequence("Ctrl+Q"))
+
+        m_edit = mb.addMenu("&Edit")
+        m_edit.addAction(glyphs.icon("copy", "blue"), "Copy", self._term_copy,
+                         QKeySequence("Ctrl+Shift+C"))
+        m_edit.addAction(glyphs.icon("paste", "blue"), "Paste", self._term_paste,
+                         QKeySequence("Ctrl+Shift+V"))
+        m_edit.addSeparator()
+        m_edit.addAction(ic("⤓"), "Scroll to bottom (live)", self._term_to_bottom)
+        m_edit.addAction(glyphs.icon("eraser", "amber"), "Clear screen", self._term_clear)
+
+        m_view = mb.addMenu("&View")
+        m_view.addAction(named["sftp"])
+        m_view.addAction(named["logs"])
+        m_view.addSeparator()
+        m_view.addAction(named["split"])
+        m_view.addAction(named["log_dock"])
+        # Ctrl+Shift+B works everywhere; Ctrl+B outside a
+        # terminal, which keeps it for the shell (tmux's prefix, for one).
+        # Hosted, only the Ctrl+Shift one: the host may have a Ctrl+B of its
+        # own, and two on one key make Qt fire neither.
+        self._sidebar_act = m_view.addAction(glyphs.icon("bookmark", "blue"), "Sessions")
+        self._sidebar_act.setCheckable(True)
+        keys = ["Ctrl+Shift+B"] if self.embedded else ["Ctrl+Shift+B", "Ctrl+B"]
+        self._sidebar_act.setShortcuts([QKeySequence(k) for k in keys])
+        self._sidebar_act.setToolTip("Open or close the Sessions panel (Ctrl+Shift+B)")
+        self._sidebar_act.triggered.connect(self._sessions_by_key)
+        layout = m_view.addMenu("Layout")
+        from PySide6.QtGui import QActionGroup
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self._standard_act = layout.addAction("Standard: names beside the icons")
+        self._density_act = layout.addAction("Compact: icons only, slimmer rows")
+        for act, compact in ((self._standard_act, False), (self._density_act, True)):
+            act.setCheckable(True)
+            group.addAction(act)
+            act.triggered.connect(lambda _=False, c=compact: self.set_compact_layout(c))
+        self._work_act = m_view.addAction(glyphs.icon("expand", "blue"), "Work area")
+        self._work_act.setCheckable(True)
+        self._work_act.setShortcut(QKeySequence("F11"))
+        self._work_act.setToolTip("Only the tabs and the page (F11)")
+        self._work_act.triggered.connect(lambda checked: self.toggle_work_area(checked))
+
+        m_session = mb.addMenu("&Session")
+        m_session.addAction(ic("▶"), "Open / Connect", self.open_selected)
+        m_session.addAction(glyphs.icon("edit", "purple"), "Edit…", self.edit_session)
+        m_session.addAction(glyphs.icon("copy", "blue"), "Duplicate", self._duplicate_session)
+        m_session.addSeparator()
+        m_session.addAction(glyphs.icon("trash", "red"), "Delete", self.delete_session)
+
+        self._themes_menu = mb.addMenu("&Themes")
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        for name in theme.THEME_NAMES:
+            act = self._themes_menu.addAction(theme.THEME_LABELS[name])
+            act.setCheckable(True)
+            act.setData(name)
+            act.triggered.connect(lambda _=False, n=name: self.set_theme(n))
+            self._theme_group.addAction(act)
+        self._themes_menu.addSeparator()
+        self._theme_act = self._themes_menu.addAction(self._theme_icon(),
+                                                      "Switch Black / White")
+        self._theme_act.setToolTip("Switch between the Black and the White theme")
+        self._theme_act.triggered.connect(self._toggle_theme)
+        self._sync_theme_menu()
+
+        m_help = mb.addMenu("&Help")
+        if "updates" in named:
+            m_help.addAction(named["updates"])
+        m_help.addAction(named["help"])
+        m_help.addSeparator()
+        m_help.addAction(named["about"])
+        self._build_new_menu()
+
+    def _sync_theme_menu(self):
+        """The Themes menu: the theme in force ticked; gone while the embedding
+        application decides the theme."""
+        menu = getattr(self, "_themes_menu", None)
+        if menu is None:
+            return
+        menu.menuAction().setVisible(not self.theme_locked)
+        self._theme_act.setVisible(not self.theme_locked)
+        current = theme.current_name()
+        for act in self._theme_group.actions():
+            act.setChecked(act.data() == current)
+
+    def _build_new_menu(self):
+        """New ▾, right after the tabs: a row per way to start something, each
+        with a line saying what it is."""
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.setObjectName("newMenu")
+        groups = ((self._act_new_ssh, self._act_new_serial, self._act_save_session),
+                  (self._act_local,),
+                  (self._act_ssh_server,))
+        self._new_rows = []
+        for i, group in enumerate(groups):
+            if i:
+                menu.addSeparator()
+            for act in group:
+                row = _MenuRow(act, menu)
+                holder = _RowAction(act, row, menu)
+                menu.addAction(holder)
+                self._new_rows.append(holder)
+        self._new_menu = menu
+
+    # --- menu helpers that act on the current session's terminal ---
+    def _current_session_widget(self):
+        """The session the user is working in: the current tab's — or, on the
+        Split tab, the session whose pane holds the keyboard focus, else the
+        first pane's, and on the Pinned tab the one whose cell is in use (so
+        the menus' actions act on a session there too)."""
+        return self._session_in(self.tabs.currentWidget() if hasattr(self, "tabs") else None)
+
+    @staticmethod
+    def _holds_sessions(page) -> bool:
+        """Whether *page* is a tab with several sessions in it: Split, Pinned."""
+        return getattr(page, "is_split_tab", False) or getattr(page, "is_pinned_tab", False)
+
+    def _session_in(self, page):
+        """*page*, or the session worked in there when it holds several."""
+        return page.current_session() if self._holds_sessions(page) else page
+
+    def _current_term(self):
+        return getattr(self._current_session_widget(), "term", None)
+
+    def _save_current_output(self):
+        t = self._current_term()
+        if t is not None and hasattr(t, "_save_output"):
+            t._save_output()
+        else:
+            QMessageBox.information(self, "Save output",
+                                    "Open a session terminal first.")
+
+    def _term_copy(self):
+        t = self._current_term()
+        if t is not None:
+            t._copy()
+
+    def _term_paste(self):
+        t = self._current_term()
+        if t is not None:
+            t._paste()
+
+    def _term_clear(self):
+        t = self._current_term()
+        if t is not None:
+            t.clear()
+
+    def _term_to_bottom(self):
+        t = self._current_term()
+        if t is not None and hasattr(t, "_to_bottom_update"):
+            t._to_bottom_update()
+
+    def setup_ssh_server(self):
+        """Offer to install OpenSSH Server either on THIS machine (offline,
+        self-elevating) or on a REMOTE machine over WinRM (offline upload)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Set up SSH server")
+        box.setText("Install OpenSSH Server (offline, from the bundled package) so "
+                    "the machine accepts SSH — e.g. an RDP machine whose COM ports "
+                    "you want to reach.\n\nWhere should it be installed?")
+        this_btn = box.addButton("This PC", QMessageBox.AcceptRole)
+        remote_btn = box.addButton("A remote machine (WinRM)…", QMessageBox.ActionRole)
+        box.addButton("Cancel", QMessageBox.RejectRole)
+        box.setDefaultButton(this_btn)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is remote_btn:
+            self._setup_ssh_server_remote()
+            return
+        if clicked is not this_btn:
+            return
+        self._setup_ssh_server_local()
+
+    def _setup_ssh_server_remote(self):
+        """Install OpenSSH on another machine over WinRM (offline upload)."""
+        dlg = _RemoteInstallDialog(self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        vals = dlg.values()
+        if not vals["host"] or not vals["user"]:
+            QMessageBox.warning(self, "Missing details",
+                                "Enter at least the remote Host and a local-admin User.")
+            return
+        self._install_ssh_on(vals)
+
+    def setup_ssh_on(self, host, user="", domain="", page=None):
+        """Set up an SSH server on the PC *host*, which refused a connection of
+        the session *page*: from here over WinRM, or what to do on the PC."""
+        from ..ssh.gui import ssh_setup
+        again = getattr(page, "_manual_reconnect", None)
+        dlg = ssh_setup.SetupSshDialog(host, self, user=user, domain=domain,
+                                       can_reconnect=again is not None)
+        try:
+            chosen = dlg.exec()
+            if chosen == dlg.INSTALL:
+                self._install_ssh_on(dlg.values(), page)
+            elif chosen == dlg.RECONNECT and page in self._all_sessions():
+                again()
+        finally:
+            dlg.deleteLater()
+
+    def _install_ssh_on(self, vals, page=None):
+        """Install over WinRM in the background; the session *page* connects
+        again once it is done."""
+        from ..ssh.cli import _setup_script_path
+        openssh_dir = os.path.join(os.path.dirname(_setup_script_path()), "openssh")
+        self.log_panel.append(f"[..] Installing OpenSSH on {vals['host']} over WinRM "
+                              f"(offline upload — this can take a few minutes)…")
+        self.statusBar().showMessage(f"Installing OpenSSH on {vals['host']} over WinRM…")
+        thread = _RemoteInstallThread(vals, openssh_dir)
+        thread.progress.connect(lambda m: self.log_panel.append(f"    {m}"))
+        thread.done.connect(
+            lambda ok, msg: self._on_remote_install_done(ok, msg, vals["host"], page))
+        # every install is held until it ends: a second one used to replace the
+        # only reference to a first still running, and Qt aborts the process
+        # when a running QThread is destroyed
+        if not hasattr(self, "_remote_installs"):
+            self._remote_installs = set()
+        self._remote_installs.add(thread)
+        thread.finished.connect(lambda t=thread: self._remote_installs.discard(t))
+        self._remote_install = thread
+        thread.start()
+
+    def _on_remote_install_done(self, ok, msg, host, page=None):
+        if ok:
+            self.log_panel.append(f"[OK] OpenSSH installed on {host} (sshd: {msg}).")
+            self.statusBar().showMessage(f"OpenSSH installed on {host}", 8000)
+            QMessageBox.information(
+                self, "Remote SSH server ready",
+                f"✓ OpenSSH Server is installed and running on {host}.\n\n"
+                + ("You can now create an SSH (or serial-via-RDP) session to it."
+                   if page is None else "The session connects to it now."
+                   if hasattr(page, "_manual_reconnect") else "Open the session again."))
+            if hasattr(page, "_manual_reconnect") and page in self._all_sessions():
+                page._manual_reconnect()               # (not closed meanwhile)
+        else:
+            self.log_panel.append(f"[ERROR] Remote OpenSSH install on {host} failed: {msg}")
+            QMessageBox.warning(
+                self, "Remote install failed",
+                f"Couldn't install OpenSSH on {host} over WinRM:\n\n{msg}\n\n"
+                f"Check that WinRM (port 5985) is enabled on it and the account is a "
+                f"local admin. If WinRM isn't available, run NikShBridge (or "
+                f"'shellcentral-setup') directly on that machine instead.")
+
+    _SSHD_POLL_MS = 2000        # how often the setup's result file is looked for
+    _SSHD_POLLS = 90            # … and for how long (~3 min)
+
+    def _setup_ssh_server_local(self):
+        """Install + start OpenSSH Server on THIS machine, offline, from the
+        bundled package. Self-elevates to Administrator."""
+        if os.name != "nt":
+            QMessageBox.information(self, "SSH server setup",
+                                    "This sets up OpenSSH Server and is Windows-only.")
+            return
+        from ..ssh import cli
+        policy = cli.scripts_blocked_by_policy()
+        if policy:
+            QMessageBox.warning(self, "SSH server setup",
+                                cli.POLICY_BLOCKS_SETUP.format(policy=policy))
+            return
+        import time
+        if self._sshd_pending():
+            # a second launch used to start a second poll next to the first: the
+            # old one re-showed "SSH server ready" every few seconds for minutes
+            waited = int(time.time() - self._sshd_launch_t)
+            if QMessageBox.question(
+                    self, "Set up SSH server on this PC",
+                    f"The setup started {waited} s ago is still running: NikShBridge "
+                    f"is waiting for its result.\n\nStart it again? Only if you "
+                    f"closed or declined the Administrator prompt.",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+        else:
+            r = QMessageBox.question(
+                self, "Set up SSH server on this PC",
+                "This installs and starts OpenSSH Server on THIS Windows machine "
+                "(offline — from the OpenSSH bundled with NikShBridge, no internet "
+                "needed) and opens the firewall on port 22.\n\n"
+                "Use this on the RDP machine so NikShBridge can reach its COM ports.\n\n"
+                "Windows will prompt for Administrator. Continue?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            if r != QMessageBox.Yes:
+                return
+        try:
+            from ..ssh.cli import launch_setup_server, sshd_result_file
+            if launch_setup_server():
+                self.log_panel.append("[..] OpenSSH Server setup launched — "
+                                      "approve the Administrator prompt.")
+                self.statusBar().showMessage("Setting up OpenSSH Server… "
+                                             "(approve the Administrator prompt)")
+                self._watch_sshd_setup(sshd_result_file())
+            else:
+                QMessageBox.warning(self, "SSH server setup",
+                                    "Couldn't launch the setup. Run "
+                                    "'shellcentral-setup' from a terminal instead.")
+        except Exception as exc:
+            QMessageBox.warning(self, "SSH server setup", f"Setup failed: {exc}")
+
+    def _sshd_pending(self) -> bool:
+        timer = getattr(self, "_sshd_timer", None)
+        return timer is not None and timer.isActive()
+
+    def _watch_sshd_setup(self, result_path):
+        """Poll the result file the elevated script writes when it finishes. One
+        poll at a time: the window owns a single timer for it."""
+        import time
+        self._stop_sshd_poll()
+        self._sshd_result_path = result_path
+        self._sshd_launch_t = time.time()
+        self._sshd_polls = 0
+        self._sshd_timer = QTimer(self)
+        self._sshd_timer.timeout.connect(self._poll_sshd_result)
+        self._sshd_timer.start(self._SSHD_POLL_MS)
+
+    def _stop_sshd_poll(self):
+        timer, self._sshd_timer = getattr(self, "_sshd_timer", None), None
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
+
+    def _poll_sshd_result(self):
+        """Watch for the result file the (elevated) setup writes, then report
+        the outcome in the GUI. Times out after ~3 minutes."""
+        import os as _os
+        self._sshd_polls += 1
+        if self._sshd_polls > self._SSHD_POLLS:
+            self._stop_sshd_poll()
+            self.statusBar().showMessage("SSH server setup: no result yet — "
+                                         "check the setup window.", 8000)
+            return
+        from ..ssh.cli import setup_launch_error
+        why = setup_launch_error()
+        if why:                          # it never began: no result will come
+            self._stop_sshd_poll()
+            self.log_panel.append(f"[ERROR] The SSH server setup did not start: {why}")
+            QMessageBox.warning(self, "SSH server setup",
+                                f"The setup did not start:\n\n{why}")
+            return
+        path = getattr(self, "_sshd_result_path", "")
+        try:
+            if not path or not _os.path.exists(path):
+                return
+            if _os.path.getmtime(path) < self._sshd_launch_t - 2:
+                return                                 # stale result from before
+            # utf-8-sig: Windows PowerShell 5.1 wrote it with a BOM, which made
+            # the first key "﻿status" — success was reported as a failure
+            with open(path, "r", encoding="utf-8-sig") as fh:
+                info = dict(l.strip().split("=", 1) for l in fh
+                            if "=" in l)
+            if not info.get("status"):
+                return                                 # still being written
+        except Exception:
+            return
+        self._stop_sshd_poll()           # before the modal box: no second report
+        ok = info.get("status") == "OK"
+        port = info.get("port", "22")
+        warning = info.get("warning", "")
+        if warning:
+            self.log_panel.append(f"[WARN] OpenSSH setup: {warning}")
+        if ok:
+            self.log_panel.append(f"[OK] OpenSSH Server is running and listening "
+                                  f"on port {port}.")
+            self.statusBar().showMessage(f"SSH server ready — listening on port {port}",
+                                         8000)
+            QMessageBox.information(
+                self, "SSH server ready",
+                f"✓ OpenSSH Server is installed, running, and listening on port "
+                f"{port} on this machine.\n\nShellCentral (and other machines) can now "
+                f"SSH in — including to reach its COM ports."
+                + (f"\n\nPlease check: {warning}" if warning else ""))
+        else:
+            sshd = info.get("sshd", "?")
+            step, error = info.get("step", ""), info.get("error", "")
+            reason = ": ".join(x for x in (step, error) if x) \
+                or f"port {port} is not listening"
+            self.log_panel.append(f"[ERROR] OpenSSH setup failed (sshd={sshd}, "
+                                  f"port={port}). {reason}")
+            QMessageBox.warning(
+                self, "SSH server setup failed",
+                (f"The setup failed at: {step}\n\n{error}" if error else
+                 f"Port {port} is not listening.")
+                + f"\n\nsshd service: {sshd}, port {port}."
+                + (f"\n{warning}" if warning else "")
+                + "\n\nTo install it again from scratch, run in a terminal:  "
+                  "shellcentral-setup -Force")
+
+    # ---- View › Layout: Standard / Compact ----
+    def compact_layout(self) -> bool:
+        return self._compact_ribbon
+
+    def set_compact_layout(self, compact: bool, save: bool = True) -> None:
+        """Compact: the page bars 40 px with icons only, slimmer rows, the
+        pages' buttons as icons. Remembered (unless it is already so, the host
+        chose the layout of this run, or *save* is False: the setting was
+        written already, or is for this run)."""
+        from . import settings as _s
+        compact = bool(compact)
+        changed = compact != self._compact_ribbon
+        self._compact_ribbon = compact
+        self._apply_layout()
+        if changed and save and not self.layout_locked:
+            _s.save({"compact_ribbon": compact})
+
+    def _toggle_ribbon_density(self):
+        self.set_compact_layout(not self._compact_ribbon)
+
+    def _apply_layout(self):
+        compact = self._compact_ribbon
+        self._standard_act.setChecked(not compact)
+        self._density_act.setChecked(compact)
+        self._tab_row.set_compact(compact)
+        self._sessions_panel.set_compact(compact)
+        self._sync_sidebar()
+        for widget in (self.menuBar(), self.statusBar()):
+            if widget is None:
+                continue
+            widget.setProperty("compact", "true" if compact else "false")
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+        self.statusBar().setFixedHeight(theme.room(22 if compact else 24))
+        for chip in self._chips():
+            chip.setFixedHeight(theme.room(16 if compact else 18))
+        for page in self._all_pages():
+            setter = getattr(page, "set_compact", None)
+            if callable(setter):
+                setter(compact)
+
+    def _all_pages(self):
+        """Every tab's page widget (sessions, the Start tab, the Split tab)."""
+        pages = [self.tabs.widget(i) for i in range(self.tabs.count())]
+        return [w for w in pages if w is not None]
+
+    # ---- F11: the work area ----
+    def toggle_work_area(self, on=None) -> None:
+        """F11 / the ⛶ button: only the tabs and the page (the menus, the
+        Sessions panel, the status bar and the log go), or what showed before."""
+        saved = self._work_area_saved
+        if on is None:
+            on = saved is None
+        on = bool(on)
+        if on and saved is None:
+            self._work_area_saved = {
+                "menu": not self.menuBar().isHidden(),
+                "status": not self.statusBar().isHidden(),
+                "log": not self._log_dock.isHidden(),
+                "sessions": not self._sessions_panel.isHidden(),
+            }
+            self._sidebar_dock.hide()
+            for widget in (self.menuBar(), self.statusBar(), self._log_dock):
+                widget.hide()
+        elif not on and saved is not None:
+            self._work_area_saved = None
+            self.menuBar().setVisible(saved["menu"])
+            self.statusBar().setVisible(saved["status"])
+            self._log_dock.setVisible(saved["log"])
+            self._sidebar_dock.setVisible(not self._sidebar_by_host)
+            self._sessions_panel.setVisible(saved["sessions"])
+            self._sync_sidebar()
+        for control in (self._work_act, self._tab_row.work_button):
+            if control.isChecked() != on:
+                control.blockSignals(True)
+                control.setChecked(on)
+                control.blockSignals(False)
+
+    def in_work_area(self) -> bool:
+        return self._work_area_saved is not None
+
+    def _theme_icon(self):
+        return theme.emoji_icon("☀" if theme.is_light(theme.current_name()) else "🌙")
+
+    def _toggle_theme(self):
+        """Ribbon one-click theme switch — persists + applies everywhere instantly."""
+        from . import settings as _s
+        new = theme.counterpart(theme.current_name())
+        _s.save({"theme": new})
+        self.apply_theme(new)
+        self.log_panel.append(f"[OK] theme switched to {new}")
+
+    def apply_theme(self, name):
+        """Apply a theme everywhere IMMEDIATELY: stylesheet, log colours, the
+        window/taskbar icon. (The glyph icons take the new colours by
+        themselves, as they repaint.)"""
+        self._apply_stylesheet(name)
+        try:
+            self.log_panel.set_theme(name)
+        except Exception:
+            pass
+        self._apply_app_icon(name)
+        self._sync_theme_menu()
+        self._refresh_tab_icons()
+        self._refresh_home()
+        self.theme_changed.emit(name)
+
+    def _apply_app_icon(self, name=None):
+        """Set the window + taskbar icon to the current theme's variant (dark =
+        original artwork, light = generated light-tile variant). Hosted, those
+        icons are the host's."""
+        if name is None:
+            name = theme.current_name()
+        if not self.embedded:
+            ic = theme.app_icon(name)
+            if ic is not None and not ic.isNull():
+                self.setWindowIcon(ic)
+                QApplication.instance().setWindowIcon(ic)
+        if hasattr(self, "_theme_act"):
+            self._theme_act.setIcon(self._theme_icon())
+
+    def check_updates(self):
+        """Manually check PyPI for a newer version (Help menu). Runs the
+        network call off the UI thread and reports the version outcome. It does
+        NOT probe or offer OpenSSH installs on your machines — that's on-demand
+        only, via the "Set up SSH server" button."""
+        from .updater import check_now
+        check_now(self)
+
+    def _show_inner(self, name):
+        """Switch the CURRENT session to its Terminal/File transfer/Logs page: in
+        its tab, or the Split tab's pane while the page is there ("SFTP", the
+        page's old name, still finds it)."""
+        from . import split_view
+        from .page_bar import page_name
+        name = page_name(name)
+        w = self._current_session_widget()
+        if w is not None and hasattr(w, "inner"):
+            for i in range(w.inner.count()):
+                if w.inner.tabText(i) == name:
+                    holder = split_view.lent_to(w, name)
+                    if holder is not None:
+                        holder.reveal(w, name)
+                        return
+                    w.inner.setCurrentIndex(i)
+                    if self.tabs.indexOf(w) >= 0:    # (from the Split tab: to its tab)
+                        self.tabs.setCurrentWidget(w)
+                    return
+        self.notify(f"{name}: open an SSH session first — its tab has the {name} page.",
+                    "info")
+
+    # ---- the Sessions panel beside the page, with the handle that hides and shows it ----
+    def _build_sidebar(self):
+        from . import settings as _s
+        from .sessions_panel import SessionsHandle, SessionsPanel
+        panel = SessionsPanel()
+        self._sessions_panel = panel
+        self.session_list = panel.session_list
+        # a double-click and Enter both activate a row: one signal, one open (with
+        # itemDoubleClicked too, a double-click opened it, rebuilt the list, then
+        # came again with the deleted row)
+        self.session_list.itemActivated.connect(self._on_session_activated)
+        self.session_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.session_list.customContextMenuRequested.connect(self._session_menu)
+        panel.open_page.connect(self._on_open_row)
+        panel.escape.connect(self._keyboard_to_page)
+        # (later: the list is rebuilt, and the click still runs in it)
+        panel.pin_clicked.connect(lambda name, on: qtutil.single_shot(
+            0, self, lambda: self.set_session_pinned(name, on)))
+        panel.save_first.connect(lambda: self.new_session(connect=False))
+        handle = self._sessions_handle = SessionsHandle(
+            "Ctrl+Shift+B" if self.embedded else "Ctrl+B")
+        handle.clicked.connect(lambda: self.toggle_sidebar())
+        drawer = QWidget()
+        row = QHBoxLayout(drawer)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(panel)
+        row.addWidget(handle)
+        # a dock on the left: from under the menu bar to the status bar
+        dock = QDockWidget("Sessions", self)
+        dock.setObjectName("sidebarDock")
+        dock.setAllowedAreas(Qt.LeftDockWidgetArea)
+        dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
+        dock.setTitleBarWidget(QWidget())
+        dock.toggleViewAction().setVisible(False)   # View › Sessions is its entry
+        dock.setWidget(drawer)
+        self.addDockWidget(Qt.LeftDockWidgetArea, dock)
+        self._sidebar_dock = dock
+        self._sidebar_by_host = False    # the embedding application hid it
+        panel.setVisible(bool(_s.get("sessions_shown")))
+        self._sync_sidebar()
+
+    def toggle_sidebar(self, show=None) -> None:
+        """Open, close or (``None``) flip the Sessions panel. It stays so, also
+        the next time NikShBridge starts."""
+        if self._sidebar_by_host:
+            self._sync_sidebar()
+            return
+        if show is None:
+            show = not self.sidebar_shown()
+        show = bool(show)
+        panel = self._sessions_panel
+        changed = show == panel.isHidden()
+        self.show_sessions(show)
+        if changed:
+            from . import settings as _s
+            _s.save({"sessions_shown": show})
+
+    def show_sessions(self, show) -> None:
+        """Show or hide the panel without remembering it (a setting a host
+        changed, perhaps for this run only)."""
+        show, panel = bool(show), self._sessions_panel
+        changed = show == panel.isHidden()
+        if not show and panel.isAncestorOf(QApplication.focusWidget() or self):
+            self._keyboard_to_page()
+        panel.setVisible(show)
+        self._sync_sidebar()
+        if changed:
+            self.sessions_panel_shown.emit(show)
+
+    def _sessions_by_key(self, show=None) -> None:
+        """Open or close the panel for someone at the keyboard (a shortcut, the
+        menu): opened, its list takes the keyboard."""
+        if self.in_work_area() and not self._sidebar_by_host:
+            # for this look only: the work area ends with what was there before
+            show = self._sidebar_dock.isHidden()
+            self._sessions_panel.show()
+            self._sidebar_dock.setVisible(show)
+            self._sync_sidebar()
+        else:
+            self.toggle_sidebar(show)
+        if self.sidebar_shown() and not self._sidebar_dock.isHidden():
+            self._sessions_panel.session_list.setFocus()
+
+    def sidebar_shown(self) -> bool:
+        """Whether the Sessions panel is open (hidden by the host, it is not)."""
+        return not self._sidebar_by_host and not self._sessions_panel.isHidden()
+
+    def _keyboard_to_page(self) -> None:
+        """The keyboard to the open tab: its terminal, or its page."""
+        page = self._content.currentWidget()
+        if page is self.tabs:
+            page = self.tabs.currentWidget()
+        page = getattr(page, "term", None) or page
+        if page is not None:
+            page.setFocus()
+
+    def _sync_sidebar(self):
+        """The handle's arrow and words, and View › Sessions' check mark."""
+        handle = getattr(self, "_sessions_handle", None)
+        if handle is None:
+            return
+        shown = self.sidebar_shown()
+        handle.set_open(shown)
+        # the dock is exactly as wide as what is in it (it would keep its width)
+        panel = self._sessions_panel
+        self._sidebar_dock.setFixedWidth(
+            handle.width() + (0 if panel.isHidden() else panel.minimumWidth()))
+        action = getattr(self, "_sidebar_act", None)
+        if action is not None:
+            if action.isChecked() != shown:
+                action.setChecked(shown)
+            # hidden by the host: neither the menu nor its keys bring it back
+            action.setEnabled(not self._sidebar_by_host)
+        self._refresh_home()             # (it lists the keys that work)
+
+    def _on_session_activated(self, item):
+        from .sessions_panel import ROLE_KIND
+        try:
+            kind = item.data(ROLE_KIND) if item is not None else None
+        except RuntimeError:             # the row is gone: the list was rebuilt
+            return
+        if kind == "saved":
+            self.session_list.setCurrentItem(item)
+            self.open_selected()
+        elif kind == "open":
+            from .sessions_panel import ROLE_PAGE
+            self._on_open_row(item.data(ROLE_PAGE))
+
+    def _on_open_row(self, page):
+        """An open session's row: its tab to the front (or the Split tab, while
+        the page it shows is there)."""
+        if page is None:
+            return
+        self.activate_session_widget(page)
+
+    # ---- the tab row and the pages under it ----
+    def _build_center(self):
+        from .session_tabs import SessionTabs, TabRow
+        from PySide6.QtWidgets import QStackedWidget
+        self.tabs = SessionTabs()
+        self.tabs.setTabsClosable(True)
+        self.tabs.setMovable(True)
+        self._front_tab = None           # the tab _on_tab_changed heard of last
+        self._hosting = None             # a page being added: announced once registered
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.tabs.tabCloseRequested.connect(self._close_tab)
+        self.tabs.countChanged.connect(lambda _n: self._sync_content())
+        bar = self.tabs.tabBar()
+        bar.setContextMenuPolicy(Qt.CustomContextMenu)
+        bar.customContextMenuRequested.connect(self._tab_menu)
+
+        central = QWidget()
+        central.setObjectName("centralHost")
+        self._central = central
+        column = QVBoxLayout(central)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        self._tab_row = TabRow(bar)
+        self._tab_row.work_button.clicked.connect(lambda checked: self.toggle_work_area(checked))
+        self._new_button = self._tab_row.new_button
+        self._new_button.setMenu(self._new_menu)
+        self._ribbon = self._tab_row.tools     # the tab row's tools (WindowOptions.ribbon)
+        self.quick = self._tab_row.quick
+        self.quick.textChanged.connect(self._filter_sessions)
+        self.quick.returnPressed.connect(self._quick_enter)
+        column.addWidget(self._tab_row)
+        # the pages: the open tab's (the Split tab is a tab too), or the start
+        # page while no session is open
+        self._content = QStackedWidget()
+        self._content.setObjectName("contentStack")
+        self._content.addWidget(self.tabs)
+        column.addWidget(self._content, 1)
+        self.setCentralWidget(central)
+
+    def _sync_content(self):
+        """Which of the tabs and the start page shows."""
+        content = getattr(self, "_content", None)
+        if content is None:
+            return
+        if self.tabs.count() == 0 and self._home is not None:
+            want = self._home
+            self._refresh_home()         # (safe in a window a host is deleting)
+        else:
+            want = self.tabs
+        if content.currentWidget() is not want:
+            content.setCurrentWidget(want)
+        self._update_summary()
+
+    def resizeEvent(self, event):  # noqa: N802 - Qt API
+        super().resizeEvent(event)
+        if self.embedded:                # (the desktop window's room is its screen)
+            self._room_may_have_changed()
+
+    def _host_session_widget(self, w, title, make_current=True, name=None, icon=None,
+                             tone="accent"):
+        """Add a session's page widget to the tabs (also while a Split tab is
+        open: a new session gets a tab of its own; Add to split puts its pages
+        beside the others)."""
+        before = self.tabs.currentWidget()
+        self._wire_page(w, name or title)
+        # The new tab is current before session_opened has registered it (the
+        # first tab is current as soon as it is added): announced then, it was
+        # "no session" for every embedder, and the new one never came.
+        self._hosting = w
+        try:
+            idx = self.tabs.addTab(w, icon or QIcon(), title)
+            self.tabs.set_tone(w, tone)
+            if make_current:
+                self.tabs.setCurrentIndex(idx)
+        finally:
+            self._hosting = None
+        self._sync_pin_buttons()         # (only a session with a tab can be pinned)
+        self._refresh_tab_icons()
+        self._update_summary()
+        self.refresh_sessions()          # its row under Open now
+        self.session_opened.emit(w, name or title)
+        if self.tabs.currentWidget() is not before:
+            self._announce(self.tabs.currentWidget())
+
+    def _wire_page(self, w, name):
+        """A new page's strip: its Split and More, the layout in force."""
+        bar = getattr(w, "page_bar", None)
+        if bar is not None:
+            bar.split_clicked.connect(lambda pos, page=w: self._page_split_menu(page, pos))
+            bar.more_clicked.connect(lambda pos, page=w: self._page_more_menu(page, pos))
+            # a Pin button on it (and its look: _sync_pin_buttons), if it has one
+            pin = getattr(bar, "pin_clicked", None)
+            if pin is not None:
+                pin.connect(lambda *_args, page=w: self.toggle_pin(page))
+        setter = getattr(w, "set_compact", None)
+        if callable(setter):
+            setter(self._compact_ribbon)
+
+    def _page_split_menu(self, page, pos):
+        """Split, in a session's strip: every open session side by side (or back
+        to tabs), or one page of this session into the split."""
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        menu.addAction(glyphs.icon("split", "blue"), "Split / unsplit all open sessions",
+                       self.toggle_split)
+        menu.addSeparator()
+        self._fill_split_pages(menu, page, "Add {} to the split")
+        menu.exec(pos)
+
+    def _page_more_menu(self, page, pos):
+        """More, in a session's strip: what can be done with this tab."""
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        self.fill_page_menu(menu, page)
+        menu.exec(pos)
+
+    def fill_page_menu(self, menu, page):
+        """What More offers for the session (or other tab) *page*, added to
+        *menu*: the page bar's, and that of its cell in the Pinned tab."""
+        index = self.tabs.indexOf(page)
+        term = getattr(page, "term", None)
+        if term is not None:
+            menu.addAction(glyphs.icon("save", "teal"), "Save terminal output…",
+                           term._save_output)
+        if hasattr(page, "add_files_tab"):
+            act = menu.addAction(glyphs.icon("folder-plus", "blue"), "New file transfer page",
+                                 lambda: page.add_files_tab())
+            act.setEnabled(getattr(page, "handler", None) is not None)
+        bar = getattr(page, "page_bar", None)
+        reconnect = getattr(page, "_manual_reconnect", None)
+        if callable(reconnect):
+            act = menu.addAction(glyphs.icon("refresh", "green"), "Reconnect", reconnect)
+            act.setEnabled(bar is None or bar.reconnect_button.isEnabled())
+        if bar is not None and bar.pin_state()[0]:
+            menu.addAction(bar.pin_button.icon(), bar.pin_button.text(), bar.pin_clicked.emit)
+        name = (getattr(page, "session", None) or {}).get("name")
+        if name and self.store.exists(name):
+            menu.addAction(glyphs.icon("edit", "purple"), "Edit this session…",
+                           lambda: self._edit_named(name))
+        if not menu.isEmpty():
+            menu.addSeparator()
+        self._add_pin_action(menu, page)
+        self._add_to_split_menu(menu, page)
+        if self._in_grid(page):
+            menu.addAction(glyphs.close_icon(), "Close this session",
+                           lambda: self._close_session_widget(page))
+        elif index >= 0:
+            menu.addAction(glyphs.close_icon(), "Close this tab", lambda: self._close_tab(index))
+            menu.addAction("Close other tabs", lambda: self._close_others(index))
+        menu.addAction(glyphs.icon("split", "blue"), "Split / unsplit all", self.toggle_split)
+
+    def _add_to_split_menu(self, menu, session):
+        """Add to split ▸ with *session*'s pages: the one chosen goes into a
+        pane of the Split tab (opened if there is none)."""
+        from . import split_view
+        if not hasattr(session, "close_session") or not split_view.page_names(session):
+            return None
+        sub = menu.addMenu(glyphs.icon("split", "blue"), "Add to split")
+        sub.setToolTipsVisible(True)
+        self._fill_split_pages(sub, session)
+        return sub
+
+    def _fill_split_pages(self, menu, session, words="{}"):
+        """An entry in *menu* for each of *session*'s pages that puts it into the
+        split; *words* is the entry's text around the page's name."""
+        from . import split_view
+        from .page_bar import page_look
+        names = split_view.page_names(session) if hasattr(session, "close_session") else []
+        split = self._split_tab()
+        for page in names:
+            held = split is not None and split.holds(session, page)
+            ok = split_view.ready(session, page)
+            text = words.format(page) + ("  (in the split)" if held
+                                         else "" if ok else "  (connecting…)")
+            act = menu.addAction(glyphs.icon(*page_look(page)), text,
+                                 lambda p=page: self.add_to_split(session, p))
+            act.setEnabled(ok and not held)
+
+    def _edit_named(self, name):
+        for item in self._sessions_panel.saved_items():
+            if item.data(Qt.UserRole) == name:
+                self.session_list.setCurrentItem(item)
+                break
+        self.edit_session()
+
+    def _on_tab_changed(self, index):
+        page = self.tabs.widget(index)
+        self._follow_split_focus(self._holds_sessions(page))
+        # the tab in front gets another index when one before it closes
+        same, self._front_tab = page is self._front_tab, page
+        if self._hosting is None:        # else _host_session_widget announces it
+            page = self._session_in(page)
+            if not same or page is not getattr(self, "_announced", None):
+                self._announce(page)
+
+    def _announce(self, page) -> None:
+        """Say which page (session) is now in front: current_page_changed."""
+        self._announced = page
+        self.current_page_changed.emit(page)
+
+    def _announce_if_changed(self) -> None:
+        """Announce the page in front if it is not the one announced last: after
+        a session closed under the Split tab (its panes rearranged), or the
+        keyboard moved to another session's pane there."""
+        tabs = getattr(self, "tabs", None)
+        if tabs is None or self._hosting is not None:
+            return
+        page = self._session_in(tabs.currentWidget())
+        if page is not getattr(self, "_announced", None):
+            self._announce(page)
+
+    def _follow_split_focus(self, on: bool) -> None:
+        """While the Split or the Pinned tab is in front, the keyboard moving to
+        another session there changes the current session: listen for it then only."""
+        app = QApplication.instance()
+        if app is None or on == getattr(self, "_split_focus_hooked", False):
+            return
+        self._split_focus_hooked = on
+        if on:
+            app.focusChanged.connect(self._on_focus_changed)
+        else:
+            try:
+                app.focusChanged.disconnect(self._on_focus_changed)
+            except (RuntimeError, TypeError):
+                pass
+
+    def _on_focus_changed(self, _old, _new) -> None:
+        try:
+            if self._holds_sessions(self.tabs.currentWidget()):
+                self._announce_if_changed()
+        except RuntimeError:             # (the window is going)
+            pass
+
+    def activate_session_widget(self, w):
+        """Bring a session to the front and give it the keyboard: its tab, the
+        Split tab while the page it shows is in a pane there, or its cell in the
+        Pinned tab."""
+        from . import split_view
+        shown = split_view.where_shown(w)
+        if shown is not None:
+            split, name = shown
+            split.reveal(w, name)
+            return
+        if self._in_grid(w):
+            self._grid.reveal(w)
+            return
+        index = self.tabs.indexOf(w)
+        if index >= 0:
+            self.tabs.setCurrentIndex(index)
+        term = getattr(w, "term", None)
+        if term is not None:
+            term.setFocus()
+
+    def open_home(self):
+        """The start page: what shows while no session is open; with sessions
+        open, a Start tab of its own (focused if there is one already)."""
+        if self.tabs.count() == 0:
+            self._sync_content()
+            return
+        from .start_page import StartPage
+        tab = self._start_tab
+        if tab is None or self.tabs.indexOf(tab) < 0:
+            tab = self._start_tab = StartPage(self)
+            self._hosting = tab
+            try:
+                self.tabs.insertTab(0, tab, glyphs.kind_icon("start"), "Start")
+                self.tabs.set_tone(tab, "accent")
+            finally:
+                self._hosting = None
+        tab.refresh()
+        self.tabs.setCurrentWidget(tab)
+
+    def _refresh_home(self):
+        for page in (getattr(self, "_home", None), getattr(self, "_start_tab", None)):
+            if page is not None:
+                try:
+                    page.refresh()
+                except RuntimeError:     # a closed Start tab or the window, already deleted
+                    pass
+
+    # ---- the tabs' icons: the session's kind and its state ----
+    def _page_kind(self, w):
+        kind = getattr(w, "session_kind", None)
+        if kind == "serial":
+            return "serial-ssh" if getattr(w, "via_ssh", False) else "serial"
+        return kind if kind in glyphs.KINDS else None
+
+    def _page_icon(self, w, ring="ribbon"):
+        if getattr(w, "is_split_tab", False):
+            return glyphs.icon("split", "blue")
+        if getattr(w, "is_pinned_tab", False):
+            return glyphs.icon("pin", "blue")
+        kind = self._page_kind(w)
+        if kind is None:
+            return glyphs.kind_icon("start")
+        emoji = (getattr(w, "session", None) or {}).get("icon")
+        return glyphs.kind_icon(kind, self._states.get(w, "ok"), emoji=emoji, ring=ring)
+
+    def _set_state(self, w, state):
+        """A session's dot: "busy" (connecting), "ok", "down"."""
+        if w is None:
+            return
+        self._states[w] = state
+        self._refresh_tab_icons()
+        self.refresh_sessions()
+
+    def _refresh_tab_icons(self):
+        tabs = getattr(self, "tabs", None)
+        if tabs is None:
+            return
+        for i in range(tabs.count()):
+            w = tabs.widget(i)
+            tabs.setTabIcon(i, self._page_icon(w))
+            bar = getattr(w, "page_bar", None)
+            if bar is not None:
+                # the tab's title ("name (2)" for a session opened twice)
+                name = (tabs.tabText(i).strip()
+                        or (getattr(w, "session", None) or {}).get("name") or "")
+                bar.set_session(name)
+        for split in self._split_tabs():
+            split.refresh()              # its panes' icons: the sessions' state dots
+        if self._grid is not None:
+            self._grid.refresh()         # and its cells' names and dots
+
+    def _tab_menu(self, pos, idx=None):
+        from PySide6.QtWidgets import QMenu
+        from PySide6.QtGui import QCursor
+        bar = self.tabs.tabBar()
+        if idx is None and pos is not None:
+            idx = bar.tabAt(pos)
+        if idx is None or idx < 0:
+            idx = self.tabs.currentIndex()
+        if idx < 0:
+            return
+        self.tabs.setCurrentIndex(idx)
+        ic = theme.emoji_icon
+        m = QMenu(self)
+        header = m.addAction(self.tabs.tabText(idx).strip() or "This tab")
+        header.setEnabled(False)
+        m.addSeparator()
+        page = self.tabs.widget(idx)
+        if getattr(page, "is_split_tab", False):
+            m.addAction(ic("✖"), "Close the split (pages back to their tabs)",
+                        lambda: self._close_tab(idx))
+        elif getattr(page, "is_pinned_tab", False):
+            m.addAction(glyphs.icon("pin", "amber"), "Unpin all (sessions back to their tabs)",
+                        lambda: self._close_tab(idx))
+        else:
+            self._add_pin_action(m, page)
+            m.addAction(ic("✖"), "Close this tab", lambda: self._close_tab(idx))
+        m.addAction(ic("⬅"), "Close tabs to the left", lambda: self._close_side(idx, "left"))
+        m.addAction(ic("➡"), "Close tabs to the right", lambda: self._close_side(idx, "right"))
+        m.addAction(ic("🗂"), "Close other tabs", lambda: self._close_others(idx))
+        m.addSeparator()
+        self._add_to_split_menu(m, page)
+        m.addAction(ic("🔲"), "Split / unsplit all", self.toggle_split)
+        m.addAction(ic("🗑"), "Close ALL tabs", self._close_all_tabs)
+        gp = bar.mapToGlobal(pos) if pos is not None else QCursor.pos()
+        m.exec(gp)
+
+    # Closing several tabs goes by page, not by index: closing a session can
+    # close the Split tab too (its last pane but one went), which moves the
+    # indexes of the tabs after it.
+    def _close_pages(self, pages):
+        for page in pages:
+            index = self.tabs.indexOf(page)
+            if index >= 0:
+                self._close_tab(index)
+
+    def _close_others(self, keep_idx):
+        keep = self.tabs.widget(keep_idx)
+        self._close_pages([w for w in reversed(self._loose_pages()) if w is not keep])
+
+    def _close_side(self, idx, side):
+        pages = self._all_pages()
+        loose = self._loose_pages()
+        self._close_pages([w for w in reversed(pages[:idx] if side == "left"
+                                               else pages[idx + 1:]) if w in loose])
+
+    def _loose_pages(self):
+        """The tabs "Close other tabs" and its kin may close: not the pinned
+        sessions (nor their tab). Close ALL tabs closes those too."""
+        return [w for w in self._all_pages()
+                if w not in self._pins and not getattr(w, "is_pinned_tab", False)]
+
+    def _close_all_tabs(self):
+        self._close_pages([w for w in reversed(self._all_pages())
+                           if not getattr(w, "is_pinned_tab", False)])
+
+    def _build_log_dock(self):
+        """NikShBridge's own log, at the bottom: hidden until it is wanted (its chip
+        in the status bar, View › Show / hide the log)."""
+        self.log_panel = LogPanel()
+        self.log_panel.appended.connect(self._count_log_line)
+        dock = QDockWidget("Log", self)
+        dock.setObjectName("logDock")
+        dock.setWidget(self.log_panel)
+        self.addDockWidget(Qt.BottomDockWidgetArea, dock)
+        dock.hide()
+        dock.visibilityChanged.connect(self._on_log_shown)
+        self._log_dock = dock
+        self._log_errors = 0
+
+    # ---- the status bar's chips: the log, what is open, the version ----
+    def _build_status_chips(self):
+        bar = self.statusBar()
+        self._log_chip = _Chip("Log", "dim", "Show or hide the log")
+        self._log_chip.clicked.connect(self.toggle_log)
+        self._summary = _Chip("0 sessions open", "dim", "Open sessions")
+        self._summary.clicked.connect(lambda: self._sessions_by_key(True))
+        self._version_chip = _Chip(f"NikShBridge {__version__}", "dim", "NikShBridge's version")
+        self._version_chip.setEnabled(True)
+        for chip in self._chips():
+            bar.addPermanentWidget(chip)
+
+    def _chips(self):
+        return [c for c in (getattr(self, "_log_chip", None), getattr(self, "_summary", None),
+                            getattr(self, "_version_chip", None)) if c is not None]
+
+    def _count_log_line(self, text):
+        """An error while the log is hidden: the chip counts it, in red."""
+        if "[ERROR]" in (text or "").upper() and self._log_dock.isHidden():
+            self._log_errors += 1
+            self._sync_log_chip()
+
+    def _on_log_shown(self, visible):
+        if visible:
+            self._log_errors = 0
+        self._sync_log_chip()
+
+    def _sync_log_chip(self):
+        chip = getattr(self, "_log_chip", None)
+        if chip is None:
+            return
+        n = self._log_errors
+        chip.set_state(f"Log · {n} error{'s' if n != 1 else ''}" if n else "Log",
+                       "down" if n else "dim")
+
+    def _install_shortcuts(self):
+        # Ctrl+N is NOT here: it is the File menu action's shortcut, and
+        # registering the same key twice makes it ambiguous — Qt then fires
+        # neither. The Ctrl+Shift variants are the ones that work while a
+        # terminal has the keyboard: it keeps plain Ctrl+W / Ctrl+T / Ctrl+N /
+        # Ctrl+S / Ctrl+Q for the shell (see Vt100Terminal.event).
+        context = Qt.WidgetWithChildrenShortcut if self.embedded else Qt.WindowShortcut
+        for seq, slot in (("Ctrl+T", self.new_session),
+                          ("Ctrl+Shift+T", self.new_session),
+                          ("Ctrl+W", self._close_current_tab),
+                          ("Ctrl+Shift+W", self._close_current_tab),
+                          ("Ctrl+Return", self.open_selected), ("F1", self._open_docs)):
+            key = QShortcut(QKeySequence(seq), self, activated=slot, context=context)
+            if seq == "Ctrl+T":
+                self._new_session_key = key      # (the start page shows it)
+
+    # ---- sessions ----
+    _STORE_RETRY_MS = 1500      # how soon a sessions.json in use is read again
+    _STORE_RETRY_MAX_MS = 60000  # … and at most this far apart, as it stays in use
+
+    def reload_saved_sessions(self) -> bool:
+        """Re-read sessions.json if it changed since it was read, or could not be
+        read then, and rebuild the lists if so: True when it did. Runs when the
+        window is activated (sessions another NikShBridge saved meanwhile show up)
+        and, while the file stays in use by another program, on a timer: a lock
+        at start-up (an antivirus scan) left the Sessions panel empty for the
+        whole run."""
+        was_unread = self.store.unread
+        changed = self.store.reload_if_changed()
+        if self.store.unread:
+            # each try can cost the GUI thread half a second (the read rides out
+            # short locks), so the tries thin out while it stays unreadable
+            wait = (self._store_retry.interval() * 2 if self._store_retry.isActive()
+                    else self._STORE_RETRY_MS)
+            self._store_retry.start(min(wait, self._STORE_RETRY_MAX_MS))
+            return False
+        self._store_retry.stop()
+        if changed:
+            self.refresh_sessions()
+            if was_unread:
+                self.log_panel.append(f"[OK] sessions.json could be read now: "
+                                      f"{len(self.store.sessions)} saved session(s)")
+        return changed
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow() \
+                and hasattr(self, "_store_retry"):
+            self.reload_saved_sessions()
+
+    @staticmethod
+    def _where(s) -> str:
+        """The grey text of a session's row: its host, or its port."""
+        if s.get("type") == "serial":
+            dev = s.get("device") or ""
+            if s.get("via_ssh"):
+                return f"{dev[5:] if dev.startswith('/dev/') else dev} via SSH"
+            return dev
+        return s.get("host") or ""
+
+    def refresh_sessions(self):
+        """Rebuild the Sessions panel: Open now (the tabs and split panes) and
+        Saved (sessions.json), keeping the user's selection."""
+        keep = self._selected_name()    # a rebuild must not lose the user's selection
+        open_rows = []
+        for w in self._all_sessions():
+            s = getattr(w, "session", None) or {}
+            if getattr(w, "session_kind", None) == "local":
+                name, where = "Local terminal", "this PC"
+            else:
+                # the tab's title: a session opened twice reads "name (2)" there
+                index = self.tabs.indexOf(w)
+                title = self.tabs.tabText(index).strip() if index >= 0 else ""
+                name, where = title or s.get("name") or "session", self._where(s)
+            open_rows.append((w, name, self._page_icon(w, ring="raised"), where))
+        saved_rows = [(s.get("name"),
+                       glyphs.kind_icon(glyphs.kind_of(s), emoji=s.get("icon")),
+                       self._where(s), bool(s.get("pinned")))
+                      for s in self.store.sessions]
+        self._sessions_panel.fill(open_rows, saved_rows, keep=keep)
+        self._filter_sessions(self.quick.text())
+        for split in self._split_tabs():
+            split.refresh()         # what its chooser offers
+        if self._grid is not None:
+            self._grid.refresh()    # a renamed session's cell
+
+    # ---- what the start page shows of it ----
+    def set_session_pinned(self, name, pinned) -> None:
+        """Pin a saved session (the Sessions panel lists it first), or take the
+        pin away."""
+        self._change_store("Pinning the session", self.store.set_pinned, name, pinned)
+        self.refresh_sessions()
+
+    def shortcut_hints(self) -> list:
+        """``(keys, what they do)`` for the start page, from the actions as they
+        are; one without a key, or that the host took away, is left out. The
+        last two are the terminal's own (vt100)."""
+        from .vt100 import RECONNECT_KEYS, TEXT_SIZE_KEYS
+        hints = []
+        for action, text in ((self._act_save_session, "Save a session"),
+                             (self._new_session_key, "New session"),
+                             (self._sidebar_act, "Sessions"), (self._work_act, "Work area")):
+            keys = [action.key()] if isinstance(action, QShortcut) else action.shortcuts()
+            keys = [k.toString(QKeySequence.NativeText) for k in keys if not k.isEmpty()]
+            if keys and action.isEnabled():
+                hints.append((min(keys, key=len), text))     # Ctrl+B of Ctrl+Shift+B, Ctrl+B
+        return hints + [(RECONNECT_KEYS, "Reconnect a closed session"),
+                        (TEXT_SIZE_KEYS, "Text size")]
+
+    def _filter_sessions(self, text):
+        self._sessions_panel.apply_filter(text)
+
+    def _quick_enter(self):
+        """Quick connect's Enter: a saved session's name opens it; else the
+        first saved session the text matches; else a new session made from
+        what was typed — user@host[:port], or a COM port (COM3, /dev/ttyUSB0)."""
+        text = self.quick.text().strip()
+        if not text:
+            self._sessions_by_key(True)
+            return
+        exact = self.store.get(text)
+        if exact:
+            self.open_session_named(text)
+            self.quick.clear()
+            return
+        for item in self._sessions_panel.saved_items():
+            if not item.isHidden():
+                self.session_list.setCurrentItem(item)
+                self.open_selected()
+                self.quick.clear()
+                return
+        self.new_session(**quick_connect_fields(text))
+
+    def _session_menu(self, pos):
+        from PySide6.QtWidgets import QMenu
+        from .sessions_panel import ROLE_KIND, ROLE_PAGE, ROLE_PINNED
+        menu = QMenu(self)
+        item = self.session_list.itemAt(pos)
+        kind = item.data(ROLE_KIND) if item is not None else None
+        if kind == "open":
+            page = item.data(ROLE_PAGE)
+            menu.addAction(glyphs.icon("arrow-right", "blue"), "Bring its tab to the front",
+                           lambda: self._on_open_row(page))
+            menu.addAction(glyphs.close_icon(), "Close it",
+                           lambda: self._close_session_widget(page))
+        elif kind == "saved":
+            self.session_list.setCurrentItem(item)
+            menu.addAction(theme.emoji_icon("▶"), "Open / Connect", self.open_selected)
+            menu.addAction(glyphs.icon("edit", "purple"), "Edit…", self.edit_session)
+            menu.addAction(glyphs.icon("copy", "blue"), "Duplicate", self._duplicate_session)
+            name, pinned = item.data(Qt.UserRole), bool(item.data(ROLE_PINNED))
+            menu.addAction(glyphs.icon("pin", "blue"), "Unpin" if pinned else "Pin to the top",
+                           lambda: self.set_session_pinned(name, not pinned))
+            menu.addSeparator()
+            menu.addAction(glyphs.icon("trash", "red"), "Delete", self.delete_session)
+        if not menu.isEmpty():
+            menu.addSeparator()
+        menu.addAction(self._act_new_ssh)
+        menu.addAction(self._act_new_serial)
+        menu.addAction(self._act_save_session)
+        menu.exec(self.session_list.viewport().mapToGlobal(pos))
+
+    def _duplicate_session(self):
+        name = self._selected_name()
+        if not name:
+            return
+        s = dict(self.store.get(name) or {})
+        if not s:
+            return
+        s["name"] = self.store.unique_name(s.get("name", "session") + " (copy)")
+        s.pop("pinned", None)            # (the copy is not pinned by itself)
+        if not self._change_store(
+                "Duplicating the session", self.store.save, s,
+                SessionStore.password(name) or "",
+                jump_secret_to_store(s, SessionStore.jump_password(name) or "")):
+            return
+        self.refresh_sessions()
+        self.log_panel.append(f"[OK] Duplicated '{name}'")
+
+    def _selected_name(self):
+        """The saved session selected in the Sessions panel (None: none is)."""
+        lst = getattr(self, "session_list", None)
+        it = lst.currentItem() if lst is not None else None
+        return it.data(Qt.UserRole) if it else None
+
+    def _change_store(self, what, change, *args) -> bool:
+        """Change the saved sessions, or say why it did not happen: sessions.json
+        in use by another program is not written over (SessionStoreError), and a
+        full or read-only disk is no "unexpected error" either."""
+        try:
+            change(*args)
+            return True
+        except OSError as exc:
+            self.log_panel.append(f"[ERROR] {what} failed: {exc}")
+            QMessageBox.warning(self, "Saved sessions", f"{what} failed:\n\n{exc}")
+            return False
+
+    def new_session(self, *_, prefill_host=None, prefer_type=None, prefill_user=None,
+                    prefill_port=None, prefill_device=None, connect=True):
+        """The session dialog: the session is saved, then (unless *connect* is
+        False: Save a session) connected."""
+        dlg = SessionDialog(self)
+        if prefill_host:
+            dlg.host.setText(prefill_host)
+        if prefill_user:
+            dlg.user.setText(prefill_user)
+        if prefill_port:
+            dlg.port.setValue(int(prefill_port))
+        if prefill_device:
+            dlg.device.setCurrentText(prefill_device)
+        if prefer_type and prefer_type in dlg.rb:
+            dlg.rb[prefer_type].setChecked(True)
+        accepted = dlg.exec() == QDialog.Accepted
+        dlg.deleteLater()               # a parented dialog is otherwise kept forever
+        if accepted:
+            s = dlg.result_session()
+            if not s["name"]:
+                QMessageBox.warning(self, "Session", "Give the session a name.")
+                return
+            if self.store.exists(s["name"]):
+                # saving used to replace the existing session without a word
+                # (the auto-derived name user@host collides easily)
+                other = self.store.unique_name(s["name"])
+                answer = QMessageBox.question(
+                    self, "Session name in use",
+                    f"A session named '{s['name']}' already exists.\n\n"
+                    f"Yes replaces it. No keeps both and saves this one as "
+                    f"'{other}'.",
+                    QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+                    QMessageBox.No)
+                if answer == QMessageBox.Cancel:
+                    return
+                if answer == QMessageBox.No:
+                    s["name"] = other
+            if not self._change_store(
+                    "Saving the session", self.store.save, s, dlg.password_value(),
+                    jump_secret_to_store(s, dlg.jump_password_value())):
+                return
+            self.refresh_sessions()
+            self.log_panel.append(f"[OK] Saved session '{s['name']}'")
+            # select it in the list and (unless only saving) connect
+            for item in self._sessions_panel.saved_items():
+                if item.data(Qt.UserRole) == s["name"]:
+                    self.session_list.setCurrentItem(item)
+                    break
+            if connect:
+                self.open_selected()
+            else:
+                self.notify(f"Saved '{s['name']}' — it is in the Sessions panel (Ctrl+B).",
+                            "ok", log=False)
+
+    def open_local_terminal(self, *_):
+        """A shell on THIS machine in its own tab (PowerShell / cmd, or $SHELL)."""
+        from .local_terminal import LocalTerminalWidget
+        panel = LocalTerminalWidget()
+        panel.log.connect(self.log_panel.append)
+        self._host_session_widget(panel, "Local", name="Local", tone="blue")
+        return panel
+
+    def hidden_home_cards(self) -> set:
+        """What the start page leaves out right now (hosted: the self-update)."""
+        return {"updates"} if self.embedded else set()
+
+    def edit_session(self):
+        name = self._selected_name()
+        if not name:
+            return
+        dlg = SessionDialog(self, existing=self.store.get(name))
+        accepted = dlg.exec() == QDialog.Accepted
+        dlg.deleteLater()
+        if accepted:
+            s = dlg.result_session()
+            if s["name"] != name:
+                # a rename: move the entry and its stored passwords. Saving under
+                # the new name alone left the old session (and its secret) behind.
+                if self.store.exists(s["name"]):
+                    QMessageBox.warning(
+                        self, "Session name in use",
+                        f"A session named '{s['name']}' already exists — pick "
+                        f"another name.")
+                    return
+                if not self._change_store("Renaming the session", self.store.rename,
+                                          name, s["name"]):
+                    return
+            self._change_store("Saving the session", self.store.save, s,
+                               dlg.password_value(),
+                               jump_secret_to_store(s, dlg.jump_password_value()))
+            self.refresh_sessions()
+
+    def delete_session(self):
+        name = self._selected_name()
+        if name and QMessageBox.question(self, "Delete", f"Delete '{name}'?") == QMessageBox.Yes:
+            self._change_store("Deleting the session", self.store.delete, name)
+            self.refresh_sessions()
+
+    def open_selected(self):
+        name = self._selected_name()
+        if not name:
+            QMessageBox.information(self, "Connect", "Select a session first.")
+            return
+        self.open_session_named(name)
+
+    def open_session_named(self, name):
+        """Open a saved session by name (the Sessions panel, the start page, Quick connect)."""
+        s = self.store.get(name)
+        if not s:
+            return None
+        open_one = self.open_page_to_go_to(name)
+        if open_one is not None:
+            self.activate_session_widget(open_one)
+            return open_one
+        # its own jump password, else the shared one from Settings
+        return self.open_session_config(s, SessionStore.password(name) or "",
+                                        jump_password_for(name, s))
+
+    def open_session_config(self, s, pw="", jpw=""):
+        """Open a session from its description, saved or not. Returns its page, or
+        None when the user chose not to take over a serial port already open."""
+        name = s.get("name")
+        # lazy import (loads paramiko on first connect, not at window startup)
+        from ..ssh.gui.session_widgets import SshSessionWidget, SerialSessionWidget
+        kind = s.get("type")
+        # a serial port can't be shared — if it's already open, offer to reopen
+        if kind == "serial":
+            dev = s.get("device")
+            for tw in self._all_sessions():
+                if isinstance(tw, SerialSessionWidget) and tw.session.get("device") == dev:
+                    resp = QMessageBox.question(
+                        self, "Serial port in use",
+                        f"A serial session for {dev} is already open.\n\n"
+                        "Close it and open this one?",
+                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                    if resp != QMessageBox.Yes:
+                        return None
+                    self._close_session_widget(tw)
+                    break
+        w = SerialSessionWidget(s, pw, jpw) if kind == "serial" \
+            else SshSessionWidget(s, pw, jpw)
+        w.log.connect(self.log_panel.append)
+        # connection popups / status (SSH sessions emit connected/failed), and
+        # the dot on the session's icon: amber while it connects
+        self._states[w] = "busy"
+        if hasattr(w, "failed"):
+            w.failed.connect(lambda msg, page=w: self._on_session_failed(msg, page))
+            w.failed.connect(lambda _msg, page=w: self._set_state(page, "down"))
+        if hasattr(w, "connected"):
+            w.connected.connect(self._on_session_connected)
+            w.connected.connect(
+                lambda ok, _msg, page=w: self._set_state(page, "ok" if ok else "down"))
+        w.ssh_setup_asked.connect(
+            lambda host, login, page=w: self.setup_ssh_on(host, page=page, **login))
+        if hasattr(w, "notify"):
+            # e.g. the file browser's "download finished" (it logs it itself)
+            w.notify.connect(lambda text, kind: self.notify(text, kind, log=False))
+        tone = glyphs.KINDS[glyphs.kind_of(s)][1]
+        self._host_session_widget(w, self._numbered_title(name, w), name=name,
+                                  icon=self._page_icon(w), tone=tone)
+        self.log_panel.append(f"Opening '{name}'…")
+        # a local serial port has no host (this used to say "Connecting to …")
+        target = s.get("device") if kind == "serial" and not s.get("via_ssh") else s.get("host")
+        self.statusBar().showMessage(f"Connecting to {target}…")
+        return w
+
+    def open_page_to_go_to(self, name):
+        """The open page of the saved session *name* that opening it again
+        brings to the front instead (Settings › Defaults › "A saved session
+        that is open": go to it), or None: a new session opens."""
+        s = self.store.get(name)
+        if not s or s.get("type") == "serial":   # (a serial port asks itself)
+            return None
+        from . import settings as _s
+        if _s.get("duplicate_session_action") != "switch":
+            return None
+        return self._open_named(name)
+
+    def _open_named(self, name, but=None):
+        """The open session page of the saved session *name* (the first one),
+        other than *but*; None when none is open."""
+        for page in self._all_sessions():
+            if page is not but and (getattr(page, "session", None) or {}).get("name") == name:
+                return page
+        return None
+
+    def _numbered_title(self, name, page) -> str:
+        """The tab title of another session of *name*: "name" while it is the
+        only one open, then "name (2)", "name (3)" … A number is not given
+        again until every tab of that name has closed (two tabs never share
+        one, and a tab's number does not change under the user)."""
+        if name is None or self._open_named(name, but=page) is None:
+            self._title_numbers[name] = 1
+            return name
+        number = self._title_numbers.get(name, 1) + 1
+        self._title_numbers[name] = number
+        return f"{name} ({number})"
+
+    def rename_page(self, page, name: str) -> None:
+        """Another title for an open session's tab, everywhere it shows. The
+        saved session it came from keeps its name."""
+        index = self.tabs.indexOf(page)
+        if index >= 0:
+            self.tabs.setTabText(index, name)
+            self.refresh_sessions()
+
+    def notify(self, text, kind="info", log=True):
+        """Tell the user something that needs no answer: a toast in the corner,
+        the status bar, and (unless the caller already logged it) the log dock."""
+        if log:
+            tag = {"ok": "[OK]", "warn": "[WARN]", "error": "[ERROR]"}.get(kind, "[i]")
+            self.log_panel.append(f"{tag} {text}")
+        self.statusBar().showMessage(text, 15000 if kind in ("warn", "error") else 6000)
+        self._toasts.show(text, kind)
+
+    def _update_summary(self):
+        """The status bar's chip of what is open."""
+        chip = getattr(self, "_summary", None)
+        if chip is None:
+            return
+        count = len(self._all_sessions())
+        chip.set_state(f"{count} session{'s' if count != 1 else ''} open",
+                       "ok" if count else "dim")
+
+    # Connection news is a toast + the status bar (and the tab's own terminal, and
+    # the log) — not a modal box. With several sessions open, a dropped VPN used
+    # to stack one dialog per tab, and a second round when the reconnect window
+    # ran out.
+    def _on_session_failed(self, msg, page=None):
+        host = getattr(getattr(page, "setup_bar", None), "host", "")
+        if host:          # the bar and the terminal say it all: do not cover them
+            msg = f"{page.session.get('name')}: no SSH server is running on {host}."
+        self.notify(f"Connection failed — {msg}", "error", log=False)
+
+    def _on_session_connected(self, ok, msg):
+        self.notify(msg, "ok" if ok else "warn", log=False)
+
+    def toggle_log(self):
+        self._log_dock.setVisible(self._log_dock.isHidden())
+
+    # ---- the split view: a Split tab with pages of several sessions ----
+    def _split_tabs(self):
+        tabs = getattr(self, "tabs", None)
+        if tabs is None:
+            return []
+        return [tabs.widget(i) for i in range(tabs.count())
+                if getattr(tabs.widget(i), "is_split_tab", False)]
+
+    def _split_tab(self):
+        """The Split tab, or None."""
+        found = self._split_tabs()
+        return found[0] if found else None
+
+    def add_to_split(self, session, page="Terminal"):
+        """Put *session*'s page *page* ("Terminal", "File transfer", "Logs", …) into a
+        pane of the Split tab (opened if there is none, with a chooser beside
+        it for the next one) and show it. Returns the Split tab, or None when
+        that page cannot go there now (a File transfer page still connecting)."""
+        from .page_bar import page_name
+        page = page_name(page)
+        from . import split_view
+        if not split_view.ready(session, page):
+            return None
+        split = self._split_tab()
+        if split is None:
+            return self._open_split([(session, page)])
+        if not split.add(session, page):
+            return None
+        split.reveal(session, page)
+        return split
+
+    def _open_split(self, entries):
+        """A Split tab showing *entries* (``(session, page)``, reading order)."""
+        from .split_view import SplitTab
+        split = SplitTab(self)
+        if not split.set_entries(entries):
+            split.deleteLater()
+            return None
+        index = self.tabs.addTab(split, self._page_icon(split), split.title())
+        self.tabs.set_tone(split, "blue")
+        self.tabs.setTabToolTip(index, split.tooltip())
+        self.tabs.setCurrentWidget(split)
+        split.reveal(*entries[0])
+        return split
+
+    def _close_split_tab(self, split, home=None):
+        """Close the Split tab (every page goes back to its tab); *home*: the
+        session to show after, if the Split tab was in front."""
+        index = self.tabs.indexOf(split)
+        was_current = index >= 0 and self.tabs.currentWidget() is split
+        # *home* in front first: removing the tab in front brings its neighbour
+        # to the front, and that may be the session that is closing (it was
+        # announced as current just before it closed)
+        if was_current and home is not None and self.tabs.indexOf(home) >= 0:
+            self.tabs.setCurrentWidget(home)
+        if index >= 0:
+            self._close_tab(self.tabs.indexOf(split))
+        else:
+            self._dispose(split)
+
+    # ---- pinned sessions: side by side in the Pinned tab, or tabs ----
+    # (Settings › Appearance › Sessions: "auto", "compact", "pinned")
+    _ROOM = QSize(1600, 900)    # Auto: the grid from this much room up, in logical pixels
+    _ROOM_SLACK = 48            # … and, once there, until it is this much less (a slot
+    #                             dragged around the limit does not flip back and forth)
+    _ROOM_SETTLE_MS = 300       # how long a change of the room must have settled
+
+    def is_pinned(self, session) -> bool:
+        """Whether *session* (a page widget) is pinned: in the Pinned tab, or, while
+        there is no room for it, a tab that goes there when there is."""
+        return any(session is pinned for pinned in self._pins)
+
+    def can_pin(self, session) -> bool:
+        """Whether toggle_pin(session) does something: it is an open session,
+        and pinned already or one of at most four."""
+        from .pinned_grid import MOST
+        return self._can_be_pinned(session) and (self.is_pinned(session)
+                                                 or len(self._pins) < MOST)
+
+    def _can_be_pinned(self, page) -> bool:
+        return (page is not None and hasattr(page, "close_session")
+                and self.tabs.indexOf(page) >= 0 and not getattr(page, "_closed", False))
+
+    def toggle_pin(self, session) -> bool:
+        """Pin *session* (it joins the Pinned tab, or is remembered for when
+        there is room for it), or unpin it (back to a tab of its own). A fifth
+        one is refused, and why is said. Whether it is pinned after."""
+        from . import split_view
+        from .pinned_grid import MOST
+        if not self._can_be_pinned(session):
+            return False
+        name = split_view.session_name(self, session)
+        if self.is_pinned(session):
+            self._pins.remove(session)
+            self._sync_pins()
+            self._pins_changed(asked=True)
+            self.log_panel.append(f"[OK] Unpinned '{name}'")
+            return False
+        if not self.can_pin(session):
+            self.notify(f"'{name}' is not pinned: the Pinned tab holds {MOST} sessions, and "
+                        f"{MOST} are pinned. Unpin one of them first.", "warn")
+            return False
+        self._pins.append(session)
+        if self._pins_side_by_side():
+            # its pages are in its cell, not in the Split tab as well
+            split_view.release_session(session)
+            self._sync_pins()
+            self._grid.reveal(session)
+            self.log_panel.append(f"[OK] Pinned '{name}'")
+        else:
+            where = "NikShBridge's area here" if self.embedded else "the screen"
+            why = ("Settings › Appearance › Sessions is Compact: pinned sessions are tabs."
+                   if self._sessions_layout() == "compact" else
+                   f"Pinned sessions are side by side when {where} has {self._ROOM.width()} × "
+                   f"{self._ROOM.height()} of room; until then they are tabs.")
+            self.notify(f"Pinned '{name}'. {why}", "info")
+        self._pins_changed(asked=True)
+        return True
+
+    def apply_sessions_layout(self) -> None:
+        """Settings › Appearance › Sessions changed: follow it at once."""
+        self._sync_pins()
+        self._pins_changed()             # (the status bar names the setting)
+
+    @staticmethod
+    def _sessions_layout() -> str:
+        from . import settings as _s
+        value = _s.get("sessions_layout")
+        return value if value in [v for v, _label in _s.SESSIONS_LAYOUTS] else "auto"
+
+    def _in_grid(self, session) -> bool:
+        return self._grid is not None and self._grid.cell(session) is not None
+
+    def _room(self) -> QSize:
+        """The room for sessions side by side, in logical pixels: the window's
+        screen without its task bar, or, inside a host program, our own area."""
+        if self.embedded:
+            return self.size()
+        screen = self.screen()
+        return screen.availableGeometry().size() if screen is not None else self.size()
+
+    def _pins_side_by_side(self) -> bool:
+        """Whether pinned sessions show in the grid (else as tabs)."""
+        layout = self._sessions_layout()
+        if layout != "auto":
+            return layout == "pinned"
+        room, slack = self._room(), self._ROOM_SLACK if self._grid is not None else 0
+        return (room.width() >= self._ROOM.width() - slack
+                and room.height() >= self._ROOM.height() - slack)
+
+    def _sync_pins(self, announce=True) -> None:
+        """The pinned sessions in the Pinned tab, or in tabs of their own, as the
+        setting and the room say. The session in front stays in front, and the
+        keyboard where it was. *announce* False: the caller says what is in
+        front (a session is closing)."""
+        want = list(self._pins) if self._pins_side_by_side() else []
+        grid = self._grid
+        if (grid.sessions() if grid is not None else []) == want:
+            return
+        front = self.tabs.currentWidget()
+        if not getattr(front, "is_split_tab", False):    # (the Split tab stays itself)
+            front = self._session_in(front)
+        stay = bool(want) and grid is not None and self.tabs.currentWidget() is grid
+        focus = QApplication.focusWidget() or self.window().focusWidget()
+        ours = focus is not None and self.isAncestorOf(focus)
+        self._hosting, before = self, self._hosting      # what is in front is said once, after
+        try:
+            if want:
+                if grid is None:
+                    from .pinned_grid import PinnedGrid
+                    grid = self._grid = PinnedGrid(self)
+                    grid.set_compact(self._compact_ribbon)
+                    self.tabs.insertTab(0, grid, self._page_icon(grid), grid.title())
+                    self.tabs.set_tone(grid, "blue")
+                grid.show_sessions(want)
+            else:
+                self._grid = None
+                grid.show_sessions([])
+            if self.tabs.indexOf(front) >= 0 and not stay:
+                self.tabs.setCurrentWidget(front)
+            if not want:
+                self.tabs.removeTab(self.tabs.indexOf(grid))
+                grid.setParent(None)
+                grid.deleteLater()
+        finally:
+            self._hosting = before
+        self._keep_focus(focus, ours)
+        if announce:
+            self._announce_if_changed()
+        self._refresh_tab_icons()
+        self._pins_changed()
+
+    def _keep_focus(self, widget, ours) -> None:
+        """The keyboard back to *widget*, which had it before sessions moved
+        (terminals take it as they show), or, when that one was *ours* and does
+        not show any more, to the session in front."""
+        try:
+            shows = widget is not None and widget.isVisible()
+        except RuntimeError:             # (it is gone)
+            shows = False
+        if shows:
+            widget.setFocus()
+            return
+        session = self._current_session_widget()
+        if not ours or session is None:
+            return
+        if self._in_grid(session):
+            self._grid.focus_session(session)
+        else:
+            (getattr(session, "term", None) or session).setFocus()
+
+    def _drop_pin(self, session) -> None:
+        """*session* is closing: its cell goes, and the others rearrange."""
+        if self.is_pinned(session):
+            self._pins.remove(session)
+            self._sync_pins(announce=False)
+
+    def _pins_changed(self, asked=False) -> None:
+        """Say what is pinned: the status bar, the tabs' tooltips, the Pin buttons.
+        *asked*: the user has just pinned or unpinned something."""
+        count = len(self._pins)
+        bar, said = self.statusBar(), self._pins_said
+        if count and self._grid is not None:
+            from . import settings as _s
+            label = dict(_s.SESSIONS_LAYOUTS)[self._sessions_layout()]
+            self._pins_said = (f"{count} session{'s' if count != 1 else ''} pinned · "
+                               f"Settings › Appearance › Sessions: {label}")
+            # over what it said before, or nothing: other news stays for its time
+            if asked or bar.currentMessage() in ("", said):
+                bar.showMessage(self._pins_said)
+        elif said and bar.currentMessage() == said:
+            bar.clearMessage()
+        self._sync_pin_buttons()
+
+    def _sync_pin_buttons(self) -> None:
+        """Each session's Pin button, where its page bar has one, and the
+        tooltip of a pinned session's tab while it is a tab."""
+        for session in self._all_sessions():
+            pinned = self.is_pinned(session)
+            setter = getattr(getattr(session, "page_bar", None), "set_pin_state", None)
+            if callable(setter):
+                # available with four pinned too: a click then says why not
+                setter(self._can_be_pinned(session), pinned)
+            self.tabs.setTabToolTip(self.tabs.indexOf(session),
+                                    "Pinned: side by side with the others when there is room"
+                                    if pinned and not self._in_grid(session) else "")
+
+    def _add_pin_action(self, menu, session) -> None:
+        if not self._can_be_pinned(session):
+            return
+        if self.is_pinned(session):
+            act = menu.addAction(glyphs.icon("pin", "amber"), "Unpin",
+                                 lambda: self.toggle_pin(session))
+            act.setToolTip("Back to a tab of its own")
+        else:
+            act = menu.addAction(glyphs.icon("pin", "amber"), "Pin",
+                                 lambda: self.toggle_pin(session))
+            act.setToolTip("Side by side with the other pinned sessions, up to four")
+
+    # ---- the room for them: the screen, or a host's slot ----
+    def _room_may_have_changed(self, *_args) -> None:
+        """A resize, another screen, another resolution or scaling: look at the
+        room again once it has settled."""
+        if self._pins:
+            self._room_timer.start()     # (again: from now)
+
+    def _watch_room(self) -> None:
+        """Hear of the window's screen changing, and of that screen's changes."""
+        handle = self.windowHandle()
+        if self.embedded or handle is None or handle is self._watched_window:
+            return
+        self._watched_window = handle
+        handle.screenChanged.connect(self._on_screen_changed)
+        self._watch_screen(handle.screen())
+
+    def _on_screen_changed(self, screen) -> None:
+        self._watch_screen(screen)
+        self._room_may_have_changed()
+
+    def _watch_screen(self, screen) -> None:
+        names = ("availableGeometryChanged", "geometryChanged", "logicalDotsPerInchChanged")
+        old, self._watched_screen = self._watched_screen, screen
+        if old is screen:
+            return
+        for name in names:
+            try:
+                if old is not None:
+                    getattr(old, name).disconnect(self._room_may_have_changed)
+            except (RuntimeError, TypeError):    # (that screen was unplugged)
+                pass
+            if screen is not None:
+                getattr(screen, name).connect(self._room_may_have_changed)
+
+    def _show_log(self):
+        """The toasts' Show log: the log dock, in front."""
+        self._log_dock.show()
+        self._log_dock.raise_()
+
+    def toggle_split(self):
+        """Split / unsplit: a Split tab with every open session's terminal side
+        by side; with a Split tab open, it closes and every page goes back to
+        its tab. The Start tab stays a tab, and the sessions in the Pinned tab
+        stay there: they are side by side already (Add to split can still take
+        a page of theirs)."""
+        from . import split_view
+        split = self._split_tab()
+        if split is not None:
+            self._close_split_tab(split)
+            self.log_panel.append("[OK] Back to tabs: every page of the split is in its "
+                                  "own tab again.")
+            return
+        entries = [(w, "Terminal") for w in self._all_sessions()
+                   if split_view.ready(w, "Terminal") and not self._in_grid(w)]
+        if not entries and self._grid is not None:
+            self._grid.reveal(self._grid.current_session())
+            self.notify("The open sessions are side by side in the Pinned tab. Add to split "
+                        "(in a session's More) puts single pages of theirs in a Split tab.",
+                        "info")
+            return
+        if not entries:
+            QMessageBox.information(self, "Split", "Open one or more sessions first.")
+            return
+        self._open_split(entries)
+        self.log_panel.append(f"[OK] Split: {len(entries)} session(s) side by side. "
+                              f"✕ on a pane, or closing the Split tab, gives it back "
+                              f"to its tab.")
+
+    def show_settings(self):
+        dlg = SettingsDialog(self)
+        accepted = dlg.exec() == QDialog.Accepted
+        dlg.deleteLater()               # a parented dialog is otherwise kept forever
+        if accepted:
+            from . import settings as settings_mod
+            cfg = dlg.result_settings()
+            settings_mod.save(cfg)              # what the dialog showed: written if changed
+            problem = getattr(dlg, "jump_problem", None)
+            if problem:
+                self.log_panel.append(f"[WARN] The jump host was not changed: {problem}")
+            kept = getattr(dlg, "jump_notes", None)
+            if kept:
+                self.log_panel.append(
+                    "[WARN] These sessions keep the old jump password with a jump "
+                    "host written differently from the one in Settings — edit them "
+                    "if it is the same machine: " + ", ".join(kept))
+            name = theme.current_name()
+            self.apply_theme(name)              # full immediate update everywhere
+            self.apply_sessions_layout()
+            self.log_panel.append(f"[OK] Settings saved — theme: {name}")
+
+    def _dispose(self, w):
+        """Shut a tab's widget down and DELETE it. Removing the tab only hides the
+        page: every session ever closed used to stay alive until exit, with its
+        whole scrollback (16 KB a line) and its timers."""
+        if w is None:
+            return
+        if getattr(w, "is_split_tab", False):
+            w.give_back_all()            # every page back to its tab; no session closes
+            w.setParent(None)
+            w.deleteLater()
+            return
+        try:
+            if hasattr(w, "close_session"):
+                from . import split_view
+                split_view.release_session(w)    # its panes go: the split rearranges
+                w.close_session()
+        except Exception as exc:
+            self.log_panel.append(f"[WARN] closing a tab: {type(exc).__name__}: {exc}")
+        if w is self._start_tab:
+            self._start_tab = None
+        self._states.pop(w, None)
+        w.setParent(None)
+        w.deleteLater()
+        self._update_summary()
+        if hasattr(w, "close_session"):
+            self.session_closed.emit(w)
+            self.refresh_sessions()      # off Open now
+
+    def _close_tab(self, index):
+        w = self.tabs.widget(index)
+        if getattr(w, "is_pinned_tab", False):
+            self._unpin_all()
+            return
+        if hasattr(w, "close_session"):
+            # its panes leave the Split tab first: removing the tab could bring
+            # the Split tab to the front still showing them (announced as current)
+            from . import split_view
+            split_view.release_session(w)
+            self._drop_pin(w)            # and it leaves the Pinned tab
+            index = self.tabs.indexOf(w)
+        if index >= 0:
+            self.tabs.removeTab(index)
+        self._dispose(w)
+        self._announce_if_changed()
+
+    def _unpin_all(self):
+        """The Pinned tab closes: every session is in a tab of its own again."""
+        self._pins = []
+        self._sync_pins()
+        self._pins_changed()
+        self.log_panel.append("[OK] Unpinned: every session is in its own tab again.")
+
+    def _close_session_widget(self, w):
+        """Close a session (its pages in the Split tab go with it)."""
+        index = self.tabs.indexOf(w)
+        if index >= 0:
+            self._close_tab(index)
+
+    def _close_current_tab(self):
+        """Ctrl+W: the tab in front (the Split or the Pinned tab: it closes, its
+        sessions stay open in their tabs)."""
+        i = self.tabs.currentIndex()
+        if i >= 0:
+            self._close_tab(i)
+
+    def show_about(self):
+        from .about import about_box
+        box = about_box(self)
+        try:
+            box.exec()
+        finally:
+            box.deleteLater()
+
+    def _open_docs(self):
+        import webbrowser
+        webbrowser.open("https://pypi.org/project/shellcentral/")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._watch_room()
+        self._room_may_have_changed()
+        # Re-assert the icon after the window is shown so the Windows TASKBAR uses
+        # it (when launched from source via pythonw there's no embedded exe icon,
+        # and the taskbar otherwise falls back to the python feather).
+        if not getattr(self, "_taskbar_icon_set", False):
+            self._taskbar_icon_set = True
+            try:
+                self._apply_app_icon()       # current theme's icon variant
+            except Exception:
+                pass
+
+    def _all_sessions(self):
+        """Every live session widget, in the order of their tabs. A session whose
+        pages are in the Split tab keeps its own tab, so it is here too."""
+        widgets = [self.tabs.widget(i) for i in range(self.tabs.count())]
+        # only real sessions (the Start and Split tabs have no close_session)
+        return [w for w in widgets if w is not None and hasattr(w, "close_session")]
+
+    def stop_background_work(self):
+        """Workers this window started must not be destroyed while running, and
+        its polling timer must not outlive the window."""
+        for thread in list(getattr(self, "_remote_installs", ())) + [
+                getattr(self, "_update_thread", None)]:
+            qtutil.park_thread(thread)
+        self._stop_sshd_poll()
+        self._room_timer.stop()
+        retry = getattr(self, "_store_retry", None)
+        if retry is not None:
+            retry.stop()
+
+    def shut_down(self):
+        """Close every session and stop all background work: no questions, no
+        waiting, and the application keeps running. Safe to call twice."""
+        for w in self._all_sessions():
+            self._close_session_widget(w)
+        for split in self._split_tabs():     # (one that held no session's page)
+            self._close_split_tab(split)
+        self._follow_split_focus(False)
+        self.stop_background_work()
+
+    def closeEvent(self, event):
+        if self.embedded:               # the host owns the process and the decision
+            self.shut_down()
+            event.accept()
+            return
+        sessions = self._all_sessions()
+        if sessions:
+            resp = QMessageBox.question(
+                self, "Quit NikShBridge",
+                f"{len(sessions)} open session(s) will be disconnected and "
+                f"closed.\n\nQuit?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if resp != QMessageBox.Yes:
+                event.ignore()
+                return
+        if not confirm_unsaved_editors(self):
+            event.ignore()
+            return
+        # close EVERY session (serial / ssh / local each release their own port,
+        # connection or shell and stop their reader/worker threads in close_session).
+        for w in sessions:
+            try:
+                if hasattr(w, "close_session"):
+                    w.close_session()
+            except Exception:
+                pass
+        self.stop_background_work()
+        # close_session hands the slow part (releasing a remote COM port,
+        # disconnecting) to background threads so tabs close instantly;
+        # give those a moment to finish, or the remote port stays locked.
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            qtutil.wait_for_teardowns(6.0)
+        finally:
+            QApplication.restoreOverrideCursor()
+        super().closeEvent(event)
+        # make sure nothing keeps the process alive (orphaned Qt threads, etc.)
+        try:
+            QApplication.quit()
+        except Exception:
+            pass
+
+
+def quick_connect_fields(text: str) -> dict:
+    """What Quick connect's text says, as new_session()'s arguments: a COM port
+    (COM3, /dev/ttyUSB0) is a serial session; anything else user@host[:port]."""
+    import re
+    t = (text or "").strip()
+    if re.fullmatch(r"(?i)com\d+", t):
+        return {"prefer_type": "serial", "prefill_device": t.upper()}
+    if t.startswith("/dev/"):
+        return {"prefer_type": "serial", "prefill_device": t}
+    fields = {"prefer_type": "ssh"}
+    if "@" in t:
+        user, t = t.rsplit("@", 1)
+        if user:
+            fields["prefill_user"] = user
+    match = re.fullmatch(r"([^:\s]+):(\d{1,5})", t)
+    if match and 0 < int(match.group(2)) < 65536:
+        t = match.group(1)
+        fields["prefill_port"] = int(match.group(2))
+    if t:
+        fields["prefill_host"] = t
+    return fields
+
+
+class _Chip(QToolButton):
+    """A chip in the status bar: a coloured dot and a few words."""
+
+    def __init__(self, text, state="dim", tip="", parent=None):
+        super().__init__(parent)
+        self.setObjectName("statusChip")
+        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.setIconSize(QSize(8, 8))
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(tip)
+        self.setFixedHeight(18)
+        self.set_state(text, state)
+
+    def set_state(self, text, state="dim"):
+        self.setText(text)
+        self.setIcon(_dot_icon(state))
+        self.setProperty("state", state)
+
+
+def _dot_icon(state):
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+    pix = QPixmap(16, 16)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    color = glyphs.STATE_COLORS.get(state) or glyphs.tone_color("dim")
+    painter.setBrush(QColor(color))
+    painter.drawEllipse(1, 1, 14, 14)
+    painter.end()
+    return QIcon(pix)
+
+
+class _MenuRow(QWidget):
+    """A row of the New menu: the action's icon, its name and, under it in
+    grey, what it is; its shortcut on the right. Click, Enter or Space runs it."""
+
+    def __init__(self, action, menu):
+        super().__init__()
+        self.setObjectName("menuRow")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+        self._action, self._menu = action, menu
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 5, 12, 5)
+        row.setSpacing(10)
+        icon = QToolButton()
+        icon.setObjectName("menuRowIcon")
+        icon.setIcon(action.icon())
+        icon.setIconSize(QSize(17, 17))
+        icon.setAutoRaise(True)
+        icon.setAttribute(Qt.WA_TransparentForMouseEvents)
+        icon.setFocusPolicy(Qt.NoFocus)
+        row.addWidget(icon)
+        words = QVBoxLayout()
+        words.setSpacing(0)
+        title = QLabel(action.text())
+        title.setObjectName("menuRowTitle")
+        words.addWidget(title)
+        if action.toolTip() and action.toolTip() != action.text():
+            line = QLabel(action.toolTip())
+            line.setObjectName("menuRowText")
+            words.addWidget(line)
+        row.addLayout(words, 1)
+        keys = action.shortcut().toString(QKeySequence.NativeText)
+        if keys:
+            key = QLabel(keys)
+            key.setObjectName("menuRowKey")
+            row.addWidget(key)
+        for label in self.findChildren(QLabel):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setMinimumWidth(360)
+
+    def _run(self):
+        self._menu.hide()
+        self._action.trigger()
+
+    def mouseReleaseEvent(self, event):  # noqa: N802 - Qt API
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._run()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt API
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self._run()
+            return
+        super().keyPressEvent(event)
+
+    def enterEvent(self, event):  # noqa: N802 - Qt API
+        self.setFocus(Qt.MouseFocusReason)   # mouse and keyboard mark the same row
+        super().enterEvent(event)
+
+
+class _RowAction(QWidgetAction):
+    """Holds a _MenuRow in the New menu, shown and enabled as its action is."""
+
+    def __init__(self, action, row, parent):
+        super().__init__(parent)
+        self.source = action
+        self.setDefaultWidget(row)
+        action.changed.connect(self._follow)
+        self._follow()
+
+    def _follow(self):
+        self.setVisible(self.source.isVisible())
+        self.setEnabled(self.source.isEnabled())

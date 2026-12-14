@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=77.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nikshbridge"
+dynamic = ["version"]
+description = "NikShBridge - Native Interface Kit for Shells & Hardware: one window for the local console, ADB devices, SSH targets and serial ports. Window, commands and Python API."
+readme = "README.md"
+requires-python = ">=3.8"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "Naveen Daniel Kennedy" }]
+keywords = ["adb", "ssh", "serial", "terminal", "scrcpy", "sftp", "android", "qnx", "embedded", "automotive"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS :: MacOS X",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Hardware",
+    "Topic :: Terminals",
+    "Intended Audience :: Developers",
+]
+# the window and the local console; the parts are extras
+dependencies = [
+    "PySide6-Essentials>=6.5",
+    "pyte>=0.8.1",
+]
+
+[project.optional-dependencies]
+adb = ["keyring>=23.0", "pywinrm>=0.5.0"]
+ssh = ["paramiko>=3.0", "scp>=0.14", "pyserial>=3.5", "keyring>=23.0", "pywinrm>=0.5.0"]
+all = ["paramiko>=3.0", "scp>=0.14", "pyserial>=3.5", "keyring>=23.0", "pywinrm>=0.5.0"]
+test = ["pytest>=7.0"]
+
+[project.scripts]
+nikshbridge = "nikshbridge.__main__:main"
+
+[project.gui-scripts]
+nikshbridge-gui = "nikshbridge.gui.app:main"
+
+[project.urls]
+Repository = "https://github.com/nvnkennedy/nikshbridge"
+Issues = "https://github.com/nvnkennedy/nikshbridge/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "nikshbridge.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["nikshbridge*"]
+
+[tool.setuptools.package-data]
+nikshbridge = ["assets/*", "ssh/engine/*.ps1", "adb/licenses/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::pytest.PytestUnhandledThreadExceptionWarning", "ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py38"
+extend-exclude = ["work"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "W6"]

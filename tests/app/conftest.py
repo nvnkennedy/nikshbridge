@@ -1,0 +1,38 @@
+"""NikShBridge's own tests. They run in a user profile of their own (tools/run_tests.py makes it; alone, this file does)."""
+
+import atexit
+import os
+import shutil
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests", "ssh")]
+if os.environ.get("NIKSHBRIDGE_TESTS") != "1":
+    _home = tempfile.mkdtemp(prefix="nikshbridge-tests-")
+    atexit.register(shutil.rmtree, _home, ignore_errors=True)
+    from run_tests import environment
+    os.environ.update(environment(_home))
+    for _name in [n for n in os.environ if n.startswith(("ADBCENTRAL", "SHELLCENTRAL"))]:
+        del os.environ[_name]
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def ssh_server(tmp_path):
+    """A made-up SSH server on this PC (tests/ssh/sshserver.py)."""
+    from sshserver import LoopbackSSH
+    root = tmp_path / "remote"
+    root.mkdir()
+    server = LoopbackSSH(root)
+    server.root = root
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def config(ssh_server):
+    from nikshbridge.ssh.engine import SSHConfig
+    return SSHConfig(host="127.0.0.1", port=ssh_server.port, username="u", password="good", host_key_policy="ignore", max_retries=1,
+                     diagnose_on_failure=False, allow_agent=False, look_for_keys=False)
