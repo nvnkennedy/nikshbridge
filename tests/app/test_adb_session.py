@@ -567,9 +567,9 @@ def test_nothing_is_cut(qapp, opened, device, size, car):
     for index in range(tab.page.inner.count()):
         tab.page.inner.setCurrentIndex(index)
         spin(qapp, seconds=0.6)
-        found = [f"{c['kind']} {c['widget']} in {c['where']}: {c['detail']}" for c in cut_widgets(tab.page)]
-        if found:
-            cut[tab.page.inner.tabText(index)] = found
+        # (a text that has just come is laid out a moment later; one that stays cut is cut)
+        if not spin(qapp, lambda: not cut_widgets(tab.page), 5.0):
+            cut[tab.page.inner.tabText(index)] = [f"{c['kind']} {c['widget']} in {c['where']}: {c['detail']}" for c in cut_widgets(tab.page)]
     assert not cut, cut
 
 
