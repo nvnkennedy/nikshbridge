@@ -300,3 +300,35 @@ def test_the_shortcuts_icon_exists():
 
     from nikshbridge.ssh import cli
     assert os.path.isfile(cli._icon_path())
+
+
+def test_the_whole_window_fits_the_screen_with_its_title_bar():
+    from PySide6.QtCore import QRect
+
+    from nikshbridge.gui.app import fit_on_screen
+
+    class Window:
+        """A window with a frame, on a screen of 1097 x 583 (Full HD at 175 %)."""
+        bar, inner = 32, QRect(10, 42, 1200, 780)
+
+        def screen(self):
+            return type("Screen", (), {"availableGeometry": staticmethod(lambda: QRect(0, 0, 1097, 583))})
+
+        def isMaximized(self):  # noqa: N802
+            return False
+        isFullScreen = isMaximized  # noqa: N815
+
+        def geometry(self):
+            return self.inner
+
+        def frameGeometry(self):  # noqa: N802
+            return self.inner.adjusted(-1, -self.bar, 1, 1)
+
+        def resize(self, width, height):
+            self.inner = QRect(self.inner.x(), self.inner.y(), width, height)
+
+        def move(self, x, y):
+            self.inner = QRect(x + 1, y + self.bar, self.inner.width(), self.inner.height())
+    window = Window()
+    fit_on_screen(window)
+    assert QRect(0, 0, 1097, 583).contains(window.frameGeometry()) and window.inner.height() > 500

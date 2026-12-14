@@ -205,6 +205,19 @@ def _first_run_tasks():
         pass
 
 
+def fit_on_screen(window) -> None:
+    """The whole window, its title bar too, in what the taskbar leaves of the screen. The frame's size is known only once it shows."""
+    screen = window.screen()
+    if screen is None or window.isMaximized() or window.isFullScreen():
+        return
+    room, frame, inner = screen.availableGeometry(), window.frameGeometry(), window.geometry()
+    width, height = frame.width() - inner.width(), frame.height() - inner.height()
+    window.resize(min(inner.width(), room.width() - width), min(inner.height(), room.height() - height))
+    frame = window.frameGeometry()
+    window.move(max(room.left(), min(frame.left(), room.right() + 1 - frame.width())),
+                max(room.top(), min(frame.top(), room.bottom() + 1 - frame.height())))
+
+
 def main(argv=None):
     """The desktop app; with --embed / --control, NikShBridge for another application
     (see control.py). ``argv`` defaults to the process's own arguments."""
@@ -263,6 +276,7 @@ def main(argv=None):
     else:
         _window.first_start()
     _window.show()
+    fit_on_screen(_window)
 
     # Run one-time housekeeping AFTER the window is on screen, so startup feels
     # instant: the settings migration here (cheap), the rest — which can shell
