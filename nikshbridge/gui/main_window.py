@@ -163,7 +163,7 @@ class MainWindow(QMainWindow):
             # ordinary child of whatever the host puts it in.
             self.setWindowFlags(Qt.Widget)
         else:
-            self.setWindowTitle("NikShBridge — SSH / Serial / SFTP / RDP terminal")
+            self.setWindowTitle("NikShBridge")
             if os.path.exists(ICON_PATH):
                 self.setWindowIcon(QIcon(ICON_PATH))
             self.resize(1200, 780)
