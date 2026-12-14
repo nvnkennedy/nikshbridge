@@ -70,7 +70,8 @@ def main(args):
         del args[at:at + 2]
     away = "--away" in args
     args = [a for a in args if a != "--away"]
-    places = args or ["tests/app", *(f"tests/{n}/tests" for n in ("shellcentral", "adbcentral"))]
+    places = args or [f for f in ("tests/app", "tests/shellcentral/tests", "tests/adbcentral/tests") if any((ROOT / f).glob("test_*.py"))]
+    work = list(batches(places))                # (a wrong path ends it here, before anything runs)
     quiet(away)
     began, failed, count = time.monotonic(), [], 0
 
@@ -87,7 +88,7 @@ def main(args):
             shutil.rmtree(home, ignore_errors=True)
 
     with ThreadPoolExecutor(2 if away or CI else 1) as pool:
-        for files, code, text in pool.map(batch, batches(places)):
+        for files, code, text in pool.map(batch, work):
             count += 1
             print(f"== {files[0]} .. {files[-1]}\n{text}", file=out, flush=True)
             if code and not (code == 5 and more):       # 5: nothing ran, right only where something was asked for with -k
