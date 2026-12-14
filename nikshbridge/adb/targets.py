@@ -62,9 +62,3 @@ def where(session: dict) -> str:
         return format_host_port(target["host"], target["port"])
     device = target["serial"] or "(the only device)"
     return device if target["type"] == "usb" else f"{device} on {format_host_port(target['adb_host'], target['adb_port'])}"
-
-
-def saved() -> list:
-    """The saved sessions of type "adb", in the list's order."""
-    from ..gui.sessions import SessionStore
-    return [s for s in SessionStore().sessions if s.get("type") == "adb"]

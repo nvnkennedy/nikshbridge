@@ -154,7 +154,8 @@ def _config(args, **overrides) -> ADBConfig:
 
 def _saved_target(name: str) -> dict:
     """ADBConfig fields for the saved session *name* (``nikshbridge adb targets``)."""
-    from .targets import config_fields, saved
+    from .gui.saved import saved
+    from .targets import config_fields
 
     target = next((s for s in saved() if s["name"] == name), None)
     if target is None:
@@ -1414,11 +1415,11 @@ def _edit(dev, args) -> int:
 
 def _targets(args) -> int:
     """`targets`: the saved ADB sessions, which the window's list shows."""
-    from ..gui.sessions import SessionStore
+    from .gui import saved
     from .targets import session_of, target_of, where
 
-    store, action = SessionStore(), args.targets_cmd
-    mine = [s for s in store.sessions if s.get("type") == "adb"]
+    store, action = saved.store(), args.targets_cmd
+    mine = saved.saved(store)
 
     def put(session: dict) -> None:
         found = store.get(session["name"])
