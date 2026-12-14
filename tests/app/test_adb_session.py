@@ -517,6 +517,22 @@ def test_in_the_window_split_and_pinned(qapp, opened, device, monkeypatch):
         page.show_subtab("controls")             # (asked for, it is found in the split)
         assert window.tabs.currentWidget() is split
         split.dissolve()
+        window.tabs.setCurrentWidget(page)
+        page.show_subtab("controls")             # maximized, the window's rows go; another page brings them back
+        qapp.sendPostedEvents(None, QEvent.DeferredDelete)       # (the window's first status bar, which it replaced)
+        rows = window.statusBar()
+        page.mirror_tab.act_max.setChecked(True)
+        spin(qapp, seconds=0.3)
+        assert rows.isHidden()
+        page.show_subtab("shell")
+        spin(qapp, seconds=0.3)
+        assert not rows.isHidden()
+        page.show_subtab("controls")
+        spin(qapp, seconds=0.3)
+        assert rows.isHidden()
+        page.mirror_tab.act_max.setChecked(False)
+        spin(qapp, seconds=0.3)
+        assert not rows.isHidden()
         assert split_view.page_names(page)[:4] == ["Terminal", "Logs", "File transfer", "Remote"]
         assert page.mirror_tab.parentWidget() is not None
         window.toggle_pin(page)
@@ -648,6 +664,20 @@ def test_sessions_are_held_while_the_server_starts_again(qapp, opened, device):
         assert len(device.calls("start-server")) == 1
     finally:
         watch.stop()
+
+
+def test_the_end_of_the_program_ends_scrcpy_and_leaves_the_server(qapp, opened, device, scrcpy):
+    from fakeadb import gone
+
+    from nikshbridge.adb.gui.session import finish
+    tab = opened().ready()
+    tab.page.mirror(embed=False)
+    wait(qapp, scrcpy.calls, f"scrcpy was not started: {tab.lines}")
+    wait(qapp, tab.page.mirror_tab.is_active, "the screen is not active")
+    tab.page.close_session()
+    finish(tab.page)
+    assert gone(scrcpy.calls()[0]["pid"], 10.0)
+    assert not device.calls("kill-server")
 
 
 def test_wifi_and_pairing(device):

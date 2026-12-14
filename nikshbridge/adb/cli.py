@@ -1559,6 +1559,13 @@ def _adb_server_report(adb_path) -> dict:
     }
 
 
+def _install_report() -> dict:
+    """Which NikShBridge runs, for ``doctor``."""
+    from . import __version__
+
+    return {"version": __version__, "path": _here()}
+
+
 # --------------------------------------------------------------------------- #
 # adb and scrcpy: update, version, tools status
 # --------------------------------------------------------------------------- #
@@ -2174,11 +2181,11 @@ def main(argv=None) -> int:
             return _tools_status(args)
 
         if cmd == "doctor":
-            from . import __version__, tools
+            from . import tools
 
             d = dict(tools.diagnose())
             d["adb_server"] = _adb_server_report(d["adb_path"])
-            d["nikshbridge"] = {"version": __version__, "path": _here()}
+            d["nikshbridge"] = _install_report()
             if _JSON["on"]:
                 print(json.dumps(d, default=str, indent=2))
                 return 0 if d["adb"] else 1

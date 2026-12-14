@@ -82,7 +82,7 @@ def test_bytes_the_code_page_has_no_character_for_do_not_hide_the_displays(stand
         "out = sys.stdout.buffer\n"
         # adb's line about the server it pushed, with a profile folder the
         # ANSI code page cannot decode, and a stray byte no encoding takes
-        "out.write(b'C:\\\\Users\\\\\m\xc5\\x81ukasz\\\\scrcpy-server: 1 file pushed \\x81\\xff\\n')\n"
+        "out.write(b'C:\\\\Users\\\\m\\xc5\\x81ukasz\\\\scrcpy-server: 1 file pushed \\x81\\xff\\n')\n"
         "out.write(b'[server] INFO: List of displays:\\n')\n"
         "out.write(b'    --display-id=0    (1920x1080)\\n')\n"
         "out.flush()\n"

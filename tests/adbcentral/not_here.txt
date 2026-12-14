@@ -1,1 +1,255 @@
 # Tests of ADB Central that cannot hold in NikShBridge, and why. Each line is a debt or a decision, not a way around a failure.
+test_adb_server_exit.py::test_closing_the_app_is_not_held_by_a_long_server_task  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_connect_path.py::test_start_connect_hands_the_trackers_state_to_the_connect  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_files_after_reboot.py::test_the_main_window_passes_every_tracker_report_on  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_a_burst_of_failures_updates_one_toast_in_place  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_closing_disconnects_workers_before_parking_them  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_closing_flag_stops_the_timer_tracker_and_adb_init  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_device_poll_stays_socket_only_while_adb_restarts  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_log_messages_reach_status_bar_and_toasts  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_main_tab_row_paints_its_styled_background  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_network_serials_are_split_by_the_shared_parser  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_only_device_usb_target_matches_the_live_device_tab  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_retired_theme_names_resolve_to_their_kind  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_silent_mutes_toasts_only_while_the_log_is_open  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_core_review.py::test_teardown_failures_are_logged_not_swallowed  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_panels_review.py::test_error_popup_is_single_and_non_modal  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_tools_and_serials.py::test_a_connected_device_shows_its_serial_under_its_name  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_tools_and_serials.py::test_a_row_has_its_second_text_on_a_line_of_its_own  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_tools_and_serials.py::test_a_saved_target_shows_where_it_points  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_tools_and_serials.py::test_the_quick_filter_finds_a_target_by_its_serial  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_tools_and_serials.py::test_the_window_logs_what_the_automatic_update_did  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_gui_tools_and_serials.py::test_the_window_looks_for_updates_every_hour  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_mount_and_update_notice.py::test_the_window_tells_the_user  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_newest_copy_and_network.py::test_a_changed_tool_path_is_named_in_the_log  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_newest_copy_and_network.py::test_after_a_tool_path_change_the_copy_that_runs_is_logged  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_screen_quality_and_pages.py::test_only_the_screens_host_is_native  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_screens_page.py::test_tools_and_new_open_one_screens_tab_per_window  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_a_failure_on_the_way_out_never_stops_the_app_from_closing  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_a_server_nikshbridge_did_not_start_is_left_running  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_a_shared_server_is_left_running_for_the_other_machines  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_closing_the_app_can_stop_the_adb_server_it_started  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_closing_the_app_closes_scrcpy_and_keeps_the_adb_server_for_the_next_start  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_nothing_is_stopped_when_no_adb_server_is_running  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_shutdown.py::test_the_setting_leaves_both_scrcpy_and_the_adb_server_running  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_stale_adb_setting.py::test_the_main_window_shows_it_at_launch_and_when_the_path_changes  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_stale_adbcentral_adb.py::test_the_window_warns_that_nikshbridge_adb_is_not_used  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_choosing_a_dropdown_theme_applies_it_without_toggling  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_every_theme_selection_path_remembers_its_kind  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_ribbon_dropdown_lists_every_theme_in_dark_and_light_groups  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_ribbon_label_and_tooltip_name_the_target_theme  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_settings_cancel_reverts_the_preview  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_settings_ok_applies_exactly_the_chosen_theme  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_settings_renderer_change_reaches_open_screens  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_the_toggle_goes_between_black_and_white  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_theme_menus_visibly_mark_the_active_theme  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_toggle_returns_to_the_theme_of_a_file_older_than_the_memory  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_themes.py::test_toggle_uses_defaults_when_nothing_was_chosen  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_a_burst_of_errors_is_one_counted_toast_and_one_beep  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_a_fresh_warning_is_not_replaced_by_the_next_info  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_a_one_word_message_is_not_an_empty_toast  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_add_device_tab_watches_the_connection  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_deploy_summary_counts_skipped_hosts  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_engine_trace_lines_reach_the_log_only  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_every_message_reaches_its_toast_without_a_time_limit  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_installing_an_apk_reports_the_install_not_the_package_count  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_log_trace_never_toasts  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_silent_with_the_log_open_mutes_the_popups  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_the_settings_line_names_what_changed_not_always_the_theme  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_tools_download_reports_one_outcome  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_toasts_and_targets.py::test_two_quick_messages_both_reach_the_one_activity_toast  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_unit.py::test_main_window_sidebar_order_and_log_dock  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_unit.py::test_session_identity_prevents_duplicate_device_tabs  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_window_handles_stay.py::test_the_window_and_the_screens_window_keep_their_handles  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_adb_processes.py::test_a_refusal_in_a_terminal_offers_write_access_in_a_toast  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_adb_processes.py::test_adb_root_reconnects_the_android_shell_and_reopens_nested_adb_shells  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_adb_processes.py::test_adb_root_typed_in_a_terminal_brings_the_other_terminals_along  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_adb_processes.py::test_android_shell_stop_reuses_the_known_prompt  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_adb_processes.py::test_direct_connect_on_a_visible_tab_asks_no_separate_prompt  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_adb_processes.py::test_hidden_tab_with_a_failed_probe_shows_its_banner_at_once  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_adb_server_address.py::test_an_adb_typed_in_a_local_terminal_reaches_an_ipv6_server  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_core_review.py::test_android_shell_stop_never_kills_device_wide_processes  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_core_review.py::test_console_prompt_shows_the_device_user_and_host  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_connect_dialog_session_is_side_effect_free  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_archive_survives_escape_split_across_chunks  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_cd_tracking  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_escape_parsing_edge_cases  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_extended_sgr_colours_are_single_attributes  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_input_queue_overflow_is_marked_and_resets_the_parser  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_local_prompt_style_ignores_mid_line_chunks  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_overwrite_after_carriage_return_is_one_edit  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_pending_echo_does_not_swallow_later_output  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_scroll_keys_and_reliable_interrupt  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_console_zoom_is_cheap_and_debounced  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_local_shell_env_dedupes_and_close_kills_tree_async  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_local_shell_interrupt_kills_the_tree_off_the_ui_thread  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_local_shell_read_holds_a_split_character_across_idle_polls  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_output_transcoder_releases_held_bytes_only_after_the_grace_period  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_panels_review.py::test_reader_thread_decodes_utf8_split_across_reads  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_shell.py::test_terminal_zoom_resizes_every_terminal  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_smooth_window.py::test_a_terminal_tick_is_one_edit_of_its_document  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_smooth_window.py::test_terminals_flooding_together_share_the_windows_time  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_apply_cd_with_flags  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_columnize_and_prompt_provider  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_cursor_navigation_and_editing  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_ignores_stale_async_completion  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_local_shell_enter_and_pending_echo  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_osc_filtering_and_csi_clear  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_paste_clipboard_method  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_console_standard_clipboard_shortcuts  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_adb_reboot_parser_scopes_the_current_device  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_completion_removes_unix_style_leading_slash  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_shell_completion_and_cwd_tracking  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_shell_widget_lazy_start  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_terminal_font_buttons_change_console_size  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_terminal_non_blocking_read  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_terminal_session  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_local_terminal_tab_normalizes_slash_path_and_adb_completion  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_nested_adb_shell_completes_android_paths  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_nested_adb_shell_never_uses_local_path_completion  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_reconnect_preserves_local_terminal_and_resets_nested_adb_context  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_shell_panel_subtabs  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_unit.py::test_terminal_font_buttons_resize_existing_ansi_text  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_a_device_reboot_reopens_the_adb_shell_once_the_device_is_back  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_a_reboot_that_failed_types_nothing_into_the_running_adb_shell  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_a_refusal_inside_adb_shell_is_reported_once_a_minute  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_an_adb_shell_reopens_in_its_folder_after_adbd_restarts  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_resume_waits_for_the_pc_prompt_and_never_types_into_a_live_adb_shell  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_typed_adb_root_for_this_device_asks_the_tab_to_follow  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_write_access.py::test_typing_or_no_hold_means_no_reopen  ADB Central's own terminals; the one terminal and an adb shell in it are tested in tests/shellcentral and tests/app
+test_gui_core_review.py::test_connect_dialog_uses_the_shared_parser_and_tunnel_constant  New session and its forms are the window's own
+test_gui_core_review.py::test_deploy_dialog_is_the_only_validation_of_its_form  New session and its forms are the window's own
+test_gui_icons.py::test_dialog_transport_choices_and_settings_pages_have_icons  New session and its forms are the window's own
+test_moved_adb_port.py::test_the_connect_dialogs_share_opens_the_moved_port  New session and its forms are the window's own
+test_unit.py::test_connect_dialog_preserves_bare_ipv6_host  New session and its forms are the window's own
+test_gui_core_review.py::test_failed_connect_and_reconnect_timeout_offer_a_retry  a failed connect is said in the terminal and by the window's toast, not in a box; tested in tests/app
+test_busy.py::test_a_listener_that_stopped_hears_nothing  a host program's way in (build plan B6)
+test_busy.py::test_a_window_that_hangs_still_says_what_would_be_lost  a host program's way in (build plan B6)
+test_busy.py::test_device_commands_of_the_host_count_too  a host program's way in (build plan B6)
+test_busy.py::test_many_changes_make_few_events  a host program's way in (build plan B6)
+test_busy.py::test_the_host_hears_of_it_at_once_and_again_when_it_is_over  a host program's way in (build plan B6)
+test_record_bar.py::test_the_control_api_passes_them_on  a host program's way in (build plan B6)
+test_window_ties.py::test_it_does_not_start_without_a_real_window  a host program's way in (build plan B6)
+test_window_ties.py::test_the_switches  a host program's way in (build plan B6)
+test_adb_processes.py::test_terminal_only_tab_shows_its_banner_at_once  a second terminal is a page of the same tab
+test_tab_close_connections.py::test_closing_one_of_two_tabs_on_a_device_keeps_it_for_the_other  a second terminal is a page of the same tab
+test_tab_close_connections.py::test_the_other_tab_closing_first_also_leaves_it_connected  a second terminal is a page of the same tab
+test_toasts_and_targets.py::test_larger_fonts_still_fit  a toast has the pages' text size, which follows a host program's wish, not the application's font
+test_gui_panels_review.py::test_settings_set_later_coalesces_writes  a zoom is saved by the terminals' one timer (gui/vt100.py)
+test_cli_docs.py::test_cli_md_documents_every_command  about ADB Central's own documents, packaging and release scripts
+test_cli_docs.py::test_documented_options_exist  about ADB Central's own documents, packaging and release scripts
+test_cli_docs.py::test_website_cli_page_documents_every_command  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_a_failed_check_rolls_the_version_back  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_an_app_older_than_its_sources_is_rebuilt  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_ci_has_a_job_that_installs_qt_and_runs_the_gui_tests  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_packaging_declares_every_supported_os_and_extra  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_release_restores_version_when_build_fails  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_the_release_workflow_gates_on_version_tests_and_artifacts  about ADB Central's own documents, packaging and release scripts
+test_engine_review.py::test_the_sdist_ships_the_reference_docs  about ADB Central's own documents, packaging and release scripts
+test_winget_tools.py::test_no_build_path_packs_the_tools  about ADB Central's own documents, packaging and release scripts
+test_adb_processes.py::test_connect_probe_is_one_adb_process_and_feeds_every_consumer  asks the old tab's title and prompt; that one probe feeds the tab is tested in tests/app
+test_deploy_missing_adb.py::test_a_host_with_adb_downloads_nothing  its made-up host has release 0.9, newer than NikShBridge's own number for now (0.1.0)
+test_deploy_reaches_the_host.py::test_without_a_wheel_to_send_an_older_one_there_still_serves  its made-up host has release 0.9, newer than NikShBridge's own number for now (0.1.0)
+test_gui_panels_review.py::test_settings_coerce_loaded_values_to_default_types  one settings file: another program's change is taken in with the next save, not at every read
+test_gui_panels_review.py::test_settings_get_is_cached_until_the_file_changes  one settings file: another program's change is taken in with the next save, not at every read
+test_scrcpy_start_and_audio.py::test_a_program_reads_raw_pcm_from_stdout_and_ends_it_by_closing_stdin  starts the command with only the old package's folder on its path
+test_gui_core_review.py::test_hidden_device_tab_releases_max_view  the Remote page hears by itself that it is hidden; tested in tests/app
+test_gui_core_review.py::test_cancelling_settings_restores_the_active_theme_name  the Settings dialog is the window's own
+test_gui_core_review.py::test_changed_adb_path_offers_a_server_restart  the Settings dialog is the window's own
+test_gui_core_review.py::test_selected_theme_card_is_outlined_with_the_line_accent  the Settings dialog is the window's own
+test_gui_panels_review.py::test_settings_dialog_saves_only_changed_keys  the Settings dialog is the window's own
+test_gui_panels_review.py::test_settings_dropdowns_are_pickers_not_text_fields  the Settings dialog is the window's own
+test_gui_tools_and_serials.py::test_settings_tools_opens_the_window  the Settings dialog is the window's own
+test_newest_copy_and_network.py::test_settings_saves_use_exactly_this_copy_off_by_default  the Settings dialog is the window's own
+test_themes.py::test_menus_and_settings_dialog_show_a_retired_theme_as_its_kind_default  the Settings dialog is the window's own
+test_themes.py::test_screen_renderer_choice_defaults_to_scrcpy_and_round_trips  the Settings dialog is the window's own
+test_themes.py::test_settings_dialog_adds_the_memory_only_when_the_theme_changed  the Settings dialog is the window's own
+test_themes.py::test_settings_leaves_room_for_a_page_that_scrolls_sideways  the Settings dialog is the window's own
+test_themes.py::test_settings_opens_tall_enough_for_every_page_on_a_large_screen  the Settings dialog is the window's own
+test_themes.py::test_settings_pages_scroll_so_ok_and_cancel_fit_small_screens  the Settings dialog is the window's own
+test_adb_processes.py::test_closing_a_split_view_tab_starts_no_adb_shell  the Split tab is the window's own
+test_adb_processes.py::test_esc_in_a_split_terminal_is_the_terminals_while_device_control_is_maximized  the Split tab is the window's own
+test_engine_review.py::test_settings_lock_is_exclusive_across_processes_and_reentrant_within_one  the one settings file is the program's (gui/settings.py)
+test_displays_start_stopped.py::test_all_displays_opens_the_tab_and_every_scan_leaves_the_displays_stopped  the page is called Displays here
+test_adb_processes.py::test_lazy_pages_are_built_on_first_show_and_attributes_resolve  the pages are called Logs, Files and Remote here, and the Split tab is the window's own
+test_adb_server_lifecycle.py::test_a_failed_swap_still_brings_sharing_back  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_adb_server_lifecycle.py::test_a_local_server_is_not_turned_into_a_shared_one  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_adb_server_lifecycle.py::test_a_refused_swap_stops_the_server_only_when_allowed  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_adb_server_lifecycle.py::test_a_tools_upgrade_brings_a_shared_server_back  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_adb_server_lifecycle.py::test_kill_waits_for_the_port_and_forgets_the_server  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_adb_server_lifecycle.py::test_sharing_comes_back_as_this_user_without_the_task  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_adb_server_lifecycle.py::test_stop_sharing_and_restart_go_through_the_one_stopper_and_starter  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_cli_commands.py::test_serve_never_auto_fetches_tools  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_cli_commands.py::test_serve_status_and_deploy_ssl  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_cli_doctor.py::test_a_checkout_next_to_an_older_install_is_pointed_out  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_cli_doctor.py::test_a_server_of_another_adb_is_described  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_connect_authorization.py::test_a_server_that_does_not_start_says_why  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_engine_review.py::test_login_launcher_is_encoded_for_cmd_not_utf8  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_engine_review.py::test_restart_server_kills_then_starts_globally  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_engine_review.py::test_serve_task_pins_the_adb_the_installing_user_resolved  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_engine_review.py::test_shared_server_success  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_engine_review.py::test_stop_shared_server_tolerates_a_kill_server_that_had_nothing_to_kill  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_shared_server.py::test_a_plain_server_that_took_the_port_is_replaced_once  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_shared_server.py::test_a_server_already_listening_does_not_pass_for_the_tasks  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_shared_server.py::test_shared_ports_are_recorded_and_forgotten  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_shared_server.py::test_stopping_the_share_closes_its_rules  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_shared_server.py::test_the_tasks_own_server_is_what_counts  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_shared_server.py::test_the_video_rule_stays_while_another_port_is_shared  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_tools_install.py::test_every_restart_problem_is_reported  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_tools_install.py::test_reinstalling_both_restarts_a_shared_server_once  the run gives adb another port (tools/run_tests.py), so that no test can reach an adb server of this PC; this one names 5037
+test_cli_commands.py::test_devices_and_discover_follow_a_saved_remote_target  the saved sessions, the log and the start page are the window's own
+test_cli_commands.py::test_saved_target_is_used_with_at_name  the saved sessions, the log and the start page are the window's own
+test_cli_commands.py::test_shell_all_enumerates_the_targets_own_server  the saved sessions, the log and the start page are the window's own
+test_cli_json_output.py::test_every_targets_action_takes_json_after_it  the saved sessions, the log and the start page are the window's own
+test_engine_review.py::test_an_explicit_settings_path_override_still_wins  the saved sessions, the log and the start page are the window's own
+test_engine_review.py::test_every_user_state_path_follows_the_same_resolver  the saved sessions, the log and the start page are the window's own
+test_engine_review.py::test_renaming_does_not_resurrect_the_old_name  the saved sessions, the log and the start page are the window's own
+test_engine_review.py::test_saving_merges_targets_another_process_added  the saved sessions, the log and the start page are the window's own
+test_gui_icons.py::test_welcome_tiles_have_tinted_icon_badges  the saved sessions, the log and the start page are the window's own
+test_gui_panels_review.py::test_log_panel_save_writes_what_is_shown_off_thread  the saved sessions, the log and the start page are the window's own
+test_gui_panels_review.py::test_session_dialog_validates_before_closing  the saved sessions, the log and the start page are the window's own
+test_gui_panels_review.py::test_session_store_renames_instead_of_copying  the saved sessions, the log and the start page are the window's own
+test_gui_shell.py::test_pages_keep_their_styling_in_the_app_stylesheet  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_a_connected_device_is_saved_once  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_a_failed_auto_save_is_a_warning_and_leaves_the_file_alone  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_a_new_wireless_debugging_port_updates_the_saved_target  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_a_placeholder_title_names_the_target_by_its_address  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_a_target_saved_by_another_window_is_not_duplicated  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_auto_save_does_not_bring_back_deleted_or_renamed_targets  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_closed_or_unconnected_tabs_are_not_saved  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_names_are_made_unique_without_replacing_another_device  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_nothing_is_saved_with_the_setting_off  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_one_invalid_saved_target_does_not_stop_the_auto_save  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_opening_a_saved_target_adds_nothing  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_session_store_identity_helpers  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_settings_checkbox_saves_on_ok_and_discards_on_cancel  the saved sessions, the log and the start page are the window's own
+test_toasts_and_targets.py::test_the_device_tab_connection_triggers_one_auto_save  the saved sessions, the log and the start page are the window's own
+test_unit.py::test_session_import_is_validated_before_it_changes_saved_targets  the saved sessions, the log and the start page are the window's own
+test_unit.py::test_session_normalizer_rejects_bad_endpoints  the saved sessions, the log and the start page are the window's own
+test_unit.py::test_settings_and_sessions_validate_json_shape_and_write_atomically  the saved sessions, the log and the start page are the window's own
+test_gui_core_review.py::test_connect_result_after_close_builds_nothing  the tab has its pages' places before it connects; a close meanwhile is tested in tests/app
+test_adb_processes.py::test_a_tab_closed_before_its_announcement_reports_no_connection  the tab says each time whether the device is there (the window's interface), not once when it has a name
+test_adb_processes.py::test_connected_is_announced_once_after_the_tab_is_named  the tab says each time whether the device is there (the window's interface), not once when it has a name
+test_adb_processes.py::test_a_failed_probe_still_connects_and_falls_back*pipes?  the terminal is always a real console, never plain pipes
+test_themes.py::test_saved_retired_themes_toggle_and_apply_as_their_kind_default  the theme is the window's setting
+test_themes.py::test_theme_descriptions_fit_their_settings_cards  the theme is the window's setting
+test_themes.py::test_toggle_target_defaults_to_graphite_and_porcelain  the theme is the window's setting
+test_adb_server_lifecycle.py::test_the_gui_prewarm_runs_once_per_process  updating, starting and linking to the program is the whole program's business
+test_cli_commands.py::test_self_update_check  updating, starting and linking to the program is the whole program's business
+test_cli_process.py::test_gui_starts_without_the_cli_log_handler_or_a_tool_fetch  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_create_shortcut_succeeds_when_shortcuts_already_exist  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_launch_gui_does_not_hide_other_import_errors  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_relaunch_flushes_settings_and_only_then_starts_the_replacement  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_relaunch_on_exit_starts_nothing_while_this_instance_still_runs  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_relaunch_uses_current_environment  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_run_upgrade_never_drives_the_new_downloader_from_the_old_package  updating, starting and linking to the program is the whole program's business
+test_engine_review.py::test_the_post_upgrade_report_is_valid_code_run_in_another_interpreter  updating, starting and linking to the program is the whole program's business
+test_mount_and_update_notice.py::test_a_clean_update_has_nothing_to_say  updating, starting and linking to the program is the whole program's business
+test_mount_and_update_notice.py::test_an_update_check_that_could_not_be_made_counts_too  updating, starting and linking to the program is the whole program's business
+test_mount_and_update_notice.py::test_nikshbridge_is_updated_even_if_a_tool_is_not  updating, starting and linking to the program is the whole program's business
+test_review_fixes.py::test_a_report_that_came_back_needs_no_steps  updating, starting and linking to the program is the whole program's business
+test_review_fixes.py::test_a_tool_refresh_that_never_reported_is_said  updating, starting and linking to the program is the whole program's business
+test_review_fixes.py::test_the_tool_refresh_is_given_time_for_both_tools  updating, starting and linking to the program is the whole program's business
+test_review_fixes.py::test_the_window_s_packages_come_with_its_update  updating, starting and linking to the program is the whole program's business
+test_review_fixes.py::test_why_there_is_no_report  updating, starting and linking to the program is the whole program's business
+test_closing_screens.py::*  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app

@@ -4192,7 +4192,7 @@ class MirrorPanel(QWidget):
         chrome = list(win.findChildren(QDockWidget))
         chrome += [bar for bar in win.findChildren(QToolBar) if bar.parentWidget() is win]
         chrome += [win.menuWidget(), win.findChild(QStatusBar, "", Qt.FindDirectChildrenOnly),
-                   getattr(win, "_sidebar_handle", None)]
+                   getattr(win, "_sessions_handle", None), getattr(win, "_tab_row", None)]
         parent = self.parentWidget()
         while parent is not None and parent is not win:
             if isinstance(parent, QTabWidget):

@@ -53,14 +53,14 @@ _PYTHON = textwrap.dedent(r'''
             with open(args[-1], "rb") as given, open(os.path.join(here, "installed"), "wb") as fh:
                 fh.write(given.read())
         sys.exit(0)
-    if args[:3] == ["-m", "nikshbridge", "adb", "fetch-tools"]:
+    if args[:4] == ["-m", "nikshbridge", "adb", "fetch-tools"]:
         if os.path.exists(os.path.join(here, "offline")):
             sys.stderr.write("adb: <urlopen error getaddrinfo failed>\n")
             sys.exit(1)
         open(os.path.join(here, "adb"), "w").close()
         print("adb    -> C:\\Users\\user\\.adbcentral\\tools\\platform-tools\\adb.exe")
         sys.exit(0)
-    if args[:3] == ["-m", "nikshbridge", "adb", "serve"]:
+    if args[:4] == ["-m", "nikshbridge", "adb", "serve"]:
         if not has_adb:
             sys.stderr.write("ERROR: Could not find 'adb' (Android Platform-Tools).\n")
             sys.exit(3)
@@ -72,13 +72,13 @@ _PYTHON = textwrap.dedent(r'''
                   "server has no password: share it on trusted networks only.\r\n".encode("utf-8"))
             sys.stdout.flush()
         if os.path.exists(os.path.join(here, "user-python")):
-            sys.stderr.write("2026-10-03 22:10:05,123 [WARNING] adbcentral.devices: the startup "
+            sys.stderr.write("2026-10-03 22:10:05,123 [WARNING] nikshbridge.adb.devices: the startup "
                              "task runs as SYSTEM what accounts without administrator rights "
                              "can change (pythonw.exe)\n")
         said = os.path.join(here, "serve-warning")
         if os.path.exists(said):
             with open(said, encoding="utf-8") as fh:
-                sys.stderr.write("2026-10-03 22:10:05,123 [WARNING] adbcentral.devices: "
+                sys.stderr.write("2026-10-03 22:10:05,123 [WARNING] nikshbridge.adb.devices: "
                                  + fh.read() + "\n")
         print("Installed startup Scheduled Task 'NikShBridgeSharedADB'")
         sys.exit(0)

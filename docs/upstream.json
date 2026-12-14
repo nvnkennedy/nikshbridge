@@ -12,6 +12,10 @@
       ["pip install adbcentral", "pip install nikshbridge"],
       ["pip-upgrade adbcentral", "pip-upgrade nikshbridge"],
       [
+        "args[:3] == [\"-m\", \"adbcentral\",",
+        "args[:4] == [\"-m\", \"nikshbridge\", \"adb\","
+      ],
+      [
         "\"-m\", \"adbcentral\"",
         "\"-m\", \"nikshbridge\", \"adb\""
       ],
@@ -55,6 +59,12 @@
       ["for adbcentral. Catch", "for the ADB engine. Catch"],
       ["Python and adbcentral but", "Python and NikShBridge but"],
       [
+        "\"adbcentral/",
+        "\"nikshbridge/"
+      ],
+      ["Scripts/adbcentral", "Scripts/nikshbridge"],
+      ["Name: adbcentral", "Name: nikshbridge"],
+      [
         "\"adbcentral\"",
         "\"nikshbridge\""
       ],
@@ -66,9 +76,11 @@
       ["Users\\Administrator", "Users\\user"],
       ["Users\\\\admin", "Users\\\\user"],
       ["Jürgen", "mürgen"],
+      ["[WARNING] adbcentral.devices", "[WARNING] nikshbridge.adb.devices"],
+      ["adbcentral=copy", "nikshbridge=copy"],
       ["Łukasz", "mŁukasz"],
-      ["\\xc5\\x81ukasz", "m\\xc5\\x81ukasz"],
-      ["\\xc5\\\\x81ukasz", "m\\xc5\\\\x81ukasz"]
+      ["\\\\xc5\\\\x81ukasz", "m\\\\xc5\\\\x81ukasz"],
+      ["\\xc5\\x81ukasz", "m\\xc5\\x81ukasz"]
     ],
     "map": [
       ["adbcentral/__init__.py", null],
@@ -185,6 +197,7 @@
       ["tests/test_quick_commands.py", false],
       ["tests/test_small_slot.py", false],
       ["tests/test_text_size.py", false],
+      ["tests/test_plain_commands.py", false],
       ["tests/*.py", "tests/adbcentral/tests/"],
       ["adbcentral/*", null],
       ["pyproject.toml", null],

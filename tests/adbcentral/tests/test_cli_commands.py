@@ -655,7 +655,7 @@ def test_setup_commands_take_json_before_or_after(run, monkeypatch):
     copy = {"version": "9.9.9", "path": "nikshbridge", "note": None}
     monkeypatch.setattr(cli, "_adb_server_report", lambda adb_path: dict(server))
     monkeypatch.setattr(cli, "_install_report", lambda: dict(copy))
-    expected = dict(diag, adb_server=server, adbcentral=copy)
+    expected = dict(diag, adb_server=server, nikshbridge=copy)
     assert json.loads(run(["--json", "doctor"])[1]) == expected
     assert json.loads(run(["doctor", "--json"])[1]) == expected
 

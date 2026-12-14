@@ -135,11 +135,11 @@ def test_this_pcs_own_copy_is_packed_as_a_wheel(tmp_path, monkeypatch):
     (package / "nikshbridge" / "__pycache__" / "x.pyc").write_bytes(b"x")
     info = package / "nikshbridge-6.1.0.dist-info"
     info.mkdir()
-    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: adbcentral\nVersion: 6.1.0\n")
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: nikshbridge\nVersion: 6.1.0\n")
     (info / "WHEEL").write_text("Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
     (info / "INSTALLER").write_text("pip\n")
     (info / "direct_url.json").write_text("{}")
-    names = ["adbcentral/__init__.py", "adbcentral/__pycache__/x.pyc", "../Scripts/adbcentral.exe",
+    names = ["nikshbridge/__init__.py", "nikshbridge/__pycache__/x.pyc", "../Scripts/nikshbridge.exe",
              *(f"{info.name}/{n}" for n in ("METADATA", "WHEEL", "INSTALLER", "direct_url.json", "RECORD"))]
     (info / "RECORD").write_text("".join(f"{n},,\n" for n in names))
     monkeypatch.syspath_prepend(str(package))
@@ -148,8 +148,8 @@ def test_this_pcs_own_copy_is_packed_as_a_wheel(tmp_path, monkeypatch):
     with zipfile.ZipFile(io.BytesIO(data)) as wheel:
         assert sorted(wheel.namelist()) == [
             "nikshbridge-6.1.0.dist-info/METADATA", "nikshbridge-6.1.0.dist-info/RECORD",
-            "nikshbridge-6.1.0.dist-info/WHEEL", "adbcentral/__init__.py"]
-        assert "adbcentral/__init__.py,sha256=" in wheel.read("nikshbridge-6.1.0.dist-info/RECORD").decode()
+            "nikshbridge-6.1.0.dist-info/WHEEL", "nikshbridge/__init__.py"]
+        assert "nikshbridge/__init__.py,sha256=" in wheel.read("nikshbridge-6.1.0.dist-info/RECORD").decode()
     wheel = tmp_path / "nikshbridge-6.1.0-py3-none-any.whl"
     wheel.write_bytes(data)
     target = tmp_path / "there"

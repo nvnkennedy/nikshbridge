@@ -51,7 +51,7 @@ class _Dress(QObject):
                           (QPalette.LinkVisited, "accent_text")):
             palette.setColor(role, QColor(colours[key]))
         widget.setPalette(palette)
-        widget.setStyleSheet(theme.stylesheet(name))
+        widget.setStyleSheet(window_theme.sized(theme.stylesheet(name)))       # (a host program may ask for larger text)
 
     def eventFilter(self, watched, event):  # noqa: N802 - Qt API
         if event.type() in (QEvent.StyleChange, QEvent.PaletteChange) and window_theme.current_name() != self._name:
