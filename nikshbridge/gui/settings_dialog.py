@@ -116,6 +116,7 @@ class SettingsDialog(QDialog):
         for title, content in (("Sessions", self._page_defaults()), ("Jump host", self._page_jump()), ("Saved machines", self._page_machines())):
             box = QGroupBox(title)
             inner = QVBoxLayout(box)
+            content.setObjectName("startPart")       # (the box shows through)
             inner.addWidget(content)
             column.addWidget(box)
         self._add_page("SSH and Serial", ssh)

@@ -4,6 +4,7 @@ import json
 import os
 
 import pytest
+from PySide6.QtWidgets import QLabel
 
 from nikshbridge import old_tools
 from nikshbridge.gui import settings
@@ -88,6 +89,8 @@ def test_the_first_start_saves_the_choice(old, gui):
     page.show()
     said = []
     page.chosen.connect(said.append)
+    words = [label.text() for label in page.findChildren(QLabel)]
+    assert "Coming from ADB Central and Shell Central?" in words and "ADB Central and Shell Central stay as they are." in words
     assert page.take.isChecked() and not page.passwords.isChecked()
     page.tiles["adb"].click()
     assert settings.get("parts") == ["adb"] and "5 sessions" in said[0]

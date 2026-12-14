@@ -1,4 +1,4 @@
-"""The first start: which parts to show, and whether to take over the sessions of ADB Central and NikShBridge."""
+"""The first start: which parts to show, and whether to take over the sessions of ADB Central and Shell Central."""
 
 from __future__ import annotations
 
