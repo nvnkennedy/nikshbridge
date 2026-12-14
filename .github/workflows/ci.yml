@@ -9,6 +9,17 @@ on:
         description: what to test
         type: string
         required: true
+  workflow_dispatch:
+    inputs:
+      runners:
+        description: 'which systems, as JSON: [{"os": "macos-latest", "python": "3.11"}]'
+        type: string
+      tests:
+        description: test files or folders (nothing = all)
+        type: string
+      package:
+        description: build and check the package too
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -38,12 +49,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-        python: ["3.11"]
-        include:
-          - { os: windows-latest, python: "3.9" }
-          - { os: windows-latest, python: "3.14" }
-          - { os: ubuntu-latest, python: "3.14" }
+        # a private repository pays for its minutes (macOS ten times): a push tests Linux there, the others are started by hand
+        include: >-
+          ${{ fromJSON(inputs.runners || (github.event.repository.private && '[{"os": "ubuntu-latest", "python": "3.11"}]') ||
+          '[{"os": "windows-latest", "python": "3.11"}, {"os": "ubuntu-latest", "python": "3.11"}, {"os": "macos-latest", "python": "3.11"},
+          {"os": "windows-latest", "python": "3.9"}, {"os": "windows-latest", "python": "3.14"}, {"os": "ubuntu-latest", "python": "3.14"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,9 +75,13 @@ jobs:
       - name: Qt works here
         run: python -c "import PySide6.QtWidgets, PySide6.QtSvg, pyte, paramiko; print(PySide6.__version__)"
       - name: Tests
-        run: python tools/run_tests.py
+        shell: bash
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: python tools/run_tests.py $TESTS
 
   package:
+    if: ${{ !github.event.repository.private || inputs.package }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
