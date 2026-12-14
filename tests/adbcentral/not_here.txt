@@ -253,3 +253,4 @@ test_review_fixes.py::test_the_tool_refresh_is_given_time_for_both_tools  updati
 test_review_fixes.py::test_the_window_s_packages_come_with_its_update  updating, starting and linking to the program is the whole program's business
 test_review_fixes.py::test_why_there_is_no_report  updating, starting and linking to the program is the whole program's business
 test_closing_screens.py::*  ADB Central's main window; what it did for a device is in gui/session.py and gui/devices.py, tested in tests/app
+test_device_file_commands.py::test_changes_that_work_are_done_and_return_what_they_did   [darwin] runs the device's chmod on this PC; a Mac's does not know "--"

@@ -32,6 +32,7 @@ from .files_recovery import DeviceRecovery
 from .logcat_view import LogcatPanel
 from .mirror_panel import MirrorPanel
 from .phone_panel import PhonePanel
+from ...gui import qtutil as window_qtutil
 from .qtutil import close_jobs, run_job
 
 
@@ -1221,7 +1222,7 @@ class _LazyPage(QWidget):
             # Built now, shown on the next turn of the event loop: Qt 6 crashes
             # when a new child is shown from inside its parent's show event.
             self.ensure_built(show_now=False)
-            QTimer.singleShot(0, self._show_page)
+            window_qtutil.single_shot(0, self, self._show_page)        # (not once it is deleted)
 
     def _show_page(self):
         page = self.page

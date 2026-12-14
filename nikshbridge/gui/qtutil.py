@@ -21,8 +21,8 @@ import threading
 import time
 import warnings
 
-from PySide6.QtCore import QThread, Signal
-from PySide6.QtWidgets import QMainWindow
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtWidgets import QMainWindow, QMenu
 
 
 class SignalGate:
@@ -104,6 +104,16 @@ def park_thread(thread, orphan: dict | None = None) -> None:
         # it ended between isRunning() and connect(): finished() has already
         # been emitted, and it would otherwise stay parked for good
         _PARKED.discard(thread)
+
+
+def menu_of(action):
+    """The QMenu that opens from *action*, or None. Never by ``action.menu()``: with PySide6 6.10 the menu is deleted together with
+    the object that call answers with."""
+    for owner in action.associatedObjects():
+        for menu in owner.findChildren(QMenu, options=Qt.FindDirectChildrenOnly):
+            if menu.menuAction() == action:
+                return menu
+    return None
 
 
 def single_shot(msec: int, owner, fn):

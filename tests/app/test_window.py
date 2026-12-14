@@ -6,7 +6,7 @@ import types
 import pytest
 
 from nikshbridge import kinds
-from nikshbridge.gui import settings
+from nikshbridge.gui import qtutil, settings
 from nikshbridge.gui.main_window import MainWindow
 
 
@@ -56,7 +56,7 @@ def test_the_start_page_offers_each_kind_and_the_pinned_sessions(window, gui):
 
 
 def test_the_menus_are_those_of_the_mock(window):
-    menus = {a.text().replace("&", ""): [x.text() for x in a.menu().actions() if x.text()] for a in window.menuBar().actions() if a.isVisible()}
+    menus = {a.text().replace("&", ""): [x.text() for x in qtutil.menu_of(a).actions() if x.text()] for a in window.menuBar().actions() if a.isVisible()}
     assert list(menus) == ["File", "View", "Session", "Tools", "Help"]        # (Device: with the ADB part, test_device_menu.py)
     assert "Settings…" in menus["Tools"] and "Switch Black / White" in menus["View"]
 
@@ -81,6 +81,8 @@ def test_a_saved_console_session_starts_its_shell_in_its_folder(window, gui, tmp
     window.refresh_sessions()
     page = window.open_session_named("Work")
     assert page.session_kind == "local" and page.shell.cwd == str(tmp_path)
+    gui(lambda: "".join(page.term.screen.row_text(i) for i in range(page.term.screen.total_rows)).strip())
+    page._on_keys(b"pwd\r")                  # (not every shell's prompt names the folder)
     assert gui(lambda: tmp_path.name in "".join(page.term.screen.row_text(i) for i in range(page.term.screen.total_rows)))
 
 

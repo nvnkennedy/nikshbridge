@@ -299,7 +299,8 @@ class MainWindow(QMainWindow):
         where both define a key Qt fires neither. That context needs the action on
         a widget holding the focus, and a menu's own widgets never do."""
         for entry in self.menuBar().actions():
-            for action in entry.menu().actions():
+            menu = qtutil.menu_of(entry)
+            for action in menu.actions() if menu is not None else ():
                 if not action.shortcut().isEmpty():
                     action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
                     self.addAction(action)

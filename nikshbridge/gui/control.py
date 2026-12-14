@@ -1447,8 +1447,9 @@ class ControlBridge(QObject):
                 if action.isSeparator():
                     continue
                 here = f"{place}/{_plain(action.text())}"
-                if action.menu() is not None:
-                    walk(action.menu(), here)
+                menu = qtutil.menu_of(action)
+                if menu is not None:
+                    walk(menu, here)
                 else:
                     found[public.get(id(action), here)] = action
         for menu in self.widget.menus():
@@ -1464,9 +1465,9 @@ class ControlBridge(QObject):
                 self._watch(action)
                 if action.isSeparator():
                     rows.append({"separator": True})
-                elif action.menu() is not None:
+                elif qtutil.menu_of(action) is not None:
                     rows.append({"text": _plain(action.text()),
-                                 "visible": action.isVisible(), "items": items(action.menu())})
+                                 "visible": action.isVisible(), "items": items(qtutil.menu_of(action))})
                 else:
                     rows.append({
                         "name": names.get(id(action)), "text": _plain(action.text()),

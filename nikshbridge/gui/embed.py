@@ -617,7 +617,7 @@ class NikShBridgeWidget(QWidget):
     def menus(self) -> List[QMenu]:
         """NikShBridge's menus, for ``host.menuBar().addMenu(menu)`` (pair with
         ``menu_bar=False``)."""
-        return [entry.menu() for entry in self._win.menuBar().actions() if entry.menu()]
+        return [menu for menu in map(qtutil.menu_of, self._win.menuBar().actions()) if menu is not None]
 
     @property
     def main_window(self) -> MainWindow:

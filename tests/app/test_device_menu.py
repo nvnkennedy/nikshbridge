@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QMenu
 from test_adb_session import SERIAL, device, qapp, spin, wait  # noqa: F401 - fixtures
 
-from nikshbridge.gui import carry, glyphs
+from nikshbridge.gui import carry, glyphs, qtutil
 
 
 @pytest.fixture
@@ -40,8 +40,9 @@ def rows(window, kind):
 def words(menu):
     found = []
     for action in menu.actions():
-        if action.menu():
-            found += words(action.menu())
+        below = qtutil.menu_of(action)
+        if below is not None:
+            found += words(below)
         if action.text():
             found.append(action.text().replace("&", "").split("\t")[0])
     return found
