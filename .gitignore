@@ -6,3 +6,4 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /.venv/
+/tests/shellcentral/shellcentral/setup_openssh_server.ps1

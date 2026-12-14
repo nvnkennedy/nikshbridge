@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests", "ssh")]
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests", "shellcentral", "tests")]
 if os.environ.get("NIKSHBRIDGE_TESTS") != "1":
     _home = tempfile.mkdtemp(prefix="nikshbridge-tests-")
     atexit.register(shutil.rmtree, _home, ignore_errors=True)
@@ -21,7 +21,7 @@ import pytest  # noqa: E402
 
 @pytest.fixture
 def ssh_server(tmp_path):
-    """A made-up SSH server on this PC (tests/ssh/sshserver.py)."""
+    """A made-up SSH server on this PC (tests/shellcentral/tests/sshserver.py)."""
     from sshserver import LoopbackSSH
     root = tmp_path / "remote"
     root.mkdir()

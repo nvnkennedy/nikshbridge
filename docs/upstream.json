@@ -55,8 +55,8 @@
       ["adbcentral/gui/theme.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/*", null],
       ["adbcentral/*.py", "nikshbridge/adb/"],
-      ["tests/fakeadb.py", "tests/adb/"],
-      ["tests/fakescrcpy.py", "tests/adb/"],
+      ["tests/fakeadb.py", "tests/adbcentral/tests/"],
+      ["tests/fakescrcpy.py", "tests/adbcentral/tests/"],
       ["adbcentral/*", null],
       ["pyproject.toml", null],
       ["*", false]
@@ -93,7 +93,7 @@
       ["tests/test_bundled_app.py", false],
       ["tests/test_release_script.py", false],
       ["tests/test_early_notice.py", false],
-      ["tests/*.py", "tests/ssh/"],
+      ["tests/*.py", "tests/shellcentral/tests/"],
       ["shellcentral/*", null],
       ["pyproject.toml", null],
       ["*", false]

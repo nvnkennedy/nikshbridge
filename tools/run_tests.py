@@ -68,7 +68,7 @@ def main(args):
         del args[at:at + 2]
     away = "--away" in args
     args = [a for a in args if a != "--away"]
-    places = args or [f"tests/{n}" for n in ("app", "ssh", "adb") if (ROOT / "tests" / n).is_dir()]
+    places = args or ["tests/app", *(f"tests/{n}/tests" for n in ("shellcentral", "adbcentral"))]
     quiet(away)
     began, failed, count = time.monotonic(), [], 0
 

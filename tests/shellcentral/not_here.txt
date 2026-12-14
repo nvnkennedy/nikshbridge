@@ -1,0 +1,10 @@
+# Tests of Shell Central that cannot hold in NikShBridge, and why. Each line is a debt or a decision, not a way around a failure.
+test_cli.py::test_cli_md_*                                              the command reference is written with the commands (build plan B6)
+test_fixes_round2_integration.py::test_serial_ssh_force_is_documented   the command reference is written with the commands (build plan B6)
+test_cli.py::test_entry_points_resolve_to_callables                     NikShBridge has one command, checked in tests/app
+test_control.py::test_every_command_event_and_client_method_is_in_the_reference   the host reference is written with the host way (B6)
+test_embed.py::test_every_public_name_is_in_the_reference               the host reference is written with the host way (B6)
+test_embed.py::test_every_action_name_is_in_the_reference               the host reference is written with the host way (B6)
+test_embed.py::test_the_embed_example_runs                              the examples come with the host way (B6)
+test_embed.py::test_the_library_demo_imports_and_connects               the examples come with the host way (B6)
+test_embed_host.py::test_the_example_host_runs                          the examples come with the host way (B6)

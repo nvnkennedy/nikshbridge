@@ -58,7 +58,7 @@ def _ps_quote(value) -> str:
 
 def _setup_script_path() -> str:
     """Absolute path to the bundled OpenSSH setup PowerShell script."""
-    return os.path.join(os.path.dirname(__file__), "setup_openssh_server.ps1")
+    return os.path.join(os.path.dirname(__file__), "engine", "setup_openssh_server.ps1")
 
 
 def sshd_result_file() -> str:
