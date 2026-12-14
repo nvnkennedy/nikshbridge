@@ -77,6 +77,15 @@ def widget(session: dict, password: str = "", jump_password: str = ""):
     return (SerialSessionWidget if kind == "serial" else SshSessionWidget)(session, password, jump_password)
 
 
+def settings_pages() -> list:
+    """The Settings pages of the parts in use that have one of their own: [(title, widget)], each with ``save()``."""
+    pages = []
+    if "adb" in parts_on():
+        from ..adb.gui.settings_page import SettingsPage
+        pages.append(("ADB", SettingsPage()))
+    return pages
+
+
 def where(session: dict) -> str:
     """The second line of a session's row: its address."""
     kind = session.get("type")

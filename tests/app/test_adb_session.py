@@ -131,12 +131,12 @@ def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
     began = time.monotonic()
     tab = opened()
     built = time.monotonic() - began
-    assert split_view.page_names(tab.page) == ["Terminal", "Logs", "File transfer", "Remote", "Apps", "Phone"]
-    assert not split_view.ready(tab.page, "File transfer")       # (nothing in it yet)
+    assert split_view.page_names(tab.page) == ["Terminal", "Logs", "Files", "Remote", "Apps", "Phone"]
+    assert not split_view.ready(tab.page, "Files")       # (nothing in it yet)
     tab.ready()
     assert tab.links == [(True, "Bench phone: connected")] and not tab.fails
     assert tab.page.handler.serial == SERIAL and tab.page.session_kind == "adb"
-    assert split_view.ready(tab.page, "File transfer")
+    assert split_view.ready(tab.page, "Files")
     wait(qapp, lambda: "Phone One" in tab.page.status.text(), tab.page.status.text())
     assert "Android 14" in tab.page.status.text()
     assert [b.text() for b in tab.page.page_bar._offered()] == ["Split", "Reboot", "More"]
@@ -301,11 +301,11 @@ def test_more_files_pages(qapp, opened):
     tab = opened().ready()
     first = tab.open("files")
     second = tab.page.add_files_tab()
-    assert second is not first and split_view.page_names(tab.page)[2:4] == ["File transfer", "File transfer 2"]
+    assert second is not first and split_view.page_names(tab.page)[2:4] == ["Files", "Files 2"]
     assert tab.page.inner.currentWidget().page is second
     assert [b.text() for b in tab.page.page_bar.buttons()][2:4] == ["Files", "Files 2"]
     assert not tab.page.close_files_tab(first) and tab.page.close_files_tab(second)
-    assert split_view.page_names(tab.page)[2:4] == ["File transfer", "Remote"]
+    assert split_view.page_names(tab.page)[2:4] == ["Files", "Remote"]
 
 
 def test_a_head_unit_has_displays_and_no_phone_page(qapp, opened, device):
@@ -533,7 +533,7 @@ def test_in_the_window_split_and_pinned(qapp, opened, device, monkeypatch):
         page.mirror_tab.act_max.setChecked(False)
         spin(qapp, seconds=0.3)
         assert not rows.isHidden()
-        assert split_view.page_names(page)[:4] == ["Terminal", "Logs", "File transfer", "Remote"]
+        assert split_view.page_names(page)[:4] == ["Terminal", "Logs", "Files", "Remote"]
         assert page.mirror_tab.parentWidget() is not None
         window.toggle_pin(page)
         spin(qapp, seconds=0.3)

@@ -109,6 +109,9 @@ class SettingsDialog(QDialog):
         look, terminal = self._page_appearance()
         self._add_page("Look", look)
         self._add_page("Terminal", terminal)
+        self._own_pages = kinds.settings_pages()
+        for title, page in self._own_pages:
+            self._add_page(title, page)
         # (built in any case: OK saves what they hold)
         ssh = QWidget()
         column = QVBoxLayout(ssh)
@@ -343,6 +346,11 @@ class SettingsDialog(QDialog):
         lacks: the setting still works on a machine that has it)."""
         family = self.font.currentFont().family()
         return self._font_setting if family == self._font_shown else family
+
+    def accept(self):
+        for _title, page in self._own_pages:
+            page.save()
+        super().accept()
 
     def result_settings(self) -> dict:
         return dict(self._result(), parts=self._chosen_parts())

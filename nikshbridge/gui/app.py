@@ -257,7 +257,10 @@ def main(argv=None):
 
     global _window
     _window = MainWindow()
-    if settings_mod.get("parts") is None:
+    _window._follows_devices = True
+    if settings_mod.get("parts") is not None:
+        _window._follow_parts()
+    else:
         _window.first_start()
     _window.show()
 

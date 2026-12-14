@@ -44,6 +44,10 @@ def environment(home):
                QT_QPA_PLATFORM="offscreen", ANDROID_ADB_SERVER_PORT="5999", ANDROID_USER_HOME=home,
                PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring", NIKSHBRIDGE_HOME=os.path.join(home, ".nikshbridge"),
                NIKSHBRIDGE_TESTS="1")
+    # no real adb or scrcpy within reach: a test that starts one by mistake finds none, and nothing is fetched
+    env["PATH"] = os.pathsep.join(folder for folder in env.get("PATH", "").split(os.pathsep)
+                                  if folder and not any(os.path.exists(os.path.join(folder, n + e)) for n in ("adb", "scrcpy") for e in ("", ".exe")))
+    env["NIKSHBRIDGE_AUTO_FETCH"] = "0"
     for name, sub in (("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local")):
         env[name] = os.path.join(home, "AppData", sub)
         os.makedirs(env[name], exist_ok=True)

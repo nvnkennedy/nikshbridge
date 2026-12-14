@@ -15,6 +15,7 @@ as a child widget of another application (see :mod:`shellcentral.gui.embed`)."""
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from typing import Optional
 
@@ -558,12 +559,42 @@ class MainWindow(QMainWindow):
         self._content.setCurrentWidget(page)
         return page
 
+    def watch_devices(self, on: bool) -> None:
+        """Follow adb's devices while the ADB part is on: the status bar says whether adb is ready."""
+        if not on:
+            watch, self._devices = getattr(self, "_devices", None), None
+            if watch is not None:
+                watch.stop()
+                watch.deleteLater()
+            self._adb_chip.hide()
+            return
+        if getattr(self, "_devices", None) is not None:
+            return
+        from ..adb.gui.devices import DeviceWatch
+        watch = self._devices = DeviceWatch(self, fetch=False)     # (fetching adb waits for the first ADB session)
+        watch.log.connect(self.log_panel.append)
+        watch.server.connect(self._show_adb)
+        watch.changed.connect(lambda found: self._adb_chip.setToolTip(
+            "Devices: " + ", ".join(f"{d.name or d.serial} ({d.how if d.state == 'device' else d.state})" for d in found) if found else "No device"))
+        self._adb_chip.show()
+        self._show_adb("starting", "adb starts")
+        watch.start()
+
+    def _show_adb(self, state, text):
+        self._adb_chip.set_state({"ready": "ADB ready", "starting": "ADB starts"}.get(state, "ADB off"),
+                                 {"ready": "ok", "starting": "busy"}.get(state, "dim"))
+        self._adb_chip.setToolTip(text)
+
     def _follow_parts(self):
         """Only the kinds whose part is on are offered, here and on the start page."""
         shown = {k.key for k in kinds.shown()}
         for key, act in self._act_kinds.items():
             act.setVisible(key in shown)
         self._act_ssh_server.setVisible("ssh" in shown)
+        if self._follows_devices:
+            self.watch_devices("adb" in shown)
+
+    _follows_devices = False         # the program's window does (gui.app); one in a host, or in a test, when it is told to
 
     # --- menu helpers that act on the current session's terminal ---
     def _current_session_widget(self):
@@ -1261,9 +1292,12 @@ class MainWindow(QMainWindow):
             menu.addAction(glyphs.icon("save", "teal"), "Save terminal output…",
                            term._save_output)
         if hasattr(page, "add_files_tab"):
-            act = menu.addAction(glyphs.icon("folder-plus", "blue"), "New file transfer page",
+            act = menu.addAction(glyphs.icon("folder-plus", "blue"), "New Files page",
                                  lambda: page.add_files_tab())
             act.setEnabled(getattr(page, "handler", None) is not None)
+        if hasattr(page, "fill_more"):      # what only its kind has
+            page.fill_more(menu)
+            menu.addSeparator()
         bar = getattr(page, "page_bar", None)
         reconnect = getattr(page, "_manual_reconnect", None)
         if callable(reconnect):
@@ -1542,6 +1576,9 @@ class MainWindow(QMainWindow):
     # ---- the status bar's chips: the log, what is open, the version ----
     def _build_status_chips(self):
         bar = self.statusBar()
+        self._adb_chip = _Chip("ADB off", "dim", "adb, for phones and head units")
+        self._adb_chip.clicked.connect(lambda: self.new_session(prefer_type="adb"))
+        self._adb_chip.hide()
         self._log_chip = _Chip("Log", "dim", "Show or hide the log")
         self._log_chip.clicked.connect(self.toggle_log)
         self._summary = _Chip("0 sessions open", "dim", "Open sessions")
@@ -1550,7 +1587,7 @@ class MainWindow(QMainWindow):
             bar.addPermanentWidget(chip)
 
     def _chips(self):
-        return [c for c in (getattr(self, "_summary", None), getattr(self, "_log_chip", None)) if c is not None]
+        return [c for c in (getattr(self, "_adb_chip", None), getattr(self, "_summary", None), getattr(self, "_log_chip", None)) if c is not None]
 
     def _count_log_line(self, text):
         """An error while the log is hidden: the chip counts it, in red."""
@@ -1943,6 +1980,8 @@ class MainWindow(QMainWindow):
                     self._close_session_widget(tw)
                     break
         w = kinds.widget(s, pw, jpw)
+        if hasattr(w, "trace"):
+            w.trace.connect(self.log_panel.append)
         w.log.connect(self.log_panel.append)
         # connection popups / status (SSH sessions emit connected/failed), and
         # the dot on the session's icon: amber while it connects
@@ -2542,6 +2581,10 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self.stop_background_work()
+        self.watch_devices(False)
+        if "nikshbridge.adb.gui.session" in sys.modules:
+            from ..adb.gui.session import finish
+            finish(self)                    # recordings on their way here, and adb's server if the settings say so
         # close_session hands the slow part (releasing a remote COM port,
         # disconnecting) to background threads so tabs close instantly;
         # give those a moment to finish, or the remote port stays locked.

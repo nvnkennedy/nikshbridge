@@ -61,12 +61,14 @@ def test_nothing_is_left_after_many_rounds(gui, ssh_session, way):
         frame.show()
         return frame, widget
 
+    others = children()                     # (what earlier tests of this process keep: a made-up adb server)
+
     def settled():
         from nikshbridge.gui import qtutil
         qtutil.wait_for_teardowns(10)
         gc.collect()
-        gui(lambda: not children(), 15)
-        return threading.active_count(), children()
+        gui(lambda: not children() - others, 15)
+        return threading.active_count(), children() - others
     frame, widget = host()
     window = widget._win
     one_round(window)

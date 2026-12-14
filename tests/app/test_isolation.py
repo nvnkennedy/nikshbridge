@@ -27,6 +27,15 @@ def test_the_state_is_in_that_profile():
     assert paths.state_path("settings.json").startswith(os.path.expanduser("~"))
 
 
+def test_no_real_adb_is_within_reach():
+    import pytest
+
+    from nikshbridge.adb import exceptions, tools
+    for find in (tools.find_adb, tools.find_scrcpy):
+        with pytest.raises(exceptions.ADBNotFoundError):
+            find()
+
+
 def _imports(path):
     """The parts of nikshbridge a file imports, as dotted names below the package."""
     here = path.relative_to(PACKAGE).parent.parts

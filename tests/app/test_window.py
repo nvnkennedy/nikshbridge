@@ -142,7 +142,7 @@ def test_save_only_saves_and_opens_nothing(window, monkeypatch):
 def test_settings_have_the_pages_of_the_mock_and_keep_everything(window):
     from nikshbridge.gui.settings_dialog import SettingsDialog
     dialog = SettingsDialog(window)
-    assert [dialog.nav.item(i).text() for i in range(dialog.nav.count())] == ["Parts", "Look", "Terminal", "SSH and Serial", "Startup", "About"]
+    assert [dialog.nav.item(i).text() for i in range(dialog.nav.count())] == ["Parts", "Look", "Terminal", "ADB", "SSH and Serial", "Startup", "About"]
     before = dict(settings.load())
     settings.save(dialog.result_settings())
     assert settings.load() == before
@@ -236,3 +236,20 @@ def test_a_flood_is_shown_soon_and_never_holds_the_window(app):
     assert longest < 0.5                        # (a busy PC; alone it is under 50 ms)
     terminal.cleanup()
     terminal.deleteLater()
+
+
+def test_the_adb_page_of_settings_saves_only_what_was_changed(window):
+    from PySide6.QtWidgets import QCheckBox
+
+    from nikshbridge.adb.gui import settings as adb_settings
+    from nikshbridge.gui.settings_dialog import SettingsDialog
+    dialog = SettingsDialog(window)
+    page = dict(dialog._own_pages)["ADB"]
+    box = next(b for b in page.findChildren(QCheckBox) if "third screen" in b.text())
+    assert box.isChecked()
+    box.setChecked(False)
+    before = adb_settings.load()
+    dialog.accept()
+    after = adb_settings.load()
+    assert {k for k in after if after[k] != before[k]} == {"lighter_screens"}
+    adb_settings.set("lighter_screens", True)
