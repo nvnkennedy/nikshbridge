@@ -72,7 +72,7 @@ def task(monkeypatch, home):
 
 
 def test_a_server_already_listening_does_not_pass_for_the_tasks(task):
-    """`adbcentral serve --startup-task` starts a shared server, then installs
+    """`nikshbridge adb serve --startup-task` starts a shared server, then installs
     the task: that server answered the readiness check at once, so a task
     that could not even start Python was reported as working."""
     with pytest.raises(RuntimeError, match="no adb server is listening") as err:
@@ -186,7 +186,7 @@ def test_without_a_key_nothing_is_recorded(monkeypatch, home, tmp_path, caplog):
 
 
 def test_the_shared_server_passes_the_recorded_keys_to_adb(monkeypatch, home, tmp_path):
-    """What the task's `adbcentral serve` does, running as SYSTEM."""
+    """What the task's `nikshbridge adb serve` does, running as SYSTEM."""
     key = tmp_path / "adbkey"
     key.write_text("key")
     devices._change_sharing(lambda data: data.__setitem__("adb_vendor_keys", [str(key)]))
@@ -389,7 +389,7 @@ def test_shared_ports_are_recorded_and_forgotten(home, monkeypatch):
 # --------------------------------------------------------------------------- #
 def test_netsh_schtasks_and_powershell_are_started_by_their_full_path(monkeypatch, home):
     """By its bare name a program is looked for in the current folder before
-    System32: a netsh.exe or schtasks.exe lying in the folder `adbcentral serve
+    System32: a netsh.exe or schtasks.exe lying in the folder `nikshbridge adb serve
     --startup-task` was run in was started in its place, as Administrator."""
     started = []
 

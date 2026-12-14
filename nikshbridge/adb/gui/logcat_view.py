@@ -1065,7 +1065,7 @@ class _LogcatThread(QThread):
         err_reader = None
         if err_pipe is not None:
             err_reader = threading.Thread(
-                target=self._read_stderr, args=(err_pipe,), name="adbcentral-logcat-stderr",
+                target=self._read_stderr, args=(err_pipe,), name="nikshbridge-logcat-stderr",
                 daemon=True,
             )
             err_reader.start()
@@ -2308,7 +2308,7 @@ class LogcatPanel(QWidget):
         log_export.save_log(
             self,
             "Save logcat",
-            "adbcentral-logcat-" + time.strftime("%Y%m%d-%H%M%S"),
+            "nikshbridge-logcat-" + time.strftime("%Y%m%d-%H%M%S"),
             self.save_job(),
             what="logcat",
             on_saved=lambda path: self.log.emit(f"[OK] logcat saved to {path}"),

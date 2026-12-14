@@ -7,8 +7,8 @@ the PC, the running adb server; Update (or Reinstall) for each, Update all,
 a progress bar and the real error under its tool.  The automatic update (once
 a day) is turned on and off here, and "Check now" asks Google and scrcpy's
 GitHub releases at once.  Everything comes from ``toolsdl`` (``tools_report``,
-``check_tool``, ``update_tool``), the same as ``adbcentral tools status`` and
-``adbcentral update``; nothing here stops the adb server.
+``check_tool``, ``update_tool``), the same as ``nikshbridge adb tools status`` and
+``nikshbridge adb update``; nothing here stops the adb server.
 """
 
 from __future__ import annotations

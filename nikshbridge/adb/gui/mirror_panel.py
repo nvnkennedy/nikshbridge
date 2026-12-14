@@ -3892,7 +3892,7 @@ class MirrorPanel(QWidget):
         """The audio of one scrcpy session, as scrcpy is started by hand:
 
         * on, for a head unit (``self.automotive``): car playback, exactly
-          :data:`~adbcentral.config.AUTOMOTIVE_AUDIO_ARGS`
+          :data:`~nikshbridge.adb.config.AUTOMOTIVE_AUDIO_ARGS`
           (``--audio-source=playback --audio-dup --require-audio``);
         * on, for any other device: scrcpy's own default, no audio option;
         * off: ``--no-audio`` (the speaker button, a view with no sound of its
@@ -5547,7 +5547,7 @@ class MirrorPanel(QWidget):
             # title unique: a quick Stop/Start — or a new tile that reuses a
             # freed panel address — can never adopt the previous, dying window.
             opts.window_title = (
-                f"adbcentral-embed-{os.getpid()}-{id(self):x}-{_next_window_nonce()}"
+                f"nikshbridge-embed-{os.getpid()}-{id(self):x}-{_next_window_nonce()}"
             )
             opts.window_borderless = True
             if not record:
@@ -5585,7 +5585,7 @@ class MirrorPanel(QWidget):
         self._retire_log()
         self._log_path = os.path.join(
             tempfile.gettempdir(),
-            f"adbcentral-scrcpy-{os.getpid()}-{id(self):x}-{time.monotonic_ns()}.log",
+            f"nikshbridge-scrcpy-{os.getpid()}-{id(self):x}-{time.monotonic_ns()}.log",
         )
         self._embed_on = do_embed
         self._separate_hwnd = None
@@ -6375,7 +6375,7 @@ class MirrorPanel(QWidget):
                 "through its firewall.\n"
                 "  2. Make sure its adb server was started shared "
                 "(NikShBridge → Remote → “Start shared server on THIS PC”, or "
-                "`adbcentral serve`).\n\n"
+                "`nikshbridge adb serve`).\n\n"
                 "MOST RELIABLE: run NikShBridge ON that PC (e.g. via RDP) and "
                 "connect to the device locally (USB/Network) — then there's no "
                 "network video tunnel at all. Mirroring a remote device's screen "

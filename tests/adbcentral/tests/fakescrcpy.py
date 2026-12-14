@@ -84,7 +84,7 @@ def main():
     out = None
     if record and scenario.get("pipe_fails") and (
             record.startswith("\\\\.\\pipe\\")
-            or os.path.basename(os.path.dirname(record)).startswith("adbcentral-audio-")):
+            or os.path.basename(os.path.dirname(record)).startswith("nikshbridge-audio-")):
         print(f"ERROR: Failed to open output file: {record}", flush=True)
         print("ERROR: Recorder error", flush=True)
         return 1

@@ -193,7 +193,7 @@ def _upgraded(monkeypatch, report):
     return update.run_upgrade(notify=said.append, expected="6.0.0"), said
 
 
-def test_adbcentral_is_updated_even_if_a_tool_is_not(monkeypatch):
+def test_nikshbridge_is_updated_even_if_a_tool_is_not(monkeypatch):
     res, said = _upgraded(monkeypatch, {
         "version": "6.0.0", "adb": "37.0.2", "scrcpy": "4.1",
         "errors": {"scrcpy": "winget could not update scrcpy"},

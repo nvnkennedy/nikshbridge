@@ -46,7 +46,7 @@ def test_a_given_path_that_is_gone_is_an_error_not_another_adb(adbs):
     assert tools.find_adb() == adbs.managed  # nothing given: auto-detection as before
 
 
-def test_adbcentral_adb_that_is_gone_is_an_error(adbs, monkeypatch):
+def test_nikshbridge_adb_that_is_gone_is_an_error(adbs, monkeypatch):
     monkeypatch.setenv("NIKSHBRIDGE_ADB", adbs.gone)
     with pytest.raises(ADBNotFoundError, match="NIKSHBRIDGE_ADB="):
         tools.find_adb()
@@ -63,7 +63,7 @@ def test_a_handler_never_swaps_its_adb_for_another(adbs, monkeypatch):
 
 def test_a_stale_settings_path_warns_and_falls_back(adbs, monkeypatch, caplog):
     monkeypatch.setattr(tools, "_gui_setting", lambda name: adbs.gone)
-    with caplog.at_level(logging.WARNING, logger="adbcentral.tools"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.tools"):
         assert tools.find_adb() == adbs.managed
     assert "Settings" in caplog.text and adbs.gone in caplog.text
     # the GUI hands its Settings path on as an explicit one: still a preference

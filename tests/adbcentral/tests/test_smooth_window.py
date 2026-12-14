@@ -306,7 +306,7 @@ def test_rows_wait_for_their_icon_with_their_glyph(qapp):
     from adbcentral.gui.qtutil import cached_icon
     from adbcentral.gui.shell_icons import ShellIcons
 
-    lookups = _Lookups({".png": "#3366ff", ".apk": "#808080", ".adbcentral-unknown-type": "#808080"})
+    lookups = _Lookups({".png": "#3366ff", ".apk": "#808080", ".nikshbridge-unknown-type": "#808080"})
     shell = ShellIcons(lookup=lookups)
     icons = fi.FileIcons(native=True, shell=shell)
     try:

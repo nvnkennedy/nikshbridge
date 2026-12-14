@@ -1,13 +1,13 @@
 """
 A device's playback audio through scrcpy, with no window and no video: the
 automotive audio of head units, for a program that holds NikShBridge and for
-``adbcentral audio``.
+``nikshbridge adb audio``.
 
 scrcpy runs with exactly the configuration the head units run with::
 
     --audio-source=playback --audio-dup --require-audio
 
-(:data:`adbcentral.config.AUTOMOTIVE_AUDIO_ARGS`), plus ``--no-video
+(:data:`nikshbridge.adb.config.AUTOMOTIVE_AUDIO_ARGS`), plus ``--no-video
 --no-window --no-control``, ``--no-audio-playback`` (unless *play*), and
 where to record:
 
@@ -74,7 +74,7 @@ _PIPE_FAILURES = ("record",)
 
 class AudioCaptureError(ScrcpyError):
     """scrcpy could not capture the audio.  *kind* says why (see
-    :func:`adbcentral.scrcpy.scrcpy_failure`; ``"timeout"`` when scrcpy did not
+    :func:`nikshbridge.adb.scrcpy.scrcpy_failure`; ``"timeout"`` when scrcpy did not
     reach the device in time), *output* is everything scrcpy printed, and
     *event* the ``failed`` event."""
 
@@ -237,7 +237,7 @@ class _RecordPipe:
         if os.name == "nt":
             import _winapi
 
-            self.path = r"\\.\pipe\adbcentral-audio-%d-%s" % (os.getpid(), secrets.token_hex(6))
+            self.path = r"\\.\pipe\nikshbridge-audio-%d-%s" % (os.getpid(), secrets.token_hex(6))
             self._handle = _winapi.CreateNamedPipe(
                 self.path,
                 _winapi.PIPE_ACCESS_INBOUND | _winapi.FILE_FLAG_OVERLAPPED
@@ -246,7 +246,7 @@ class _RecordPipe:
                 1, 1 << 20, 1 << 20, 0, _winapi.NULL,
             )
         else:
-            self._folder = tempfile.mkdtemp(prefix="adbcentral-audio-")
+            self._folder = tempfile.mkdtemp(prefix="nikshbridge-audio-")
             self.path = os.path.join(self._folder, "record.wav")
             os.mkfifo(self.path, 0o600)
 
@@ -350,7 +350,7 @@ class _PipeWav:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self.ended = threading.Event()
-        self._thread = threading.Thread(target=self._pump, name="adbcentral-audio-pipe",
+        self._thread = threading.Thread(target=self._pump, name="nikshbridge-audio-pipe",
                                         daemon=True)
         self._thread.start()
 
@@ -486,7 +486,7 @@ class _PcmServer:
         self._clients: list = []
         self._lock = threading.Lock()
         self._closed = False
-        self._thread = threading.Thread(target=self._accept, name="adbcentral-pcm-port", daemon=True)
+        self._thread = threading.Thread(target=self._accept, name="nikshbridge-pcm-port", daemon=True)
         self._thread.start()
 
     def _accept(self) -> None:
@@ -547,7 +547,7 @@ def default_output(serial: Optional[str], fmt: str = "wav") -> str:
     return os.path.abspath(f"audio-{name}-{time.strftime('%Y%m%d-%H%M%S')}.{fmt}")
 
 
-_TEMP_PREFIX = "adbcentral-capture-"
+_TEMP_PREFIX = "nikshbridge-capture-"
 
 
 class AudioCapture:
@@ -566,7 +566,7 @@ class AudioCapture:
     ``level`` event comes (seconds of audio; 0: none) and *pcm_port* serves the
     samples on 127.0.0.1 (0 picks a free port; None: no port).  *scrcpy_path* /
     *adb_path* / *adb_server_host* / *adb_server_port* are as for
-    :func:`adbcentral.scrcpy.launch_scrcpy`.  Live samples need ``format="wav"``.
+    :func:`nikshbridge.adb.scrcpy.launch_scrcpy`.  Live samples need ``format="wav"``.
 
     Events (each also has ``"time"``):
 
@@ -786,7 +786,7 @@ class AudioCapture:
             pcm_port=self._server.port if self._server else None, audio_source="playback",
             record_to=self.record_to,
         )
-        self._monitor = threading.Thread(target=self._run, name="adbcentral-audio", daemon=True)
+        self._monitor = threading.Thread(target=self._run, name="nikshbridge-audio", daemon=True)
         self._monitor.start()
         return self.started
 
@@ -882,7 +882,7 @@ class AudioCapture:
                     if self._reason is None:
                         self._reason = "output-closed"
                     self._stop.set()
-                    threading.Thread(target=session.stop, name="adbcentral-audio-stop",
+                    threading.Thread(target=session.stop, name="nikshbridge-audio-stop",
                                      daemon=True).start()
             if self._writer is not None:
                 try:
@@ -929,7 +929,7 @@ class AudioCapture:
                         and time.monotonic() - began >= self.duration):
                     self._reason = "duration"
                     self._stop.set()
-                    threading.Thread(target=session.stop, name="adbcentral-audio-stop",
+                    threading.Thread(target=session.stop, name="nikshbridge-audio-stop",
                                      daemon=True).start()
                 code = session._proc.poll()
                 if code is not None:

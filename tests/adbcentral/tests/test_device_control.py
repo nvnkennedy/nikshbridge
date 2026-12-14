@@ -294,7 +294,7 @@ def test_a_normal_panel_still_reports_a_failure_in_a_dialog(qapp, monkeypatch):
 
 
 def test_each_embedded_start_gets_its_own_scrcpy_window_title(qapp, monkeypatch):
-    """Issue: adbcentral-embed-<pid>-<id(panel)> repeated across a quick
+    """Issue: nikshbridge-embed-<pid>-<id(panel)> repeated across a quick
     Stop/Start (and across tiles reusing a freed address), so the watchdog
     could adopt the previous, dying window."""
     import adbcentral.gui.mirror_panel as mp_mod
@@ -323,7 +323,7 @@ def test_each_embedded_start_gets_its_own_scrcpy_window_title(qapp, monkeypatch)
             panel._launch_pending = False  # the previous launch is done with
             panel.start(embed=True)
             titles.append(panel._win_title)
-        assert all(title.startswith("adbcentral-embed-") for title in titles)
+        assert all(title.startswith("nikshbridge-embed-") for title in titles)
         assert len(set(titles)) == 2
     finally:
         panel._launch_pending = False

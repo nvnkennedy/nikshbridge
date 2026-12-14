@@ -156,7 +156,7 @@ def test_the_launcher_quotes_a_path_with_an_ampersand(monkeypatch):
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setattr(devices, "windowless_python", lambda: r"C:\A & B\pythonw.exe")
     cmd = devices._serve_launcher(5037, r"C:\A & B\adb.exe")
-    assert cmd == (r'"C:\A & B\pythonw.exe" -m adbcentral serve --port 5037'
+    assert cmd == (r'"C:\A & B\pythonw.exe" -m nikshbridge adb serve --port 5037'
                    r' --adb-path "C:\A & B\adb.exe"')
 
 

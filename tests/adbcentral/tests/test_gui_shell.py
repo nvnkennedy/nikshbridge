@@ -80,7 +80,7 @@ def test_tab_close_button_is_themed_not_qt_fallback(qapp):
 
     css = theme.stylesheet("dark")
     assert "QTabBar::close-button" in css
-    assert "adbcentral-close-" in css
+    assert "nikshbridge-close-" in css
 
 
 def _contrast(fg, bg):
@@ -254,8 +254,8 @@ def test_error_toast_is_one_red_popup_with_one_beep(qapp, monkeypatch):
         assert activity is again and again.text.text() == "Rebooting…"
         assert not again.action.isVisibleTo(again)
     finally:
-        for toast in (getattr(host, "_adbcentral_error_toast", None),
-                      getattr(host, "_adbcentral_activity_toast", None)):
+        for toast in (getattr(host, "_nikshbridge_error_toast", None),
+                      getattr(host, "_nikshbridge_activity_toast", None)):
             if toast is not None:
                 toast.hide()
         host.deleteLater()

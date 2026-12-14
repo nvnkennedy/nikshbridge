@@ -272,7 +272,7 @@ def test_capture_file_method_uses_unique_remote_paths(fake_adb):
 def test_create_shortcut_succeeds_when_shortcuts_already_exist(monkeypatch, tmp_path):
     import adbcentral.cli as cli
 
-    lnk = tmp_path / "ADBCentral.lnk"
+    lnk = tmp_path / "NikShBridge.lnk"
     lnk.write_text("")
     monkeypatch.setattr(cli, "ensure_shortcuts", lambda **kw: {})
     monkeypatch.setattr(cli, "_shortcut_paths", lambda name="NikShBridge": [("desktop", str(lnk), None)])
@@ -884,7 +884,7 @@ def test_relaunch_uses_current_environment():
     from adbcentral import update
     from adbcentral.tools import windowless_python
 
-    assert update._relaunch_cmd() == [windowless_python(), "-m", "adbcentral", "gui"]
+    assert update._relaunch_cmd() == [windowless_python(), "-m", "nikshbridge", "adb", "gui"]
 
 
 # --------------------------------------------------------------------------- #
@@ -893,7 +893,7 @@ def test_relaunch_uses_current_environment():
 def test_handler_logger_has_no_handlers_and_quiet_is_respected(caplog):
     h = ADBHandler(ADBConfig(serial="log-test-serial"), quiet=True)
     assert h.log.handlers == []
-    with caplog.at_level("INFO", logger="adbcentral"):
+    with caplog.at_level("INFO", logger="nikshbridge"):
         h._emit(20, "info-line")
         h._emit(30, "warning-line")
     text = caplog.text
@@ -1003,7 +1003,7 @@ def test_interrupted_screen_record_removes_the_partial_device_file(monkeypatch, 
     with pytest.raises(KeyboardInterrupt):
         h.screen_record(str(out), time_limit=10)
     last = " ".join(commands[-1])
-    assert "rm" in last and "adbcentral_rec_" in last and "adbcentral_screenrecord_" in last
+    assert "rm" in last and "nikshbridge_rec_" in last and "nikshbridge_screenrecord_" in last
 
 
 # --------------------------------------------------------------------------- #
@@ -1031,7 +1031,7 @@ def test_release_restores_version_when_build_fails(monkeypatch, tmp_path):
     import importlib.util
 
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "release.py")
-    spec = importlib.util.spec_from_file_location("adbcentral_release_under_test", path)
+    spec = importlib.util.spec_from_file_location("nikshbridge_release_under_test", path)
     release = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(release)
 
@@ -1387,7 +1387,7 @@ def test_a_published_size_alone_is_checked_and_the_gap_is_logged(tmp_path, caplo
     blob.write_bytes(b"0123456789")
     with pytest.raises(ADBError, match="manifest publishes"):
         toolsdl._verify_platform_tools(str(blob), {"size": 99})
-    with caplog.at_level(logging.WARNING, logger="adbcentral.toolsdl"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.toolsdl"):
         toolsdl._verify_platform_tools(str(blob), {"size": 10, "version": "35.0.2"})
     assert "no checksum" in caplog.text
 
@@ -1778,7 +1778,7 @@ def _release_under_test():
     path = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "release.py"
     )
-    spec = importlib.util.spec_from_file_location("adbcentral_release_staleness", path)
+    spec = importlib.util.spec_from_file_location("nikshbridge_release_staleness", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -1788,10 +1788,10 @@ def test_an_app_older_than_its_sources_is_rebuilt(tmp_path, monkeypatch):
     release = _release_under_test()
     monkeypatch.setattr(release, "ROOT", tmp_path)
     (tmp_path / "dist").mkdir()
-    (tmp_path / "adbcentral").mkdir()
-    exe = tmp_path / "dist" / "ADBCentral-9.9.9-win64.zip"
+    (tmp_path / "nikshbridge").mkdir()
+    exe = tmp_path / "dist" / "NikShBridge-9.9.9-win64.zip"
     exe.write_bytes(b"PK-old")
-    source = tmp_path / "adbcentral" / "core.py"
+    source = tmp_path / "nikshbridge" / "core.py"
     source.write_text("# edited after the build\n", encoding="utf-8")
     os.utime(exe, (1_000_000, 1_000_000))
     os.utime(source, (2_000_000, 2_000_000))
@@ -1829,7 +1829,7 @@ def test_a_failed_check_rolls_the_version_back(monkeypatch, tmp_path):
         if "twine" in cmd:
             raise subprocess.CalledProcessError(1, cmd)
         if "build" in cmd:
-            (tmp_path / "dist" / "adbcentral-1.2.4-py3-none-any.whl").write_bytes(b"")
+            (tmp_path / "dist" / "nikshbridge-1.2.4-py3-none-any.whl").write_bytes(b"")
 
     monkeypatch.setattr(release, "run", fake_run)
     with pytest.raises(subprocess.CalledProcessError):

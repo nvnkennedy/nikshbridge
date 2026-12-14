@@ -133,7 +133,7 @@ def test_the_setting_leaves_both_scrcpy_and_the_adb_server_running(exit_world):
     assert settings_mod.DEFAULTS["stop_adb_on_exit"] is True  # on unless turned off
 
 
-def test_a_server_adbcentral_did_not_start_is_left_running(exit_world):
+def test_a_server_nikshbridge_did_not_start_is_left_running(exit_world):
     """Android Studio's (or a script's) adb server was killed on exit, dropping
     that tool's devices, although NikShBridge had only joined it."""
     exit_world["ours"] = False

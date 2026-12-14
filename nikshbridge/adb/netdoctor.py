@@ -1,5 +1,5 @@
 """Why NikShBridge can or cannot reach where adb and scrcpy come from: a
-read-only look, one line per step, and what it means (``adbcentral tools
+read-only look, one line per step, and what it means (``nikshbridge adb tools
 doctor``).
 
 For GitHub's API, scrcpy's release page, the host GitHub serves release files
@@ -164,7 +164,7 @@ def probe_windows(url: str) -> dict:
     except netfetch.FetchError as exc:
         return {"ok": False, "detail": str(exc), "ms": _ms(start)}
     answer = _answer(resp)
-    proxy = _mask(resp.header("x-adbcentral-proxy") or "") or "?"
+    proxy = _mask(resp.header("x-nikshbridge-proxy") or "") or "?"
     return dict(answer, ok=_http_ok(resp.status), ms=_ms(start), proxy=proxy,
                 detail=f"{_http_detail(resp.status, answer)} (via {proxy})")
 

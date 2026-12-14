@@ -9,7 +9,7 @@ does not launch another one, it says where the screen runs and offers to go
 there.  Stopping the screen, closing its page or the device going away frees
 the display.
 
-A holder is the :class:`~adbcentral.gui.mirror_panel.MirrorPanel` that runs the
+A holder is the :class:`~nikshbridge.adb.gui.mirror_panel.MirrorPanel` that runs the
 screen.  It counts only while it still runs one (its ``holds_screen()``): a
 panel that stopped or closed without saying so never blocks a start.
 """

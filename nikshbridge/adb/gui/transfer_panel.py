@@ -1,6 +1,6 @@
 """The Files page's transfer panel: live progress and the full history.
 
-Renders a :class:`~adbcentral.gui.transfer_log.TransferLog`.  The table is a
+Renders a :class:`~nikshbridge.adb.gui.transfer_log.TransferLog`.  The table is a
 model/view (not one widget per row), so thousands of rows stay cheap, and a
 refresh only repaints the rows that changed — a selection survives a live
 batch.  Repaints are coalesced: a burst of progress signals costs one render.
@@ -603,7 +603,7 @@ class TransferPanel(QFrame):
         text = self._log.report()  # snapshot now: the write runs on a worker
         save_output(
             self, "Save transfer report",
-            f"adbcentral-transfers-{time.strftime('%Y%m%d-%H%M%S')}.txt",
+            f"nikshbridge-transfers-{time.strftime('%Y%m%d-%H%M%S')}.txt",
             lambda path: write_text_file(path, text),
             what="transfer report", file_filter="Text files (*.txt);;All files (*)",
             suffix=".txt",

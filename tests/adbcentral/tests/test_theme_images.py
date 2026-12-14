@@ -32,12 +32,12 @@ def test_another_users_file_under_the_old_name_does_not_cost_the_check_mark(fres
     theme = fresh_images
     # On a shared /tmp a file another user left under the old fixed name can't
     # be replaced; a folder in its place makes the same write fail everywhere.
-    (tmp_path / "adbcentral-check-123456.png").mkdir()
+    (tmp_path / "nikshbridge-check-123456.png").mkdir()
     path = theme._checkmark_png("#123456")
     assert path and os.path.isfile(path)
     folder = os.path.dirname(path)
     assert _same(os.path.dirname(folder), tmp_path)  # a folder of its own in temp
-    assert os.path.basename(folder).startswith("adbcentral-qss-")
+    assert os.path.basename(folder).startswith("nikshbridge-qss-")
     if os.name != "nt":
         st = os.stat(folder)
         assert st.st_mode & 0o777 == 0o700 and st.st_uid == os.getuid()

@@ -165,7 +165,7 @@ def test_a_bare_name_given_on_purpose_is_looked_up_on_path_only(nothing_installe
 @pytest.mark.skipif(not _WINDOWS, reason="System32 is Windows'")
 def test_windows_own_programs_are_named_by_their_full_path(nothing_installed):
     """Started by its bare name, a program is looked for in the current folder
-    before System32: a netsh.exe lying in the folder `adbcentral serve` was run
+    before System32: a netsh.exe lying in the folder `nikshbridge adb serve` was run
     in was started in its place."""
     for name in ("netsh.exe", "schtasks.exe", "powershell.exe"):
         (nothing_installed / name).write_text("")  # in the working folder

@@ -25,7 +25,7 @@ def adb_setting(monkeypatch, tmp_path):
     other.write_text("")
     # NikShBridge's own copy; a Settings adb that exists competes with it
     monkeypatch.setattr(tools, "_discover_with_source", lambda name, setting=None:
-                        (setting, "setting") if setting else (str(other), "adbcentral"))
+                        (setting, "setting") if setting else (str(other), "nikshbridge"))
     tools.clear_tools_cache()
 
     def use(path):
@@ -42,7 +42,7 @@ def test_a_stale_path_gets_the_warning_find_adb_logs(adb_setting, tmp_path, capl
     note = tools.stale_setting_note("adb")
     assert note == (f"The adb path in Settings ({stale}) does not exist; using {other} "
                     "instead. Correct or clear it in Settings → Tools.")
-    with caplog.at_level(logging.WARNING, logger="adbcentral.tools"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.tools"):
         assert tools.find_adb() == other
     assert note in caplog.text  # one wording for the log file and the panel
 

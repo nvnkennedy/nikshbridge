@@ -126,8 +126,8 @@ def command(text):
         if needle in text:
             out(answer)
             return 0
-    if "__adbcentral_probe_" in text:
-        mark = "__adbcentral_probe_{}__\n".format
+    if "__nikshbridge_probe_" in text:
+        mark = "__nikshbridge_probe_{}__\n".format
         car = data.get("automotive")
         out(mark("prompt") + "2000|shell|fake\n" + mark("props"))
         for key, value in {"ro.product.manufacturer": "Acme", "ro.product.model": data.get("model", "Phone One"),
@@ -136,8 +136,8 @@ def command(text):
                            "ro.build.characteristics": "automotive" if car else "default"}.items():
             out(f"[{key}]: [{value}]\n")
         out(mark("kind") + "feature:android.hardware.touchscreen\n"
-            + ("feature:android.hardware.type.automotive\n" if car else "") + "__adbcentral_ch__\n"
-            + ("automotive" if car else "default") + "\n__adbcentral_wm__\nPhysical size: 1080x2400\n")
+            + ("feature:android.hardware.type.automotive\n" if car else "") + "__nikshbridge_ch__\n"
+            + ("automotive" if car else "default") + "\n__nikshbridge_wm__\nPhysical size: 1080x2400\n")
         out(mark("displays") + data.get("displays", "") + mark("end"))
         return 0
     if text.startswith("echo 1"):
@@ -239,8 +239,8 @@ class FakeDevice:
             self.port = probe.getsockname()[1]
         assert self.port != 5037
         monkeypatch.setenv("NIKSHBRIDGE_FAKE_DEVICE", self.file)
-        monkeypatch.setenv("ADBCENTRAL_ADB", self.path)
-        monkeypatch.setenv("ADBCENTRAL_AUTO_FETCH", "0")
+        monkeypatch.setenv("NIKSHBRIDGE_ADB", self.path)
+        monkeypatch.setenv("NIKSHBRIDGE_AUTO_FETCH", "0")
         monkeypatch.setenv("ANDROID_ADB_SERVER_PORT", str(self.port))
         self._listener = None
         self._closed = False

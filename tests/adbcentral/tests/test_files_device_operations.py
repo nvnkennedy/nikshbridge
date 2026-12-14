@@ -341,7 +341,7 @@ def test_f5_refreshes_the_focused_pane_with_two_files_tabs_in_one_window(qapp, m
 
 
 # --------------------------------------------------------------------------- #
-# copying on the device: one set of rules for Paste and `adbcentral cp`
+# copying on the device: one set of rules for Paste and `nikshbridge adb cp`
 # --------------------------------------------------------------------------- #
 PROBES = {
     "/sdcard/DCIM": ("d", False, "/storage/emulated/0/DCIM"),
@@ -372,7 +372,7 @@ def test_one_decision_for_every_device_copy(source, folder, decision):
 
 
 def test_paste_and_the_engine_agree_about_a_linked_folder(monkeypatch, fake_adb):
-    """Paste copied a folder link into its own target; `adbcentral cp` refused it
+    """Paste copied a folder link into its own target; `nikshbridge adb cp` refused it
     as "into itself" - the engine followed the link, cp -r does not."""
     monkeypatch.setattr(fb, "_probe_remote",
                         lambda handler, paths: {p: PROBES[p] for p in paths})
@@ -403,7 +403,7 @@ def test_the_engine_never_copies_over_another_kind_of_item(fake_adb):
 
 
 # --------------------------------------------------------------------------- #
-# editing a device file: the Files tab saves the way `adbcentral edit` does
+# editing a device file: the Files tab saves the way `nikshbridge adb edit` does
 # --------------------------------------------------------------------------- #
 def test_a_saved_file_keeps_its_owner_and_mode(fake_adb, monkeypatch):
     """adb push deletes the file it writes, so the saved file had adb's owner
@@ -431,7 +431,7 @@ def test_a_saved_file_keeps_its_owner_and_mode(fake_adb, monkeypatch):
 
     assert handler.edit_file("/data/app.ini", edit)["changed"] is True
     (temp,) = pushed
-    assert temp.startswith("/data/.adbcentral-save-")
+    assert temp.startswith("/data/.nikshbridge-save-")
     commands = [" ".join(argv[argv.index("shell") + 1:]) for argv in
                 (fake_adb.argv_after_adb(i) for i in range(len(fake_adb.calls)))
                 if "shell" in argv]
@@ -453,14 +453,14 @@ def test_a_save_that_fails_leaves_the_device_file_as_it_was(fake_adb, monkeypatc
         handler.replace_file(str(local), "/sdcard/x.txt", mode="660")
     commands = [" ".join(c[1:]) for c in fake_adb.calls]
     assert not any("cat " in c for c in commands)  # the file itself was never touched
-    assert any("rm -f -- /sdcard/.adbcentral-save-" in c for c in commands)  # nor left a stray copy
+    assert any("rm -f -- /sdcard/.nikshbridge-save-" in c for c in commands)  # nor left a stray copy
     # the push worked but the device could not write the file: said so, copy removed
     monkeypatch.setattr(handler, "_transfer", lambda *args: "ok")
     fake_adb.add("NIKSHBRIDGE_WRITTEN", stderr="sh: can't create /system/x: Read-only file system",
                  returncode=1)
     with pytest.raises(ADBError, match="was not saved: .*Read-only file system"):
         handler.replace_file(str(local), "/system/x", mode="644")
-    assert "rm -f -- /system/.adbcentral-save-" in " ".join(fake_adb.calls[-1])
+    assert "rm -f -- /system/.nikshbridge-save-" in " ".join(fake_adb.calls[-1])
 
 
 class _Engine:

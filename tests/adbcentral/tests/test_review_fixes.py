@@ -95,8 +95,8 @@ def test_a_pip_error_quoted_in_a_warning_is_no_failed_deploy(monkeypatch):
 
 
 def test_the_script_s_own_error_still_fails(monkeypatch):
-    ok, lines = _deployed(monkeypatch, "ERROR:adbcentral serve exited with code 1: no adb")
-    assert not ok and lines[-1] == "[ERROR] lab-pc: adbcentral serve exited with code 1: no adb"
+    ok, lines = _deployed(monkeypatch, "ERROR:nikshbridge adb serve exited with code 1: no adb")
+    assert not ok and lines[-1] == "[ERROR] lab-pc: nikshbridge adb serve exited with code 1: no adb"
 
 
 def _script():

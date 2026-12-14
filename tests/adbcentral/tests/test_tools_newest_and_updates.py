@@ -72,12 +72,12 @@ def _releases(monkeypatch, by_text):
 
 
 # ---- which copy runs -----------------------------------------------------------
-def test_the_newer_of_winget_s_and_adbcentral_s_copy_runs(pc, monkeypatch):
+def test_the_newer_of_winget_s_and_nikshbridge_s_copy_runs(pc, monkeypatch):
     winget, cache = _winget_adb(pc), _cache_adb()
     _releases(monkeypatch, {"winget": "37.0.2", "cache": "37.0.3"})
     assert tools.find_adb() == cache
     assert toolsdl.managed_adb() == cache
-    assert tools.locate("adb")["source"] == "adbcentral"
+    assert tools.locate("adb")["source"] == "nikshbridge"
     _releases(monkeypatch, {"winget": "37.0.4", "cache": "37.0.3"})
     tools.clear_tools_cache()
     assert tools.find_adb() == winget
@@ -97,11 +97,11 @@ def test_one_copy_is_used_without_running_it(pc, monkeypatch):
     assert asked == []  # nothing to compare: no adb was started for it
 
 
-def test_a_copy_adbcentral_does_not_keep_up_is_never_used_silently(pc, monkeypatch, tmp_path, caplog):
+def test_a_copy_nikshbridge_does_not_keep_up_is_never_used_silently(pc, monkeypatch, tmp_path, caplog):
     system = _file(tmp_path / "system" / tools._exe("scrcpy"))
     monkeypatch.setattr(tools, "_on_path", lambda name: system if name == "scrcpy" else None)
     monkeypatch.setattr(tools, "_FALLBACK_LOGGED", set())
-    with caplog.at_level(logging.WARNING, logger="adbcentral.tools"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.tools"):
         assert tools.find_scrcpy() == system
         tools.clear_tools_cache()
         tools.find_scrcpy()
@@ -116,7 +116,7 @@ def test_every_copy_is_listed_for_the_report(pc, monkeypatch, tmp_path):
     system = _file(tmp_path / "system" / tools._exe("adb"))
     monkeypatch.setattr(tools, "_on_path", lambda name: system)
     copies = tools.all_copies("adb")
-    assert copies[:2] == [(winget, "winget"), (cache, "adbcentral")]
+    assert copies[:2] == [(winget, "winget"), (cache, "nikshbridge")]
     assert (system, "path") in copies
 
 
@@ -301,7 +301,7 @@ def test_an_update_status_report_never_starts_a_server(pc, monkeypatch):
     assert report["adb_server"]["running"] is False
     assert report["tools"] == [report["adb"], report["scrcpy"]]
     assert report["adb"]["name"] == "adb" and report["adb"]["copies"][0]["in_use"]
-    assert report["adbcentral"]["version"] == __import__("adbcentral").__version__
+    assert report["nikshbridge"]["version"] == __import__("nikshbridge").__version__
 
 
 def test_the_cli_waits_for_no_update_when_it_is_off(monkeypatch, capsys):

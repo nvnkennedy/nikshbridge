@@ -68,7 +68,7 @@ from ..remotefs import (  # device file helpers, shared with the engine and CLI
 # Characters Qt's plain-text document cannot round-trip (they become block breaks).
 _EDIT_UNSAFE_CHARS = (" ", "﷐", "﷑")
 
-_MIME = "application/x-adbcentral-file"
+_MIME = "application/x-nikshbridge-file"
 
 # The built-in editor is for config/text files; bigger or binary files are refused.
 _EDIT_MAX_BYTES = 2 * 1024 * 1024
@@ -349,7 +349,7 @@ def _save_local_text(path: str, text: str) -> None:
     real = os.path.realpath(path)
     if _replace_keeps_the_file(real):
         try:
-            fd, tmp = tempfile.mkstemp(prefix=".adbcentral-save-", suffix=".tmp",
+            fd, tmp = tempfile.mkstemp(prefix=".nikshbridge-save-", suffix=".tmp",
                                        dir=os.path.dirname(real))
         except OSError:
             tmp = None  # the folder takes no new files: in place below
@@ -2173,7 +2173,7 @@ def _plan_remote_copy(handler, sources, dst_dir: str):
     """Worker: plan device -> device copies into *dst_dir*.
 
     Returns ``(commands, collisions, errors)``.  What may be copied is decided
-    by :func:`remotefs._copy_decision`, as for ``adbcentral cp``: a folder is never
+    by :func:`remotefs._copy_decision`, as for ``nikshbridge adb cp``: a folder is never
     copied into itself or its own subfolder, also not through a symlinked path
     (``cp -r`` would recurse until "Too many open files").
     """
@@ -4671,7 +4671,7 @@ class FileBrowser(QWidget):
                                    "can't be edited as text.")
             # before the pull: a change made while it runs is then noticed too
             target["stamp"] = _device_stamp(handler, target["path"])
-            fd, tmp_path = tempfile.mkstemp(prefix="adbcentral-edit-")
+            fd, tmp_path = tempfile.mkstemp(prefix="nikshbridge-edit-")
             os.close(fd)
             try:
                 handler.pull(target["path"], tmp_path, cancel_event=cancel, safe=False)
@@ -4691,11 +4691,11 @@ class FileBrowser(QWidget):
                 if now is not None and now != expected:
                     # another program wrote the file meanwhile: asked about first
                     return _CHANGED_SINCE_LOADED
-            fd, tmp_path = tempfile.mkstemp(prefix="adbcentral-edit-")
+            fd, tmp_path = tempfile.mkstemp(prefix="nikshbridge-edit-")
             os.close(fd)
             try:
                 write_text_file(tmp_path, payload)  # newline="" keeps line endings exactly
-                # the engine's save, as `adbcentral edit` uses: adb push resets the
+                # the engine's save, as `nikshbridge adb edit` uses: adb push resets the
                 # mode (755 -> 666), so the mode the file has right now comes back
                 handler.replace_file(tmp_path, target["path"], mode=target["mode"], safe=False)
             finally:

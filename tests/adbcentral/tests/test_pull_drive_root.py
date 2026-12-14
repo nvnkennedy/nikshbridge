@@ -59,7 +59,7 @@ def root(tmp_path, monkeypatch, fake_adb):
 
 
 def _left(drive):
-    return sorted(n for n in os.listdir(drive) if n.startswith(".adbcentral-pull-"))
+    return sorted(n for n in os.listdir(drive) if n.startswith(".nikshbridge-pull-"))
 
 
 def test_a_folder_pulled_into_a_drive_root_arrives_there(root, monkeypatch):
@@ -86,7 +86,7 @@ def test_a_failed_pull_leaves_nothing_in_the_root(root, monkeypatch):
     with pytest.raises(ADBTransferError) as failed:
         ADBHandler(ADBConfig(serial="x")).pull("/tmp/gone", str(root / "gone"))
     assert "failed to stat remote object" in str(failed.value)
-    assert ".adbcentral-pull-" not in str(failed.value)
+    assert ".nikshbridge-pull-" not in str(failed.value)
     assert os.listdir(root) == []
 
 
@@ -125,7 +125,7 @@ def test_a_root_that_takes_no_files_fails_at_once_naming_it(root, monkeypatch):
     with pytest.raises(ADBTransferError) as failed:
         ADBHandler(ADBConfig(serial="x")).pull("/tmp/pdf_Handler", str(root / "pdf_Handler"))
     assert f"cannot create files in {root}" in str(failed.value)
-    assert ".adbcentral-pull-" not in str(failed.value)
+    assert ".nikshbridge-pull-" not in str(failed.value)
     assert pull.targets == [] and os.listdir(root) == []
     assert real is None or real is not no_files
 

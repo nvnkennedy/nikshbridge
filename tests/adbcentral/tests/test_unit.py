@@ -826,8 +826,8 @@ def test_file_table_pinning_and_drag_drop():
     # Test mimeData packing for drag-and-drop
     items = [table.item(1, 0), table.item(2, 0)]
     mime = table.mimeData(items)
-    assert mime.hasFormat("application/x-adbcentral-file")
-    payload = json.loads(bytes(mime.data("application/x-adbcentral-file")).decode("utf-8"))
+    assert mime.hasFormat("application/x-nikshbridge-file")
+    payload = json.loads(bytes(mime.data("application/x-nikshbridge-file")).decode("utf-8"))
     assert payload["is_remote"] is False
     assert any("z_file.txt" in p for p in payload["paths"])
 
@@ -1556,7 +1556,7 @@ def test_screen_record_interrupts_only_its_android_process_before_pulling(
     assert not any("pidof screenrecord" in command for command in joined)
     assert len(transfers) == 1
     assert transfers[0][0] == "pull"
-    assert transfers[0][1].startswith("/sdcard/adbcentral_rec_")
+    assert transfers[0][1].startswith("/sdcard/nikshbridge_rec_")
     assert transfers[0][2] == str(output)
 
 

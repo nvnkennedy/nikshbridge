@@ -75,10 +75,10 @@ def test_an_update_takes_over_from_an_older_settings_copy(pc, monkeypatch, tmp_p
     own = _own_scrcpy("5.0.1")
     _releases(monkeypatch, {"4.1": "4.1", "5.0.1": "5.0.1"})
     pc["scrcpy_path"] = old
-    with caplog.at_level(logging.WARNING, logger="adbcentral.tools"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.tools"):
         assert tools.find_scrcpy() == own
     where = tools.locate("scrcpy")
-    assert where["source"] == "adbcentral" and where["pinned"] is False
+    assert where["source"] == "nikshbridge" and where["pinned"] is False
     assert "older than" in where["note"] and "Use exactly this copy" in where["note"]
     assert where["note"] in caplog.text
     # the GUI hands the Settings path on as an explicit one: still a choice

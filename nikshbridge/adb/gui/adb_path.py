@@ -25,7 +25,7 @@ def gui_adb_path() -> str | None:
     of the Settings path's adb and NikShBridge's own copies (the Settings one
     alone when "Use exactly this copy" is ticked).
 
-    That is :func:`adbcentral.tools.find_adb`'s order, so the GUI and a CLI
+    That is :func:`nikshbridge.adb.tools.find_adb`'s order, so the GUI and a CLI
     started from the same environment use the same adb.  The GUI used to
     ignore ``NIKSHBRIDGE_ADB`` once the managed copy existed, and the two adbs
     then kept restarting each other's server.  None while the only adb is a
@@ -45,7 +45,7 @@ def gui_adb_path() -> str | None:
         from ..tools import _resolve
 
         choice = _resolve("adb", None)
-        if choice.get("path") and choice.get("source") in ("setting", "winget", "adbcentral"):
+        if choice.get("path") and choice.get("source") in ("setting", "winget", "nikshbridge"):
             return choice["path"]
     except Exception:
         pass
@@ -57,9 +57,9 @@ def prewarm_adb_server() -> None:
     """Start the GUI's adb server on a daemon thread, once per process.
 
     The Windows daemon's first USB scan is the slow part of a cold launch, so
-    the ``adbcentral-gui`` launcher calls this before importing PyQt, and
+    the ``nikshbridge-gui`` launcher calls this before importing PyQt, and
     ``gui.app.main`` again for every other entry point; only the first call
-    starts anything.  :func:`adbcentral.tools.ensure_adb_server` shares its
+    starts anything.  :func:`nikshbridge.adb.tools.ensure_adb_server` shares its
     launcher with the main window's startup check and the device tabs, so one
     ``adb start-server`` runs however many of them ask while the daemon scans.
 
@@ -88,6 +88,6 @@ def prewarm_adb_server() -> None:
                 pass
 
         _prewarm_thread = threading.Thread(
-            target=run, name="ADBCentral-early-server-start", daemon=True
+            target=run, name="NikShBridge-early-server-start", daemon=True
         )
         _prewarm_thread.start()

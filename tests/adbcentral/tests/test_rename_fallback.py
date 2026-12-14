@@ -224,17 +224,17 @@ def test_a_leftover_of_an_interrupted_rename_is_named(tmp_path, old_mv):
             os.link(tmp_path / "a.txt", tmp_path / "A.txt")
         except (OSError, NotImplementedError):
             pytest.skip("hard links can't be made here")
-    (tmp_path / "A.txt.adbcentral-rename").write_text("left behind")
+    (tmp_path / "A.txt.nikshbridge-rename").write_text("left behind")
     res = _run(remotefs._rename_cmd("a.txt", "A.txt"), tmp_path, old_mv)
-    assert res.returncode != 0 and "A.txt.adbcentral-rename is in the way" in res.stderr
+    assert res.returncode != 0 and "A.txt.nikshbridge-rename is in the way" in res.stderr
     assert (tmp_path / "a.txt").read_text() == "A"
-    assert (tmp_path / "A.txt.adbcentral-rename").read_text() == "left behind"
+    assert (tmp_path / "A.txt.nikshbridge-rename").read_text() == "left behind"
 
 
 def test_names_that_differ_in_more_than_letters_run_the_plain_rename():
     """The two-step rename is only for a name in other letters."""
-    assert ".adbcentral-rename" not in remotefs._rename_cmd("/sdcard/a.txt", "/sdcard/b.txt")
-    assert ".adbcentral-rename" in remotefs._rename_cmd("/sdcard/a.txt", "/sdcard/A.txt")
+    assert ".nikshbridge-rename" not in remotefs._rename_cmd("/sdcard/a.txt", "/sdcard/b.txt")
+    assert ".nikshbridge-rename" in remotefs._rename_cmd("/sdcard/a.txt", "/sdcard/A.txt")
 
 
 # --------------------------------------------------------------------------- #
@@ -244,17 +244,17 @@ def test_the_temporary_name_fits_where_the_new_name_is_long():
     """It is the new name with a suffix: for a name close to the 255 bytes a
     folder takes, that was a name too long, and the rename failed."""
     short = remotefs._rename_temp("/sdcard/DCIM/a.JPG")
-    assert short == "/sdcard/DCIM/a.JPG.adbcentral-rename"
-    assert remotefs._rename_temp("b.txt") == "b.txt.adbcentral-rename"
+    assert short == "/sdcard/DCIM/a.JPG.nikshbridge-rename"
+    assert remotefs._rename_temp("b.txt") == "b.txt.nikshbridge-rename"
     for name in ("A" * 251 + ".JPG", "é" * 125 + ".JPG", "写" * 83 + ".JPG"):
         temp = remotefs._rename_temp("/sdcard/DCIM/" + name)
         folder, last = posixpath.split(temp)
-        assert folder == "/sdcard/DCIM" and last.endswith(".adbcentral-rename")
+        assert folder == "/sdcard/DCIM" and last.endswith(".nikshbridge-rename")
         assert len(last.encode("utf-8")) <= 255 and last[:20] == name[:20]
     old, new = "/sdcard/DCIM/" + "A" * 251 + ".JPG", "/sdcard/DCIM/" + "A" * 251 + ".jpg"
     temp = shlex.quote(remotefs._rename_temp(new))
     assert remotefs._rename_cmd(old, new).count(temp) >= 4
-    assert remotefs._rename_cmd(old, new).count(".adbcentral-rename") == remotefs._rename_cmd(
+    assert remotefs._rename_cmd(old, new).count(".nikshbridge-rename") == remotefs._rename_cmd(
         old, new).count(temp)  # the one name, everywhere
 
 

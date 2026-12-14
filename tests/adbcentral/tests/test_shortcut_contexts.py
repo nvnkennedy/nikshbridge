@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent / "adbcentral"
+ROOT = pathlib.Path(__file__).resolve().parent.parent / "nikshbridge"
 
 
 def test_no_shortcut_passes_its_slot_by_position():

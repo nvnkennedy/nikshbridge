@@ -148,7 +148,7 @@ def test_every_start_names_the_scrcpy_and_adb_that_run(scrcpy, caplog):
     import logging
 
     scrcpy.play({"exit": 0})
-    with caplog.at_level(logging.INFO, logger="adbcentral.scrcpy"):
+    with caplog.at_level(logging.INFO, logger="nikshbridge.adb.scrcpy"):
         session = launch_scrcpy("X", ScrcpyOptions(), scrcpy_path=scrcpy.path,
                                 adb_path=scrcpy.adb, capture=True)
         session.wait(10)
@@ -258,7 +258,7 @@ def test_levels_are_per_channel():
 
 
 # ---- the commands -----------------------------------------------------------------
-def test_adbcentral_audio_json_is_one_event_a_line(scrcpy, tmp_path, capsys):
+def test_nikshbridge_audio_json_is_one_event_a_line(scrcpy, tmp_path, capsys):
     scrcpy.play({"lines": [DEVICE], "wav": True, "run": 30})
     out = tmp_path / "cli.wav"
     code = cli.main(["audio", "-s", "X", "--adb-path", scrcpy.adb, "--scrcpy-path", scrcpy.path,
@@ -271,7 +271,7 @@ def test_adbcentral_audio_json_is_one_event_a_line(scrcpy, tmp_path, capsys):
     assert os.path.getsize(out) > 44
 
 
-def test_adbcentral_audio_says_why_and_exits_4_without_audio(scrcpy, tmp_path, capsys):
+def test_nikshbridge_audio_says_why_and_exits_4_without_audio(scrcpy, tmp_path, capsys):
     scrcpy.play({"lines": NO_PLAYBACK, "exit": 1})
     code = cli.main(["audio", "-s", "X", "--adb-path", scrcpy.adb, "--scrcpy-path", scrcpy.path,
                      "--out", str(tmp_path / "x.wav"), "--json"])
@@ -280,7 +280,7 @@ def test_adbcentral_audio_says_why_and_exits_4_without_audio(scrcpy, tmp_path, c
     assert events[-1]["event"] == "failed" and "before Android 13" in events[-1]["error"]
 
 
-def test_adbcentral_scrcpy_reports_scrcpy_s_error_not_started(scrcpy, capsys):
+def test_nikshbridge_scrcpy_reports_scrcpy_s_error_not_started(scrcpy, capsys):
     scrcpy.play({"lines": NO_PLAYBACK, "exit": 1})
     code = cli.main(["scrcpy", "-s", "X", "--adb-path", scrcpy.adb, "--scrcpy-path", scrcpy.path,
                      "--automotive-audio"])
@@ -291,7 +291,7 @@ def test_adbcentral_scrcpy_reports_scrcpy_s_error_not_started(scrcpy, capsys):
     assert "--audio-buffer" not in said.err
 
 
-def test_adbcentral_scrcpy_json_once_started(scrcpy, capsys):
+def test_nikshbridge_scrcpy_json_once_started(scrcpy, capsys):
     scrcpy.play({"lines": [DEVICE], "run": 20})
     code = cli.main(["scrcpy", "-s", "X", "--adb-path", scrcpy.adb, "--scrcpy-path", scrcpy.path,
                      "--json", "--start-timeout", "15"])
@@ -405,7 +405,7 @@ def test_a_program_reads_raw_pcm_from_stdout_and_ends_it_by_closing_stdin(scrcpy
     import threading
 
     proc = subprocess.Popen(
-        [sys.executable, "-m", "adbcentral", "audio", "-s", "X", "--adb-path", scrcpy.adb,
+        [sys.executable, "-m", "nikshbridge", "adb", "audio", "-s", "X", "--adb-path", scrcpy.adb,
          "--scrcpy-path", scrcpy.path, "--pcm-out", "-", "--json"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
         cwd=str(tmp_path))

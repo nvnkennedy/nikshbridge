@@ -101,7 +101,7 @@ def test_a_save_with_room_is_written_over_and_its_copy_removed(save):
     device = _Device(free_blocks=1000)
     assert save(device, kilobytes=100) == "644"
     temp = save.pushed[0]
-    assert temp.startswith("/data/.adbcentral-save-")
+    assert temp.startswith("/data/.nikshbridge-save-")
     assert device.ran("cat ") == [f"cat {temp} > {_FILE} && echo NIKSHBRIDGE_WRITTEN"]
     assert device.commands[-1] == f"rm -f -- {temp}"
 

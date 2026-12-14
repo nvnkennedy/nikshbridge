@@ -149,7 +149,7 @@ class FileIcons:
         # a folder that never exists: a device file's name is looked up here,
         # so only its extension counts (never a same-named file on this PC)
         self._nowhere = os.path.join(tempfile.gettempdir(),
-                                     f"adbcentral-no-such-folder-{os.getpid()}")
+                                     f"nikshbridge-no-such-folder-{os.getpid()}")
 
     # ---- lookups -----------------------------------------------------------
     # Each lookup has a twin ending in _or_none that answers None while the
@@ -238,7 +238,7 @@ class FileIcons:
         if icon.isNull():
             return False
         if self._generic is None:
-            self._generic = self._type_icon(".adbcentral-unknown-type", ask)
+            self._generic = self._type_icon(".nikshbridge-unknown-type", ask)
             if self._generic is None:
                 return None
         return _same_picture(icon, self._generic)

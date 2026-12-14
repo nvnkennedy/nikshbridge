@@ -5,6 +5,60 @@
     "version": "v1.4.0",
     "words": [
       ["ADB Central", "NikShBridge"],
+      ["ADBCentral", "NikShBridge"],
+      ["github.com/nvnkennedy/adbcentral", "github.com/nvnkennedy/nikshbridge"],
+      ["nvnkennedy.github.io/adbcentral", "github.com/nvnkennedy/nikshbridge"],
+      ["pip install -U adbcentral", "pip install -U nikshbridge"],
+      ["pip install adbcentral", "pip install nikshbridge"],
+      ["pip-upgrade adbcentral", "pip-upgrade nikshbridge"],
+      [
+        "\"-m\", \"adbcentral\"",
+        "\"-m\", \"nikshbridge\", \"adb\""
+      ],
+      ["-m adbcentral ", "-m nikshbridge adb "],
+      ["from adbcentral import fetch_tools; fetch_tools()", "from nikshbridge.adb import fetch_tools; fetch_tools()"],
+      ["from adbcentral import tools, toolsdl; d", "from nikshbridge.adb import tools, toolsdl; d"],
+      ["`adbcentral ", "`nikshbridge adb "],
+      ["'adbcentral ", "'nikshbridge adb "],
+      ["  adbcentral ", "  nikshbridge adb "],
+      [": adbcentral ", ": nikshbridge adb "],
+      ["(adbcentral ", "(nikshbridge adb "],
+      [
+        "\"adbcentral ",
+        "\"nikshbridge adb "
+      ],
+      ["Python and adbcentral are", "Python and NikShBridge are"],
+      ["version('adbcentral')", "version('nikshbridge')"],
+      ["(?:adbcentral[\\w.]*: )?", "(?:nikshbridge[\\w.]*: )?"],
+      [
+        "startswith(\"adbcentral/\")",
+        "startswith(\"nikshbridge/\")"
+      ],
+      [
+        "\"adbcentral.{",
+        "\"nikshbridge.adb.{"
+      ],
+      [
+        "logger=\"adbcentral.",
+        "logger=\"nikshbridge.adb."
+      ],
+      ["`adbcentral.", "`nikshbridge.adb."],
+      [" adbcentral serve", " nikshbridge adb serve"],
+      ["adbcentral-", "nikshbridge-"],
+      ["adbcentral_", "nikshbridge_"],
+      [
+        "\"adbcentral.gui\"",
+        "\"nikshbridge.adb.gui\""
+      ],
+      [":adbcentral serve", ":nikshbridge adb serve"],
+      ["~adbcentral.", "~nikshbridge.adb."],
+      ["for adbcentral. Catch", "for the ADB engine. Catch"],
+      ["Python and adbcentral but", "Python and NikShBridge but"],
+      [
+        "\"adbcentral\"",
+        "\"nikshbridge\""
+      ],
+      ["'adbcentral'", "'nikshbridge'"],
       ["ADBCENTRAL_", "NIKSHBRIDGE_"],
       ["Users\\\\someone", "Users\\\\jane"],
       ["Users\\someone", "Users\\jane"],
@@ -26,7 +80,6 @@
       ["adbcentral/launcher.py", null],
       ["adbcentral/update.py", null],
       ["adbcentral/winshell.py", null],
-      ["adbcentral/cli.py", null],
       ["adbcentral/gui/apps_panel.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/phone_panel.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/controls_panel.py", "nikshbridge/adb/gui/"],
@@ -71,7 +124,6 @@
       ["tests/test_local_*.py", false],
       ["tests/test_console_*.py", false],
       ["tests/test_terminal_*.py", false],
-      ["tests/test_cli_*.py", false],
       ["tests/test_bundled_app.py", false],
       ["tests/test_connect_dialog_*.py", false],
       ["tests/test_connect_recent_hosts.py", false],
@@ -96,7 +148,6 @@
       ["tests/test_packaging.py", false],
       ["tests/test_page_strip.py", false],
       ["tests/test_pinned_sessions.py", false],
-      ["tests/test_plain_commands.py", false],
       ["tests/test_powershell_*.py", false],
       ["tests/test_process_end.py", false],
       ["tests/test_quick_open.py", false],
@@ -134,7 +185,6 @@
       ["tests/test_quick_commands.py", false],
       ["tests/test_small_slot.py", false],
       ["tests/test_text_size.py", false],
-      ["tests/test_logcat_cli.py", false],
       ["tests/*.py", "tests/adbcentral/tests/"],
       ["adbcentral/*", null],
       ["pyproject.toml", null],

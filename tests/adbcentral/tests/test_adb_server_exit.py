@@ -258,7 +258,7 @@ def test_closing_the_app_is_not_held_by_a_long_server_task(busy_lock, monkeypatc
     monkeypatch.setattr(tools, "is_adb_server_alive", lambda **kw: True)
     monkeypatch.setattr(app_mod, "_EXIT_SERVER_WAIT_S", 0.3)
     warned = []
-    monkeypatch.setattr(app_mod.logging.getLogger("adbcentral.gui"), "warning",
+    monkeypatch.setattr(app_mod.logging.getLogger("nikshbridge.adb.gui"), "warning",
                         lambda msg, *args: warned.append(msg % args))
     started = time.monotonic()
     app_mod._stop_started_tools()

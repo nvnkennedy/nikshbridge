@@ -17,7 +17,7 @@ pytest.importorskip("PySide6")
 
 _HEADER = (
     "NikShBridge launched scrcpy as:\n"
-    "  scrcpy.exe --serial ivi --window-title adbcentral-embed-1\n"
+    "  scrcpy.exe --serial ivi --window-title nikshbridge-embed-1\n"
     + "-" * 60
     + "\n"
 )

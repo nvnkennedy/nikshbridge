@@ -1,7 +1,7 @@
 """A device list that could not be asked for is not an empty one.
 
 With no adb installed, or with a local adb server that would not start,
-``list_devices`` returned ``[]``: ``adbcentral devices`` printed "No devices
+``list_devices`` returned ``[]``: ``nikshbridge adb devices`` printed "No devices
 found on USB. Plug in…" and exited 0 (``[]`` with --json), and the window's
 device scan blamed "another ADB version" on the port for an adb that was not
 there.  No test here runs adb: the launcher and the socket probes are fakes.

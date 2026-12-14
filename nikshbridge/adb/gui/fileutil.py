@@ -365,14 +365,14 @@ def _note_card(host, title: str, level: str):
 def _show_note(toast, host, duration_ms: int, tone: str, fit) -> None:
     """Size (*fit*), place and show a notification card, and start its countdown.
 
-    The window keeps its notifications in ``host._adbcentral_toasts``, oldest
+    The window keeps its notifications in ``host._nikshbridge_toasts``, oldest
     first: they stack at the bottom right under the activity toast, clear of
     the error toast. Without a window the card sits at the bottom right of the
     screen."""
     if host is not None:
-        bucket = getattr(host, "_adbcentral_toasts", None)
+        bucket = getattr(host, "_nikshbridge_toasts", None)
         if bucket is None:
-            bucket = host._adbcentral_toasts = []
+            bucket = host._nikshbridge_toasts = []
         bucket[:] = [note for note in bucket if note is not None and _alive(note) and note.isVisible()]
         bucket.append(toast)
 
@@ -942,7 +942,7 @@ def _arrange_toasts(host, showing=None) -> None:
         return toast is not None and _alive(toast) and (toast is showing or not toast.isHidden())
 
     anchor, work = _toast_area(host)
-    error = getattr(host, "_adbcentral_error_toast", None)
+    error = getattr(host, "_nikshbridge_error_toast", None)
     error_rect = None
     if shown(error):
         x = anchor.left() + (anchor.width() - error.width()) // 2
@@ -950,9 +950,9 @@ def _arrange_toasts(host, showing=None) -> None:
         x, y = _clamped(x, y, error, work)
         _place(error, x, y)
         error_rect = QRect(x, y, error.width(), error.height())
-    column = [note for note in getattr(host, "_adbcentral_toasts", None) or ()
+    column = [note for note in getattr(host, "_nikshbridge_toasts", None) or ()
               if note is not None and _alive(note) and (note is showing or note.isVisible())]
-    activity = getattr(host, "_adbcentral_activity_toast", None)
+    activity = getattr(host, "_nikshbridge_activity_toast", None)
     if shown(activity):
         column.append(activity)
     bottom = anchor.top() + anchor.height() - _ACTIVITY_BOTTOM  # the next toast ends here
@@ -1042,7 +1042,7 @@ def _build_activity(host):
             activity_toast(host, **pending)
 
     toast.hold.timeout.connect(show_pending)
-    host._adbcentral_activity_toast = toast
+    host._nikshbridge_activity_toast = toast
     return toast
 
 
@@ -1095,7 +1095,7 @@ def activity_toast(parent, message: str, *, level: str = "info", action_text: st
     host = parent.window() if parent is not None else None
     if host is None:
         return None
-    toast = getattr(host, "_adbcentral_activity_toast", None)
+    toast = getattr(host, "_nikshbridge_activity_toast", None)
     if toast is None or not _alive(toast):
         toast = _build_activity(host)
 
@@ -1174,7 +1174,7 @@ def activity_progress(parent, progress, *, detail=None, key: str = ""):
     toast of that work moves (two batches at once moved one bar between
     them, and its Cancel stopped only one)."""
     host = parent.window() if parent is not None else None
-    toast = getattr(host, "_adbcentral_activity_toast", None) if host is not None else None
+    toast = getattr(host, "_nikshbridge_activity_toast", None) if host is not None else None
     percent = _percent(progress)
     if toast is None or not _alive(toast) or percent is None:
         return None
@@ -1201,7 +1201,7 @@ def end_activity(parent, key: str) -> None:
     ``_PROGRESS_IDLE_MS`` with a Cancel that did nothing when the outcome
     showed no toast, Silent on); a toast that shows other work stays."""
     host = parent.window() if parent is not None else None
-    toast = getattr(host, "_adbcentral_activity_toast", None) if host is not None else None
+    toast = getattr(host, "_nikshbridge_activity_toast", None) if host is not None else None
     if toast is None or not _alive(toast) or not key:
         return
     if toast.dismissed == key:
@@ -1346,7 +1346,7 @@ def error_toast(parent, message: str, *, title: str = "Error", action_text: str 
     host = parent.window() if parent is not None else None
     if host is None:
         return None
-    toast = getattr(host, "_adbcentral_error_toast", None)
+    toast = getattr(host, "_nikshbridge_error_toast", None)
     if toast is None or not _alive(toast):
         toast = _toast_window(host, "errorToast")
         row = QHBoxLayout(toast)
@@ -1386,7 +1386,7 @@ def error_toast(parent, message: str, *, title: str = "Error", action_text: str 
         row.addWidget(_close_button(toast.hide), 0, Qt.AlignTop)
         toast.column, toast.buttons = column, buttons
         toast.count = 0
-        host._adbcentral_error_toast = toast
+        host._nikshbridge_error_toast = toast
     # Only a dismissed or timed-out toast starts counting again from 1.
     appearing = toast.isHidden()
     toast.count = 1 if appearing else toast.count + 1

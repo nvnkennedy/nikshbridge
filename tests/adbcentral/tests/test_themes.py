@@ -610,7 +610,7 @@ def test_tab_rows_have_partitions_and_a_clean_corner_in_every_theme(qapp):
         rule = theme._mix(c["border"], c["frame"], 0.3).lstrip("#")
         for tabs in ("mainTabs", "deviceTabs"):
             body = css.split(f"QTabWidget#{tabs} QTabBar::tab {{", 1)[1].split("}", 1)[0]
-            assert f"adbcentral-tabsep-{rule}.png" in body, (name, tabs)
+            assert f"nikshbridge-tabsep-{rule}.png" in body, (name, tabs)
             assert "background-position: right center;" in body
             assert "background-repeat: no-repeat;" in body
             # no stray partition after the last header or beside the selected one
@@ -793,7 +793,7 @@ def test_scroll_arrow_rules_cover_every_direction_and_state(qapp):
             kind = "arrow" if direction == "down" else f"arrow-{direction}"
             for state, colour in (("", c["text"]), (":disabled", c["frame"])):
                 rule = css.split(f"QTabBar QToolButton::{direction}-arrow{state} {{", 1)[1]
-                assert f"adbcentral-{kind}-{colour.lstrip('#')}.png" in rule.split("}", 1)[0]
+                assert f"nikshbridge-{kind}-{colour.lstrip('#')}.png" in rule.split("}", 1)[0]
         for selector in ("QTabBar QToolButton:hover", "QTabBar QToolButton:pressed",
                          "QTabBar QToolButton, QTabBar QToolButton:disabled"):
             assert selector in css, (name, selector)

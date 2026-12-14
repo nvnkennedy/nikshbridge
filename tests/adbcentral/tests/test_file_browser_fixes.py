@@ -452,7 +452,7 @@ def test_remote_edit_follows_symlink_and_restores_mode(app, monkeypatch):
         assert handler.pushes == [("/data/t/real.sh", b"#!/bin/sh\necho saved\n")]
         # written over the file in place, so its mode (755) never changed
         assert not [c for c in handler.shells if c.startswith("chmod")]
-        assert [c for c in handler.shells if c.startswith("rm -f -- /data/t/.adbcentral-save-")]
+        assert [c for c in handler.shells if c.startswith("rm -f -- /data/t/.nikshbridge-save-")]
         dlg.done(0)
     finally:
         browser.close_panel()

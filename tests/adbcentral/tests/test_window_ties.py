@@ -420,7 +420,7 @@ def test_a_parted_scrcpy_that_has_ended_is_forgotten(windows, monkeypatch):
 
 
 # ---- the dialogs ------------------------------------------------------------------------------
-def test_dialogs_are_the_hosts_only_while_adbcentral_answers(windows):
+def test_dialogs_are_the_hosts_only_while_nikshbridge_answers(windows):
     _dialog(windows, 25)
     windows.win[26] = _Win(TOOL, "Qt6QWindowIcon", owner=25)  # a menu of it
     keeper, before = _keeper(), dict(windows.joins)
@@ -853,7 +853,7 @@ def test_an_open_dialog_does_not_hold_the_host(make, monkeypatch):
 
 
 @real
-def test_adbcentral_on_its_own_does_not_wait_for_its_scrcpy():
+def test_nikshbridge_on_its_own_does_not_wait_for_its_scrcpy():
     from real_windows import SCRCPY as CODE, TOOL as ADB, Program
 
     tool, scrcpy = Program(ADB, 0, "child"), Program(CODE)

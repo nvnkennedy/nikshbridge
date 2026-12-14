@@ -1,6 +1,6 @@
 """One adb for everything: a program that holds NikShBridge reads which adb and
 scrcpy NikShBridge runs (path and release), also while no NikShBridge window
-runs, in the GUI's order: ``tools.resolved()`` and ``adbcentral tools
+runs, in the GUI's order: ``tools.resolved()`` and ``nikshbridge adb tools
 --json``.  Reading the releases runs ``adb version`` and ``scrcpy --version``
 only, never anything that starts an adb server.  Fake files only."""
 import json
@@ -68,8 +68,8 @@ def test_the_copies_adb_central_runs_with_their_releases(tmp_path, runs):
     adb = _tool(tmp_path / "tools" / "platform-tools", "adb", "36.0.0", releases)
     scrcpy = _tool(tmp_path / "tools" / "scrcpy", "scrcpy", "3.3.1", releases)
     assert tools.resolved() == {
-        "adb": {"path": adb, "version": "36.0.0", "source": "adbcentral", "error": None},
-        "scrcpy": {"path": scrcpy, "version": "3.3.1", "source": "adbcentral", "error": None},
+        "adb": {"path": adb, "version": "36.0.0", "source": "nikshbridge", "error": None},
+        "scrcpy": {"path": scrcpy, "version": "3.3.1", "source": "nikshbridge", "error": None},
     }
     # a release is read from the executable itself; nothing starts a server
     assert asked == [[adb, "version"], [scrcpy, "--version"]]
@@ -144,6 +144,6 @@ def test_tools_without_json_still_asks_for_a_subcommand(capsys):
     assert ended.value.code == 2
     err = capsys.readouterr().err
     assert err.splitlines() == [
-        "usage: adbcentral tools [-h] [--json] {status,doctor} ...",
-        "adbcentral tools: error: the following arguments are required: tools_cmd",
+        "usage: nikshbridge adb tools [-h] [--json] {status,doctor} ...",
+        "nikshbridge adb tools: error: the following arguments are required: tools_cmd",
     ]

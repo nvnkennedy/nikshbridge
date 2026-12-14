@@ -19,7 +19,6 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QMessageBox
 from ...gui import glyphs, page_bar, qtutil, split_view
 from ...gui.page_bar import FILES_PAGE, ActionButton, PageBar, PageTabs, StripPage
 from . import devices, icons, looks
-from . import settings as settings_mod
 from .device import Device, _LazyPage, _StatePill
 from .shell_page import ShellPage
 

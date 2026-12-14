@@ -229,7 +229,7 @@ def test_reinstalling_both_restarts_a_shared_server_once(update):
 
 
 def test_a_server_shared_on_another_port_is_stopped_and_brought_back(update):
-    """`adbcentral serve --port 5050` ran the same adb, which an update replaced,
+    """`nikshbridge adb serve --port 5050` ran the same adb, which an update replaced,
     and nothing brought it back."""
     devices._remember_shared_port(5050)
     update.shared = {5050}
@@ -250,7 +250,7 @@ def test_every_restart_problem_is_reported(update, monkeypatch):
     monkeypatch.setattr(devices, "restart_shared_server", refuse)
     problem = toolsdl.fetch_tools(force=True)["errors"]["sharing"]
     assert "port 5037 in use" in problem and "port 5050 in use" in problem
-    assert "adbcentral serve --port 5050" in problem
+    assert "nikshbridge adb serve --port 5050" in problem
 
 
 # --------------------------------------------------------------------------- #

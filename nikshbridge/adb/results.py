@@ -80,7 +80,7 @@ class CommandResult:
     @property
     def device_problem(self) -> str:
         """The device problem the command's output reports (see
-        :func:`adbcentral.exceptions.device_problem`), or ``""``."""
+        :func:`nikshbridge.adb.exceptions.device_problem`), or ``""``."""
         from .exceptions import device_problem
 
         out = self.stdout if isinstance(self.stdout, str) else ""
@@ -236,7 +236,7 @@ class OperationResult:
     @property
     def device_problem(self) -> str:
         """The device problem the failure reports (see
-        :func:`adbcentral.exceptions.device_problem`), or ``""``."""
+        :func:`nikshbridge.adb.exceptions.device_problem`), or ``""``."""
         problem = getattr(self.error, "device_problem", "")
         if problem:
             return problem

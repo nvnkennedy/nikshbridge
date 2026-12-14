@@ -159,9 +159,9 @@ No activity found
     priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true
     com.android.car.dialer/.ui.TelecomActivity
 @@kind
-__adbcentral_ch__
+__nikshbridge_ch__
 automotive
-__adbcentral_wm__
+__nikshbridge_wm__
 Physical size: 1920x1080
 """
 
@@ -183,9 +183,9 @@ com.google.android.apps.messaging/.ui.conversation.LaunchConversationActivity
     priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true
     com.android.contacts/com.android.dialer.TwelveKeyDialer
 @@kind
-__adbcentral_ch__
+__nikshbridge_ch__
 nosdcard
-__adbcentral_wm__
+__nikshbridge_wm__
 Physical size: 1080x2400
 """
 

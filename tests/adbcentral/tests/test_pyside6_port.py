@@ -52,7 +52,7 @@ def test_a_stand_in_for_menus_is_used(qapp, monkeypatch):
 
 def test_no_menu_is_opened_through_the_static_overload():
     calls = []
-    for base, _dirs, files in os.walk(os.path.join(ROOT, "adbcentral")):
+    for base, _dirs, files in os.walk(os.path.join(ROOT, "nikshbridge")):
         for name in files:
             if name.endswith(".py"):
                 path = os.path.join(base, name)

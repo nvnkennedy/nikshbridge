@@ -57,7 +57,7 @@ proc = PROC(lambda h, m, w, l: u.DefWindowProcW(h, m, w, l))
 wc = WNDCLASSW()
 wc.lpfnWndProc = proc
 wc.hInstance = k.GetModuleHandleW(None)
-wc.lpszClassName = "ADBCentralScrcpyStandIn"
+wc.lpszClassName = "NikShBridgeScrcpyStandIn"
 u.RegisterClassW(ctypes.byref(wc))
 hwnd = u.CreateWindowExW(0, wc.lpszClassName, "scrcpy stand-in", 0x80000000,
     -32000, -32000, 320, 240, None, None, wc.hInstance, None)
@@ -194,7 +194,7 @@ def parent_window():
     wc = WndClass()
     wc.lpfnWndProc = window_proc
     wc.hInstance = kernel32.GetModuleHandleW(None)
-    wc.lpszClassName = f"ADBCentralEmbedParentForTests{time.monotonic_ns()}"
+    wc.lpszClassName = f"NikShBridgeEmbedParentForTests{time.monotonic_ns()}"
     if not user32.RegisterClassW(ctypes.byref(wc)):
         pytest.skip("no window class could be registered in this session")
     hwnd = user32.CreateWindowExW(

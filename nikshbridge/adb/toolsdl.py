@@ -11,10 +11,10 @@ winget, or it fails, the tools come from their publishers into a per-user cache
                  for Windows; on macOS/Linux use brew/apt.
 
 Nothing here runs at install time (wheels don't run code on install); it runs
-on the first launch or command, or when you ask: ``adbcentral fetch-tools``, the
-GUI's download prompt, or ``adbcentral.fetch_tools()``. The automatic :func:`ensure_tools` only installs a
+on the first launch or command, or when you ask: ``nikshbridge adb fetch-tools``, the
+GUI's download prompt, or ``nikshbridge.adb.fetch_tools()``. The automatic :func:`ensure_tools` only installs a
 tool that is MISSING; upgrades happen only through :func:`upgrade_tools`
-(``adbcentral upgrade-tools`` / self-update / the GUI Upgrade button).
+(``nikshbridge adb upgrade-tools`` / self-update / the GUI Upgrade button).
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ PLATFORM_TOOLS_URLS = {
 }
 PLATFORM_TOOLS_BASE = "https://dl.google.com/android/repository/"
 SCRCPY_RELEASES_API = "https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
-_UA = {"User-Agent": "adbcentral"}
+_UA = {"User-Agent": "nikshbridge"}
 
 _log = logging.getLogger(__name__)
 
@@ -153,7 +153,7 @@ def scrcpy_dir() -> str:
 
 def managed_adb() -> str | None:
     """The adb NikShBridge looks after: winget's copy or the one in the cache,
-    whichever is the newer release (see :func:`adbcentral.tools.managed_copy`)."""
+    whichever is the newer release (see :func:`nikshbridge.adb.tools.managed_copy`)."""
     return managed_copy("adb")
 
 
@@ -342,8 +342,8 @@ def _kill_adb_server(adb_path: str | None = None) -> list:
 
     The stop waits until the server has let go of the port (and so of its
     exe).  The local server always stops, and so does a server shared on
-    another port this account recorded (``adbcentral serve --port N``, see
-    :func:`adbcentral.devices.recorded_shared_ports`): it runs the same adb.
+    another port this account recorded (``nikshbridge adb serve --port N``, see
+    :func:`nikshbridge.adb.devices.recorded_shared_ports`): it runs the same adb.
     Returns the ports of the servers that were shared on the network, which
     the caller must bring back after the swap with
     :func:`_restore_shared_server`: other machines depend on them, and
@@ -405,7 +405,7 @@ def _restore_shared_server(ports) -> None:
 
             _log.info(restart_shared_server(port, managed_adb()))
         except Exception as exc:
-            again = "adbcentral serve" + ("" if port == 5037 else f" --port {port}")
+            again = "nikshbridge adb serve" + ("" if port == 5037 else f" --port {port}")
             problem = (
                 f"the shared adb server on port {port} could not be restarted after the "
                 f"update ({exc}); share this PC's devices again ({again})"
@@ -604,7 +604,7 @@ def _run_winget(cmd: list, on_progress=None, timeout: float = _WINGET_TIMEOUT_S)
         except (OSError, ValueError):
             pass
 
-    reader = threading.Thread(target=read, name="adbcentral-winget-output", daemon=True)
+    reader = threading.Thread(target=read, name="nikshbridge-winget-output", daemon=True)
     reader.start()
     expired = False
     try:
@@ -766,7 +766,7 @@ def _server_runs_from(folder: str | None) -> bool:
 def _update_with_winget(tool: str, *, automatic: bool, force: bool, on_progress) -> tuple:
     """``(path, problem)``: *tool* brought to winget's newest by winget.
 
-    Asked for (Update, ``adbcentral update``): winget's install with its
+    Asked for (Update, ``nikshbridge adb update``): winget's install with its
     agreements accepted, the adb server stopped first and started again when
     it runs from the copy winget replaces (see :func:`_install_with_winget`).
     Automatic: no agreement is accepted, and nothing is done when the adb
@@ -1398,7 +1398,7 @@ def _sync_scrcpy_adb() -> None:
 # --------------------------------------------------------------------------- #
 def installed_adb_version(adb_path: str | None = None) -> str | None:
     """The release of *adb_path* (default: the adb NikShBridge uses), read from
-    the executable (see :func:`adbcentral.tools.tool_version`)."""
+    the executable (see :func:`nikshbridge.adb.tools.tool_version`)."""
     try:
         return tool_version("adb", adb_path or find_adb())
     except Exception:
@@ -2009,7 +2009,7 @@ def check_tool(tool: str) -> dict:
 
 
 def record_update_results(results: dict, *, full: bool) -> None:
-    """Keep what an explicit ``adbcentral update`` / ``--check`` found, for
+    """Keep what an explicit ``nikshbridge adb update`` / ``--check`` found, for
     ``tools status``.  *full* (both tools were brought up to date) also counts
     as the automatic update's daily check; a ``--check`` never does (it
     installed nothing, so the automatic update still has to)."""
@@ -2046,7 +2046,7 @@ def _update_state_path() -> str:
 
 
 def read_update_state() -> dict:
-    """What the last automatic update (or ``adbcentral update``) found:
+    """What the last automatic update (or ``nikshbridge adb update``) found:
     ``{"checked_at": epoch, "retry_at": epoch|None, "results": {tool: …}}``,
     ``{}`` when none ran yet."""
     try:
@@ -2154,7 +2154,7 @@ def describe_update(result: dict) -> tuple:
 
 
 def tools_report(*, check: bool = False) -> dict:
-    """Everything ``adbcentral tools status`` shows, as a dict: for adb and
+    """Everything ``nikshbridge adb tools status`` shows, as a dict: for adb and
     scrcpy the copy NikShBridge runs (path, release read from it, where it came
     from), the newest release and whether it is that, every other copy found
     with its release, the running adb server, and the automatic update.
@@ -2176,7 +2176,7 @@ def tools_report(*, check: bool = False) -> dict:
     saved = read_update_state()
     enabled, why = auto_update_enabled()
     report = {
-        "adbcentral": {"version": __version__,
+        "nikshbridge": {"version": __version__,
                      "path": os.path.dirname(os.path.abspath(__file__)),
                      "frozen": bool(getattr(sys, "frozen", False))},
         "tools_folder": tools_dir(),

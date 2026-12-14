@@ -1,5 +1,5 @@
 """6.7.0: adb and scrcpy are also updated through winget (when the copy that
-runs is winget's, or Google / GitHub can't be reached), and ``adbcentral tools
+runs is winget's, or Google / GitHub can't be reached), and ``nikshbridge adb tools
 doctor`` says why Google or GitHub can or cannot be reached.  No test runs
 winget or reaches the network: winget, its answers and every probe are fakes."""
 

@@ -547,7 +547,7 @@ def test_screen_record_expands_the_save_path(fake_adb, monkeypatch, tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# edit_file — the device half of `adbcentral edit`
+# edit_file — the device half of `nikshbridge adb edit`
 # --------------------------------------------------------------------------- #
 def _edit_handler(fake_adb, monkeypatch, *, ftype="regular file", body=b"old\n"):
     fake_adb.add("stat -L", stdout="4 640 %s\n/data/app.ini\n" % ftype)
@@ -583,7 +583,7 @@ def test_edit_file_pushes_back_only_what_changed(fake_adb, monkeypatch):
     # pushed NEXT to the file (a push deletes its target first, and a push cut
     # off halfway left no file), then written over it on the device
     (content, temp), = pushed
-    assert content == b"new\n" and temp.startswith("/data/.adbcentral-save-")
+    assert content == b"new\n" and temp.startswith("/data/.nikshbridge-save-")
     assert device_words(fake_adb, -2) == ["cat", temp, ">", "/data/app.ini", "&&", "echo",
                                           "NIKSHBRIDGE_WRITTEN"]
     assert device_words(fake_adb) == ["rm", "-f", "--", temp]  # the temporary copy goes

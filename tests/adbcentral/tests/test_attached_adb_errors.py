@@ -1,5 +1,5 @@
-"""A command attached to the console (``adbcentral shell -- …``, ``adb -- …``,
-the interactive ``adbcentral shell``) reports an adb that cannot run as an
+"""A command attached to the console (``nikshbridge adb shell -- …``, ``adb -- …``,
+the interactive ``nikshbridge adb shell``) reports an adb that cannot run as an
 ADBError, like every other engine call.
 
 ``run_attached`` turned only a missing adb into ADBError: one that antivirus

@@ -158,9 +158,9 @@ def test_nothing_runs_once_no_screen_is_embedded(stand_in):
     window = stand_in()
     entry = scrcpy_watch.watch(_Session(window), window.hwnd)
     names = [t.name for t in threading.enumerate()]
-    assert names.count("adbcentral-scrcpy-watch") == 1
+    assert names.count("nikshbridge-scrcpy-watch") == 1
     scrcpy_watch.unwatch(entry)
-    assert _until(lambda: "adbcentral-scrcpy-watch" not in [
+    assert _until(lambda: "nikshbridge-scrcpy-watch" not in [
         t.name for t in threading.enumerate()], 3.0)
 
 

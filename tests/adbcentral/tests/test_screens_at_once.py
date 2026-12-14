@@ -721,7 +721,7 @@ def test_a_paused_tile_offers_stop(made, qapp):
 @pytest.mark.skipif(os.name != "nt", reason="Win32 windows")
 def test_all_windows_are_gone_over_once_a_second_at_most(monkeypatch):
     _c, u = mp._win_api()
-    title = f"adbcentral-no-such-window-{time.monotonic_ns()}"
+    title = f"nikshbridge-no-such-window-{time.monotonic_ns()}"
     assert mp._find_window(title) is None
     monkeypatch.setattr(mp, "_WINDOW_PASS_S", 30.0)
     assert title in mp._window_passes

@@ -5,7 +5,7 @@ log file is never held open once scrcpy has ended.
 scrcpy is not a job object, so its long-lived ``adb shell ... app_process``
 (the scrcpy server's client) and any push or forward still running outlived
 it.  The log handle was only closed by ``stop()``: sessions that ended by
-themselves (and every failed launch) kept %TEMP%\\adbcentral-scrcpy-*.log open.
+themselves (and every failed launch) kept %TEMP%\\nikshbridge-scrcpy-*.log open.
 """
 import os
 import subprocess

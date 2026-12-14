@@ -61,7 +61,7 @@ def test_nothing_found_at_all_has_no_configured_path(stale_env, monkeypatch):
     assert info.value.configured is None
 
 
-def test_a_handler_does_not_download_for_a_stale_adbcentral_adb(stale_env):
+def test_a_handler_does_not_download_for_a_stale_nikshbridge_adb(stale_env):
     gone, fetched = stale_env
     handler = ADBHandler(ADBConfig(serial="R58M1"))
     with pytest.raises(ADBNotFoundError, match="NIKSHBRIDGE_ADB=") as info:
@@ -79,7 +79,7 @@ def test_the_cli_names_the_variable_and_downloads_nothing(stale_env, capsys):
     assert fetched == []
 
 
-def test_the_cli_names_a_stale_adbcentral_scrcpy_for_a_mirror(stale_env, monkeypatch, tmp_path, capsys):
+def test_the_cli_names_a_stale_nikshbridge_scrcpy_for_a_mirror(stale_env, monkeypatch, tmp_path, capsys):
     gone, fetched = stale_env
     monkeypatch.setenv("NIKSHBRIDGE_ADB", str(tmp_path / "managed" / _EXE))  # adb is fine
     missing = str(tmp_path / "scrcpy-gone" / ("scrcpy.exe" if os.name == "nt" else "scrcpy"))
@@ -115,7 +115,7 @@ def test_doctor_names_the_variable_instead_of_a_download_link(stale_env, monkeyp
     assert tools.ADB_DOWNLOAD not in out
 
 
-def test_the_window_warns_that_adbcentral_adb_is_not_used(stale_env, monkeypatch):
+def test_the_window_warns_that_nikshbridge_adb_is_not_used(stale_env, monkeypatch):
     pytest.importorskip("PySide6")
     import adbcentral.gui.main_window as mw
 

@@ -18,9 +18,10 @@ from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QLabel, QMessageBox, QSplitter, QToolButton,
                                QVBoxLayout, QWidget)
 
-from ..config import ADBConfig, format_host_port, parse_host_port, validate_port
+from ..config import ADBConfig
 from ..core import ADBHandler
 from ..results import OperationResult
+from ..targets import config_fields
 from . import busy, device_access, fileutil, icons, screen_registry
 from . import settings as settings_mod
 from .adb_path import gui_adb_path
@@ -34,36 +35,9 @@ from .phone_panel import PhonePanel
 from .qtutil import close_jobs, run_job
 
 
-def target_of(session: dict) -> dict:
-    """*session* (``{"name", "type": "adb", "serial" or "host" + "port", "server_host", "server_port"}``) as the pages know a device:
-    ``type`` usb, network or remote (an adb server on another PC). NikShBridge's own saved targets are understood too."""
-    s = session or {}
-    kind, name = s.get("type"), str(s.get("name") or "").strip()
-    serial, host = str(s.get("serial") or "").strip(), str(s.get("host") or "").strip()
-    server = str(s.get("server_host") or s.get("adb_host") or "").strip()
-    if kind == "usb":
-        host = server = ""
-    if not (host or server) and parse_host_port(serial)[1]:
-        host, port = parse_host_port(serial)            # a device adb reaches over Wi-Fi
-        return {"name": name, "type": "network", "host": host, "port": port}
-    port = validate_port(s.get("port") or 5555)
-    if server:
-        return {"name": name, "type": "remote", "adb_host": server, "adb_port": validate_port(s.get("server_port") or s.get("adb_port") or 5037),
-                "serial": serial or (format_host_port(host, port) if host else "")}
-    if host:
-        return {"name": name, "type": "network", "host": host, "port": port}
-    return {"name": name, "type": "usb", "serial": serial, "server_port": validate_port(s.get("server_port") or 5037)}
-
-
 def config_from_session(session: dict) -> ADBConfig:
     """No scrcpy path: every screen start asks find_scrcpy, which reads the settings then."""
-    target, adb_path = target_of(session), gui_adb_path()
-    if target["type"] == "network":
-        return ADBConfig(host=target["host"], port=target["port"], adb_path=adb_path)
-    if target["type"] == "remote":
-        return ADBConfig(serial=target["serial"] or None, adb_server_host=target["adb_host"], adb_server_port=target["adb_port"],
-                         adb_path=adb_path)
-    return ADBConfig(serial=target["serial"] or None, adb_server_port=target["server_port"], adb_path=adb_path)
+    return ADBConfig(adb_path=gui_adb_path(), **config_fields(session))
 
 
 class _GateClosed(RuntimeError):
@@ -201,7 +175,7 @@ def _connection_key(handler):
 
 def _disconnect_unless_shared(handler) -> None:
     """``adb disconnect`` *handler*'s target (blocking). A local server shared
-    with other machines (``adbcentral serve``) keeps it: they may be using it.
+    with other machines (``nikshbridge adb serve``) keeps it: they may be using it.
 
     Only while the local server answers, and under the lock its one stopper
     (``tools.kill_adb_server``) holds: ``adb disconnect`` starts a server when
@@ -260,7 +234,7 @@ def _drop_connection_later(handler, after=()) -> None:
         if not started:
             started.append(True)
             threading.Thread(target=_disconnect_unless_shared, args=(handler,),
-                             name="adbcentral-disconnect", daemon=True).start()
+                             name="nikshbridge-disconnect", daemon=True).start()
 
     def finished(worker):
         if worker in waiting:
@@ -568,7 +542,7 @@ class _DeviceProbe:
     Plain Python (no Qt): :meth:`run` blocks, so call it from a worker.
     """
 
-    MARK = "__adbcentral_probe_{}__"
+    MARK = "__nikshbridge_probe_{}__"
     SECTIONS = ("prompt", "props", "kind", "displays", "end")
     # The first six are quick_identity's fields, in its order.
     PROPS = (
@@ -670,7 +644,7 @@ class _DeviceProbe:
             self._eof = True
             return False
         threading.Thread(
-            target=self._pump, args=(proc,), name="adbcentral-device-probe", daemon=True
+            target=self._pump, args=(proc,), name="nikshbridge-device-probe", daemon=True
         ).start()
         return True
 

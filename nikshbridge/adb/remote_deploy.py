@@ -1,4 +1,4 @@
-"""Deploy + start ``adbcentral serve`` on remote Windows hosts over WinRM.
+"""Deploy + start ``nikshbridge adb serve`` on remote Windows hosts over WinRM.
 
 Uses **pywinrm with NTLM transport**: an
 explicit ``DOMAIN\\user`` + password connects to ``http://host:5985/wsman`` over
@@ -8,8 +8,8 @@ client. That's why this works where PowerShell's ``Invoke-Command`` / ``Test-WSM
 
 On each host it runs (as the admin credential): optionally a pip upgrade to this
 release's wheel (sent from here when the host cannot download it),
-``adbcentral fetch-tools --adb-only`` when the host has no adb yet,
-then ``adbcentral serve --startup-task`` — starting the shared adb
+``nikshbridge adb fetch-tools --adb-only`` when the host has no adb yet,
+then ``nikshbridge adb serve --startup-task`` — starting the shared adb
 server now and registering a SYSTEM startup task so the host keeps sharing its
 devices headlessly. Prereqs per host: WinRM on (``Enable-PSRemoting -Force``),
 the account a local admin, and Python installed for all users."""
@@ -137,7 +137,7 @@ def _ensure_winrm(say=None) -> bool:
 # scanners stop long encoded ones.
 _READ_SCRIPT = "powershell -NoProfile -NonInteractive -Command -"
 # The folder on the host (in the account's own TEMP) a wheel is sent to
-_WHEEL_DIR = "adbcentral_deploy"
+_WHEEL_DIR = "nikshbridge_deploy"
 _RECEIVE_WHEEL = (
     "powershell -NoProfile -NonInteractive -Command \"$ErrorActionPreference='Stop'; "
     f"$d = Join-Path $env:TEMP '{_WHEEL_DIR}'; "
@@ -195,7 +195,7 @@ def _find_python_ps() -> str:
 # failing a deploy that actually worked. Success is judged by $LASTEXITCODE.
 #
 # 'serve' never downloads adb (the startup task runs it as SYSTEM, where a
-# download would be a second adb), so a host with Python and adbcentral but no
+# download would be a second adb), so a host with Python and NikShBridge but no
 # adb used to fail with "Could not find 'adb'".  The script downloads it first,
 # as the deploying account: only when the host finds none (exit code 3 of the
 # check), and not where downloads are turned off (NIKSHBRIDGE_AUTO_FETCH=0) or an
@@ -221,19 +221,19 @@ try {
         }
     } else {
         $ErrorActionPreference='Continue'
-        $have = "$(& $py -c "import importlib.metadata as m; print(m.version('adbcentral'))" 2>$null | Select-Object -First 1)".Trim()
+        $have = "$(& $py -c "import importlib.metadata as m; print(m.version('nikshbridge'))" 2>$null | Select-Object -First 1)".Trim()
         $serve = $true
         $why = ''
         if ('@UPD@' -eq '1') {
             $want = $null
-            if ('@WHEEL@' -match 'adbcentral-([0-9][0-9A-Za-z.]*)-py3') { $want = $Matches[1] }
+            if ('@WHEEL@' -match 'nikshbridge-([0-9][0-9A-Za-z.]*)-py3') { $want = $Matches[1] }
             $current = $false
             try { $current = [bool]($want -and $have -and ([version]$have -ge [version]$want)) } catch { $current = $false }
             if ($current) {
                 'INFO:NikShBridge ' + $have + ' is there already (this PC has ' + $want + '): left as it is'
             } elseif ('@SENT@') {
                 $folder = Join-Path $env:TEMP '@DIR@'
-                $file = Join-Path $folder ('adbcentral-' + $want + '-py3-none-any.whl')
+                $file = Join-Path $folder ('nikshbridge-' + $want + '-py3-none-any.whl')
                 Move-Item -LiteralPath (Join-Path $folder 'wheel') -Destination $file -Force
                 # (not Get-FileHash: missing where PowerShell 7's module path is set)
                 $sum = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($file))) -replace '-',''
@@ -254,30 +254,30 @@ try {
             }
         }
         if ($serve -and -not $have) {
-            $have = "$(& $py -c "import importlib.metadata as m; print(m.version('adbcentral'))" 2>$null | Select-Object -First 1)".Trim()
+            $have = "$(& $py -c "import importlib.metadata as m; print(m.version('nikshbridge'))" 2>$null | Select-Object -First 1)".Trim()
             if (-not $have) {
-                'ERROR:NikShBridge is not on that PC. Install it there once (pip install adbcentral), or deploy with the update on'
+                'ERROR:NikShBridge is not on that PC. Install it there once (pip install nikshbridge), or deploy with the update on'
                 $serve = $false
             }
         }
         if ($serve) {
-            & $py -c "import sys; from adbcentral import tools, toolsdl; d = tools.diagnose(); sys.exit(3 if toolsdl.auto_fetch_enabled() and not d.get('adb_path') and not d.get('adb_error') else 0)" 2>&1 | Out-Null
+            & $py -c "import sys; from nikshbridge.adb import tools, toolsdl; d = tools.diagnose(); sys.exit(3 if toolsdl.auto_fetch_enabled() and not d.get('adb_path') and not d.get('adb_error') else 0)" 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 3) {
-                $fetchOut = & $py -m adbcentral fetch-tools --adb-only 2>&1
+                $fetchOut = & $py -m nikshbridge adb fetch-tools --adb-only 2>&1
                 if ($LASTEXITCODE -eq 0) {
                     'INFO:the host had no adb: downloaded platform-tools for this account'
                 } else {
                     'WARNING:the host has no adb and it could not be downloaded (exit ' + $LASTEXITCODE + '): ' + (Join-Output $fetchOut)
                 }
             }
-            $out = & $py -m adbcentral serve --port @PORT@ --startup-task 2>&1
+            $out = & $py -m nikshbridge adb serve --port @PORT@ --startup-task 2>&1
             $code = $LASTEXITCODE
             $ErrorActionPreference='Stop'
             foreach ($line in $out) {
-                if ("$line" -match '\[WARNING\] (?:adbcentral[\w.]*: )?(.+)') { 'WARNING:' + $Matches[1] }
+                if ("$line" -match '\[WARNING\] (?:nikshbridge[\w.]*: )?(.+)') { 'WARNING:' + $Matches[1] }
             }
             if ($code -ne 0) {
-                'ERROR:adbcentral serve exited with code ' + $code + ': ' + (Join-Output $out)
+                'ERROR:nikshbridge adb serve exited with code ' + $code + ': ' + (Join-Output $out)
             } else {
                 'STATUS:' + (Join-Output $out).Trim()
             }
@@ -319,7 +319,7 @@ def _download_wheel(version: str) -> bytes:
 
     # As adb and scrcpy are downloaded: Python's own connection first, then
     # the way Windows goes out (a company's proxy script or sign-in).
-    with tempfile.TemporaryDirectory(prefix="adbcentral-wheel-") as folder:
+    with tempfile.TemporaryDirectory(prefix="nikshbridge-wheel-") as folder:
         path = os.path.join(folder, "wheel")
         toolsdl._download(wheel_url(version), path)
         with open(path, "rb") as fh:
@@ -333,7 +333,7 @@ def _packed_wheel(version: str) -> bytes | None:
     from importlib import metadata
 
     try:
-        dist = metadata.distribution("adbcentral")
+        dist = metadata.distribution("nikshbridge")
         if dist.version != version or not dist.files:
             return None
         rows, packed = [], io.BytesIO()
@@ -346,13 +346,13 @@ def _packed_wheel(version: str) -> bytes | None:
                     info = top
                     if path.name in ("RECORD", "INSTALLER", "REQUESTED", "direct_url.json"):
                         continue  # (pip's own notes about this copy)
-                elif top != "adbcentral" or "__pycache__" in path.parts:
+                elif top != "nikshbridge" or "__pycache__" in path.parts:
                     continue
                 data = dist.locate_file(path).read_bytes()
                 wheel.writestr(name, data)
                 digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=")
                 rows.append(f"{name},sha256={digest.decode('ascii')},{len(data)}\n")
-            if info is None or not any(row.startswith("adbcentral/") for row in rows):
+            if info is None or not any(row.startswith("nikshbridge/") for row in rows):
                 return None
             rows.append(f"{info}/RECORD,,\n")
             wheel.writestr(f"{info}/RECORD", "".join(rows))
@@ -380,7 +380,7 @@ def _session(
     endpoint = f"{scheme}://{format_host_port(host, winrm_port)}/wsman"
     # Bound the timeouts so an unreachable / non-responding host fails in a known
     # time instead of hanging the (now modal) deploy popup. 120 s is plenty for a
-    # dependency-free `pip install -U adbcentral` + starting the server; read_timeout
+    # dependency-free `pip install -U nikshbridge` + starting the server; read_timeout
     # must exceed operation_timeout (a pywinrm requirement).
     op = operation_timeout
     if op is None:
@@ -447,7 +447,7 @@ def _no_answer(host, port) -> str:
             f"WinRM does not answer there (port {port}): the PC is off or not reachable, or WinRM "
             "is not turned on. Connect to it once with Remote Desktop and run in PowerShell as "
             "administrator: Enable-PSRemoting -Force. Or share its devices from there without "
-            "WinRM: pip install adbcentral, then adbcentral serve --startup-task"
+            "WinRM: pip install nikshbridge, then nikshbridge adb serve --startup-task"
         )
 
 
@@ -529,7 +529,7 @@ def _deploy_one(
                     lines.append(
                         f"[ERROR] {host}: NikShBridge is not on that PC and could not be "
                         f"downloaded there ({why.strip()[:300]}) or sent from here ({exc}). "
-                        "Install it there once: pip install adbcentral. Then deploy again.")
+                        "Install it there once: pip install nikshbridge. Then deploy again.")
                     return False, lines
                 lines.append(
                     f"[WARNING] {host}: NikShBridge {there} there could not be updated "
@@ -588,7 +588,7 @@ def _run_on_daemon_threads(calls, workers: int) -> list:
     threads, in order; returns a Future for each.
 
     Not a ThreadPoolExecutor: the interpreter joins its threads on the way
-    out, so ``adbcentral deploy-serve`` sat after its summary for as long as
+    out, so ``nikshbridge adb deploy-serve`` sat after its summary for as long as
     the WinRM calls still running took (up to their timeout each).  A daemon
     thread cut off at exit ends only the WinRM call: the remote PowerShell it
     started carries on either way."""
@@ -618,7 +618,7 @@ def _run_on_daemon_threads(calls, workers: int) -> list:
                 future.set_result(result)
 
     for n in range(workers):
-        threading.Thread(target=worker, name=f"adbcentral-deploy-{n + 1}", daemon=True).start()
+        threading.Thread(target=worker, name=f"nikshbridge-deploy-{n + 1}", daemon=True).start()
     return futures
 
 

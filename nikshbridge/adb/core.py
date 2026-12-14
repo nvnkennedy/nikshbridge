@@ -114,7 +114,7 @@ _stop_child = stop_process
 
 
 # On Linux and macOS a child in the terminal's process group gets the Ctrl+C
-# typed at `adbcentral record` as well: adb died before NikShBridge could stop the
+# typed at `nikshbridge adb record` as well: adb died before NikShBridge could stop the
 # recording itself (a SIGINT to the device's screenrecord writes the MP4
 # index) and pull it.  Children that NikShBridge stops itself — a recorder, a
 # push or pull — therefore run in a session of their own, and the Ctrl+C
@@ -352,7 +352,7 @@ class _TransferWatch:
             self._target, self._merge = self._folder_target()
 
     def start(self) -> None:
-        threading.Thread(target=self._run, name="adbcentral-transfer-watch", daemon=True).start()
+        threading.Thread(target=self._run, name="nikshbridge-transfer-watch", daemon=True).start()
 
     def stop(self) -> None:
         """Measure no more (an adb call in flight ends within its own timeout)."""
@@ -646,7 +646,7 @@ class ADBHandler:
         set — that is the application's decision (the CLI and GUI configure
         the ``adbcentral`` logger). Attaching a StreamHandler here duplicated
         output and reset the level for every handler sharing the name."""
-        return logging.getLogger(f"adbcentral.{self.config.target or 'device'}")
+        return logging.getLogger(f"nikshbridge.adb.{self.config.target or 'device'}")
 
     def _emit(self, level: int, msg: str) -> None:
         if not (self._quiet and level < logging.WARNING):
@@ -745,13 +745,13 @@ class ADBHandler:
         log_as: Optional[str] = None,
     ) -> CommandResult:
         """Run one adb command to completion, its adb client in NikShBridge's
-        kill-on-close job (see :mod:`adbcentral.adbproc`).  *cancel* (a
+        kill-on-close job (see :mod:`nikshbridge.adb.adbproc`).  *cancel* (a
         ``threading.Event``, or a callable returning a bool) lets another
         thread end it early; it is looked at every ``adbproc.POLL_S``.
         *log_as* names the command in the result and in errors instead of its
         arguments (see :meth:`_logged_run`).  Its output is read as UTF-8, a
         line that is not valid UTF-8 in the OEM code page (see
-        :func:`adbcentral.adbproc.decode`).
+        :func:`nikshbridge.adb.adbproc.decode`).
 
         A command that runs out of time raises ADBTimeoutError, one that is
         cancelled ADBCancelledError: their ``result`` holds what it printed
@@ -806,7 +806,7 @@ class ADBHandler:
         """``subprocess.Popen(cmd, …)`` for an adb child that is read while it
         runs: a transfer, a stream, an interactive shell, a recorder.  It runs
         in NikShBridge's kill-on-close job, as every adb client does (see
-        :mod:`adbcentral.adbproc`).  An adb that can't be started is an ADBError
+        :mod:`nikshbridge.adb.adbproc`).  An adb that can't be started is an ADBError
         here too, as for a one-shot command (see :meth:`_exec`)."""
         try:
             return adbproc.popen(cmd, **kwargs)
@@ -818,7 +818,7 @@ class ADBHandler:
     #: The kind of device problem adb's text reports (``"no-device"``,
     #: ``"not-found"``, ``"unauthorized"``, ``"offline"``, ``"more-than-one"``,
     #: ``"no-permissions"`` or ``""``): see
-    #: :func:`adbcentral.exceptions.device_problem`.  Every ADBError has it as
+    #: :func:`nikshbridge.adb.exceptions.device_problem`.  Every ADBError has it as
     #: ``error.device_problem`` too.
     device_problem = staticmethod(_device_problem)
 
@@ -1399,7 +1399,7 @@ class ADBHandler:
                 raise ADBError(
                     f"cannot restart the adb server at {where} from here: adb can only "
                     f"start a server on this PC. Restart it on that machine (for example "
-                    f"with 'adbcentral serve' there)."
+                    f"with 'nikshbridge adb serve' there)."
                 )
             self._emit(logging.INFO, "Restarting the adb server…")
             stopped = self._kill_server()
@@ -2358,7 +2358,7 @@ class ADBHandler:
                     silent.set()
                     return
 
-        threading.Thread(target=_watch, name="adbcentral-burst-watch", daemon=True).start()
+        threading.Thread(target=_watch, name="nikshbridge-burst-watch", daemon=True).start()
         done, problems = 0, []
         keep_problems = 5  # only problems[:3] is ever reported
         started = time.monotonic()
@@ -2644,12 +2644,12 @@ class ADBHandler:
                 pw = "tb-" + secrets.token_hex(4)
                 attempts = [
                     (
-                        ["cmd", "wifi", "start-softap", "ADBCentral", "wpa2", pw],
-                        f"ok — SSID 'ADBCentral', password: {pw}",
+                        ["cmd", "wifi", "start-softap", "NikShBridge", "wpa2", pw],
+                        f"ok — SSID 'NikShBridge', password: {pw}",
                     ),
                     (
-                        ["cmd", "wifi", "start-softap", "ADBCentral", "open"],
-                        "ok — SSID 'ADBCentral' (open network)",
+                        ["cmd", "wifi", "start-softap", "NikShBridge", "open"],
+                        "ok — SSID 'NikShBridge' (open network)",
                     ),
                     (["cmd", "connectivity", "start-tethering", "wifi"], "ok"),
                     (["cmd", "tethering", "start", "wifi"], "ok"),
@@ -3667,8 +3667,8 @@ class ADBHandler:
                 "cmd package query-activities --brief -a android.intent.action.MAIN "
                 "-c android.intent.category.LAUNCHER 2>&1",
                 "echo @@kind",
-                "echo __adbcentral_ch__; getprop ro.build.characteristics; "
-                "echo __adbcentral_wm__; wm size 2>/dev/null",
+                "echo __nikshbridge_ch__; getprop ro.build.characteristics; "
+                "echo __nikshbridge_wm__; wm size 2>/dev/null",
             )
         )
 
@@ -3874,8 +3874,8 @@ class ADBHandler:
         return {key: lines[index] for index, key in enumerate(keys)}
 
     _KIND_SCRIPT = (
-        "pm list features 2>/dev/null; echo __adbcentral_ch__; "
-        "getprop ro.build.characteristics; echo __adbcentral_wm__; wm size 2>/dev/null"
+        "pm list features 2>/dev/null; echo __nikshbridge_ch__; "
+        "getprop ro.build.characteristics; echo __nikshbridge_wm__; wm size 2>/dev/null"
     )
 
     def device_kind(self, *, safe: Optional[bool] = None):
@@ -3912,9 +3912,9 @@ class ADBHandler:
         section = "features"
         for raw in (text or "").splitlines():
             line = raw.strip()
-            if line == "__adbcentral_ch__":
+            if line == "__nikshbridge_ch__":
                 section = "characteristics"
-            elif line == "__adbcentral_wm__":
+            elif line == "__nikshbridge_wm__":
                 section = "wm"
             elif section == "features" and line.startswith("feature:"):
                 features.add(line[len("feature:"):].split("=", 1)[0].strip())
@@ -4145,8 +4145,8 @@ class ADBHandler:
     ) -> int:
         """Run ``adb shell`` attached to this console (stdin, stdout and stderr
         inherited) and return its exit code: with no *command*, the interactive
-        ``adbcentral shell`` until the user leaves it; with one, that command, its
-        output shown as it is written (``adbcentral shell -- ping …``).  *su*
+        ``nikshbridge adb shell`` until the user leaves it; with one, that command, its
+        output shown as it is written (``nikshbridge adb shell -- ping …``).  *su*
         runs the command as root, as :meth:`shell` does; *timeout* is
         :meth:`run_attached`'s."""
         args = ["shell"]
@@ -4279,7 +4279,7 @@ class ADBHandler:
         ADBError when no dump came, or the device has no such display."""
 
         def _do():
-            remote = f"/data/local/tmp/adbcentral-ui-{_unique_token()}.xml"
+            remote = f"/data/local/tmp/nikshbridge-ui-{_unique_token()}.xml"
             windows = " --windows" if display_id is not None else ""
             line = (f"uiautomator dump{windows} {remote} 2>&1; cat {remote} 2>/dev/null; "
                     f"rm -f {remote}")
@@ -4342,7 +4342,7 @@ class ADBHandler:
         *cancel* (an Event or a callable returning a bool), or after
         ``timeout`` seconds. The process is always terminated on exit.
         Lines are read as UTF-8, one that is not valid UTF-8 in the OEM code
-        page (see :func:`adbcentral.adbproc.decode`).
+        page (see :func:`nikshbridge.adb.adbproc.decode`).
 
         *stderr* ``"merge"`` (the default) yields adb's error text as ordinary
         lines; ``"separate"`` keeps it out of them (it is drained in the
@@ -5076,7 +5076,7 @@ class ADBHandler:
             except (ADBError, OSError):
                 pass
             temp = posixpath.join(posixpath.dirname(target) or "/",
-                                  f".adbcentral-save-{os.getpid()}-{next(self._SAVES)}")
+                                  f".nikshbridge-save-{os.getpid()}-{next(self._SAVES)}")
             stale = [temp]  # device copies to remove at the end
             try:
                 self.push(local_path, temp, safe=False)
@@ -5174,7 +5174,7 @@ class ADBHandler:
                 # as the pull stores it: the copy the editor opens is the one
                 # adb wrote, under a name every editor can open
                 ending = _WINDOWS_FORBIDDEN_RE.sub("_", ending).rstrip(" .")
-            handle, tmp = tempfile.mkstemp(prefix="adbcentral-edit-", suffix=ending)
+            handle, tmp = tempfile.mkstemp(prefix="nikshbridge-edit-", suffix=ending)
             os.close(handle)
             try:
                 self.pull(real, tmp, safe=False)
@@ -5278,14 +5278,14 @@ class ADBHandler:
         # whole into the folder of its own, and only the move out of it failed
         # (naming that folder).  Asked first, it fails at once, naming the place.
         try:
-            handle, trial = tempfile.mkstemp(prefix=".adbcentral-pull-", dir=parent)
+            handle, trial = tempfile.mkstemp(prefix=".nikshbridge-pull-", dir=parent)
             os.close(handle)
             os.remove(trial)
         except OSError as exc:
             raise ADBTransferError(
                 f"adb pull failed: cannot create files in {parent} "
                 f"({exc.strerror or exc}); pick another folder") from exc
-        stage = tempfile.mkdtemp(prefix=".adbcentral-pull-", dir=parent)
+        stage = tempfile.mkdtemp(prefix=".nikshbridge-pull-", dir=parent)
         # adb gets the folder (and names the copy, a name Windows can store)
         # or the name asked for, inside the folder of its own
         given = stage if into else os.path.join(stage, os.path.basename(wanted))
@@ -5912,7 +5912,7 @@ class ADBHandler:
     def _cap_file(self, display_id=None):
         # unique per call: concurrent captures (live view + a screenshot, two
         # tabs on one device) must not overwrite or delete each other's file
-        remote = f"/data/local/tmp/_adbcentral_cap_{_unique_token()}.png"
+        remote = f"/data/local/tmp/_nikshbridge_cap_{_unique_token()}.png"
         try:
             self._run(
                 ["shell", "screencap", *self._display_flag(display_id), "-p", remote],
@@ -6145,23 +6145,23 @@ class ADBHandler:
         pipe = getattr(proc, "stderr", None)
         if pipe is None:
             return None
-        proc._adbcentral_stderr = bytearray()
+        proc._nikshbridge_stderr = bytearray()
         keep = cls._STDERR_KEEP_BYTES
 
         def _pump():
             try:
                 for chunk in iter(lambda: pipe.read(4096), b""):
-                    buf = proc._adbcentral_stderr
+                    buf = proc._nikshbridge_stderr
                     if len(buf) < keep:
                         buf.extend(chunk[: keep - len(buf)])
             except (OSError, ValueError):
                 pass  # the pipe was closed under us while stopping
 
         thread = threading.Thread(
-            target=_pump, name="adbcentral-stderr-drain", daemon=True
+            target=_pump, name="nikshbridge-stderr-drain", daemon=True
         )
         thread.start()
-        proc._adbcentral_stderr_thread = thread
+        proc._nikshbridge_stderr_thread = thread
         return thread
 
     @staticmethod
@@ -6175,9 +6175,9 @@ class ADBHandler:
         Once the process has ended, the drain gets up to *wait* seconds to
         read what is left: adb's last message is usually the reason it
         stopped, and it can still be in the pipe when the caller asks."""
-        drained = getattr(proc, "_adbcentral_stderr", None)
+        drained = getattr(proc, "_nikshbridge_stderr", None)
         if drained is not None:
-            thread = getattr(proc, "_adbcentral_stderr_thread", None)
+            thread = getattr(proc, "_nikshbridge_stderr_thread", None)
             poll = getattr(proc, "poll", None)
             ended = poll is None or poll() is not None
             if thread is not None and wait and ended:
@@ -6334,8 +6334,8 @@ class ADBHandler:
         *stop_event*. Raises ADBCommandError when it fails; the partial file
         (unless it is the caller's *remote_tmp*) is removed then."""
         token = _unique_token()
-        remote_path = remote_tmp or f"/sdcard/adbcentral_rec_{token}.mp4"
-        pid_path = f"/data/local/tmp/adbcentral_screenrecord_{token}.pid"
+        remote_path = remote_tmp or f"/sdcard/nikshbridge_rec_{token}.mp4"
+        pid_path = f"/data/local/tmp/nikshbridge_screenrecord_{token}.pid"
         record_args = ["screenrecord"]
         if limit:
             record_args += ["--time-limit", str(limit)]
@@ -6545,7 +6545,7 @@ class ADBHandler:
                     if on_part:
                         on_part(path)
 
-            puller = threading.Thread(target=_pull_parts, name="adbcentral-record-pull", daemon=True)
+            puller = threading.Thread(target=_pull_parts, name="nikshbridge-record-pull", daemon=True)
             puller.start()
             stop = _AnyOf(stop_event, pull_failed)
             part = 0
@@ -6913,13 +6913,13 @@ class ADBHandler:
         """This device's playback audio, recorded by scrcpy with no window and
         no video, in the automotive configuration (``--audio-source=playback
         --audio-dup --require-audio``): a
-        :class:`adbcentral.audio.AudioCapture` with this handler's device, adb
+        :class:`nikshbridge.adb.audio.AudioCapture` with this handler's device, adb
         and scrcpy, started unless *start* is False (then call its
         ``start()``).  Keyword args go to AudioCapture (``format``, ``play``,
         ``duration``, ``on_event``, ``on_pcm``, ``level_interval``,
         ``pcm_port``).
 
-        Raises :class:`adbcentral.audio.AudioCaptureError` with scrcpy's own
+        Raises :class:`nikshbridge.adb.audio.AudioCaptureError` with scrcpy's own
         error when it cannot capture; ``.stop()`` ends it and finishes the
         file."""
         from .audio import AudioCapture

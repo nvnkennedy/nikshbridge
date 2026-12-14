@@ -43,7 +43,7 @@ from typing import NamedTuple
 
 from . import scrcpy_watch
 
-_log = logging.getLogger("adbcentral.gui")
+_log = logging.getLogger("nikshbridge.adb.gui")
 
 # "0": nothing of this module runs; the same as --window-ties off.
 SWITCH_ENV = "NIKSHBRIDGE_WINDOW_TIES"
@@ -387,7 +387,7 @@ class Ties:
         """Look from now on (again, if it had stopped for want of a scrcpy)."""
         with self._starting:
             if self._looker is None and not self._end.is_set():
-                self._looker = threading.Thread(target=self._run, name="adbcentral-window-ties",
+                self._looker = threading.Thread(target=self._run, name="nikshbridge-window-ties",
                                                 daemon=True)
                 self._looker.start()
         return self

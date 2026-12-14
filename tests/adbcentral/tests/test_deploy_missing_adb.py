@@ -1,6 +1,6 @@
-"""Deploying to a host that has Python and adbcentral but no adb.
+"""Deploying to a host that has Python and NikShBridge but no adb.
 
-``adbcentral serve`` never downloads adb (the startup task runs it as SYSTEM,
+``nikshbridge adb serve`` never downloads adb (the startup task runs it as SYSTEM,
 whose download would be a second adb), so on such a host it ended with "Could
 not find 'adb'" and the deploy failed until someone logged in there and ran
 ``fetch-tools``.  The deploy now downloads adb first, as the deploying account.
@@ -53,14 +53,14 @@ _PYTHON = textwrap.dedent(r'''
             with open(args[-1], "rb") as given, open(os.path.join(here, "installed"), "wb") as fh:
                 fh.write(given.read())
         sys.exit(0)
-    if args[:3] == ["-m", "adbcentral", "fetch-tools"]:
+    if args[:3] == ["-m", "nikshbridge", "adb", "fetch-tools"]:
         if os.path.exists(os.path.join(here, "offline")):
             sys.stderr.write("adb: <urlopen error getaddrinfo failed>\n")
             sys.exit(1)
         open(os.path.join(here, "adb"), "w").close()
         print("adb    -> C:\\Users\\user\\.adbcentral\\tools\\platform-tools\\adb.exe")
         sys.exit(0)
-    if args[:3] == ["-m", "adbcentral", "serve"]:
+    if args[:3] == ["-m", "nikshbridge", "adb", "serve"]:
         if not has_adb:
             sys.stderr.write("ERROR: Could not find 'adb' (Android Platform-Tools).\n")
             sys.exit(3)
@@ -80,7 +80,7 @@ _PYTHON = textwrap.dedent(r'''
             with open(said, encoding="utf-8") as fh:
                 sys.stderr.write("2026-10-03 22:10:05,123 [WARNING] adbcentral.devices: "
                                  + fh.read() + "\n")
-        print("Installed startup Scheduled Task 'ADBCentralSharedADB'")
+        print("Installed startup Scheduled Task 'NikShBridgeSharedADB'")
         sys.exit(0)
     sys.exit(64)
 ''')
@@ -132,8 +132,8 @@ def test_a_host_without_adb_gets_one_before_serve(host):
     folder, deploy = host
     ok, lines = deploy()
     assert ok, lines
-    assert _calls(folder) == ["-c <code>", "-c <code>", "-m adbcentral fetch-tools --adb-only",
-                              "-m adbcentral serve --port 5037 --startup-task"]
+    assert _calls(folder) == ["-c <code>", "-c <code>", "-m nikshbridge adb fetch-tools --adb-only",
+                              "-m nikshbridge adb serve --port 5037 --startup-task"]
     assert any(line.startswith("[INFO] lab-pc: ") and "downloaded" in line for line in lines)
     assert lines[-1].startswith("[OK] lab-pc: serve started")
 
@@ -147,13 +147,13 @@ def test_a_host_with_adb_downloads_nothing(host):
     assert _calls(folder) == ["-c <code>",  # which adbcentral the host has
                               "-m pip install -U --quiet --disable-pip-version-check "
                               "--retries 1 --timeout 15 <code>",
-                              "-c <code>", "-m adbcentral serve --port 5037 --startup-task"]
+                              "-c <code>", "-m nikshbridge adb serve --port 5037 --startup-task"]
     assert not any("downloaded" in line for line in lines)
 
 
 @windows_only
 @pytest.mark.parametrize("there, upgraded", [("1.0.0", True), ("99.0.0", False)])
-def test_a_host_with_a_newer_adbcentral_keeps_it(host, monkeypatch, there, upgraded):
+def test_a_host_with_a_newer_nikshbridge_keeps_it(host, monkeypatch, there, upgraded):
     """The deploying PC's own wheel is what pip is given: from an older PC
     that replaced the host's newer NikShBridge."""
     folder, deploy = host
@@ -252,10 +252,10 @@ def warning_about_python(monkeypatch, caplog):
         host_pc.setattr(devices, "_change_sharing", lambda change, path=None: True)
         host_pc.setattr(devices.subprocess, "run", lambda cmd, **kw: types.SimpleNamespace(
             returncode=0, stdout=b"", stderr=b""))
-        with caplog.at_level(logging.WARNING, logger="adbcentral.devices"):
+        with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.devices"):
             devices.install_serve_task(run_now=False)
     warning = caplog.records[-1].getMessage()
-    assert all(path in warning for path in code) and "adbcentral serve --startup-task" in warning
+    assert all(path in warning for path in code) and "nikshbridge adb serve --startup-task" in warning
     return warning
 
 

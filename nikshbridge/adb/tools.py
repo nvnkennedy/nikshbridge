@@ -97,7 +97,7 @@ ADB_WINDOWS_FILES = ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll")
 def managed_tools_dir() -> str:
     """Path of the managed download cache (``~/.adbcentral/tools``). Never creates it.
 
-    Resolved through :func:`adbcentral.config.user_dir`, the single per-user state
+    Resolved through :func:`nikshbridge.adb.config.user_dir`, the single per-user state
     directory resolver, so tools and settings can never come from two different
     home directories in one process."""
     return user_path("tools")
@@ -126,7 +126,7 @@ def windows_program(name: str) -> str | None:
 
     Started by its bare name alone, a program is looked for in the current
     folder before System32: a ``netsh.exe`` or ``schtasks.exe`` lying in the
-    folder ``adbcentral serve --startup-task`` was run in was started in its
+    folder ``nikshbridge adb serve --startup-task`` was run in was started in its
     place, as Administrator."""
     root = os.environ.get("SystemRoot") or os.environ.get("windir") or r"C:\Windows"
     path = os.path.join(root, "System32", name)
@@ -449,7 +449,7 @@ def tool_version(name: str, path: str | None, timeout: float = 15.0) -> str | No
     return version
 
 
-def _adbcentral_copies(name: str) -> list:
+def _nikshbridge_copies(name: str) -> list:
     """``[(path, source)]`` of NikShBridge's own copies of *name* that exist:
     winget's newest release folder, then the one in NikShBridge's tools folder."""
     found = []
@@ -458,7 +458,7 @@ def _adbcentral_copies(name: str) -> list:
         found.append((winget, "winget"))
     cache = _first_file(_managed_candidates(name)[:1])
     if cache:
-        found.append((cache, "adbcentral"))
+        found.append((cache, "nikshbridge"))
     return found
 
 
@@ -481,7 +481,7 @@ def managed_copy(name: str) -> str | None:
     """NikShBridge's own copy of *name*: winget's or the one in NikShBridge's tools
     folder, whichever is the newer release.  winget's when both say the same
     release, or a release can't be read (the order before 6.6.0)."""
-    return _newest_of(name, _adbcentral_copies(name))[0]
+    return _newest_of(name, _nikshbridge_copies(name))[0]
 
 
 # Where each source of a copy is, for a person reading a report.
@@ -490,7 +490,7 @@ SOURCE_TEXT = {
     "env": "environment variable",
     "setting": "Settings > Tools path",
     "winget": "winget",
-    "adbcentral": "NikShBridge's tools folder",
+    "nikshbridge": "NikShBridge's tools folder",
     "scrcpy-adb": "the adb inside scrcpy's folder",
     "bundled": "bundled inside the NikShBridge package",
     "path": "PATH",
@@ -511,7 +511,7 @@ def _discover_with_source(name: str, setting: str | None = None) -> tuple:
     NikShBridge's.  The Settings copy wins a tie.  With none of those, the adb
     inside scrcpy's folder (adb only), the package's bundled copy, PATH and
     the SDK locations, in that order; never one in the current folder."""
-    copies = _adbcentral_copies(name)
+    copies = _nikshbridge_copies(name)
     if setting:
         copies = [(setting, "setting")] + [c for c in copies if not _same_path(c[0], setting)]
     if copies:
@@ -547,7 +547,7 @@ def _log_fallback(name: str, path: str, source: str) -> None:
     _FALLBACK_LOGGED.add(key)
     _log.warning(
         "NikShBridge has no %s of its own yet; using %s (%s). NikShBridge does not keep that "
-        "copy up to date: 'adbcentral update %s' installs its own, which is used from then on.",
+        "copy up to date: 'nikshbridge adb update %s' installs its own, which is used from then on.",
         name, path, SOURCE_TEXT.get(source, source), name,
     )
 
@@ -633,7 +633,7 @@ _NOTES_LOGGED: set = set()
 def _fingerprint(name: str, setting: str | None) -> tuple:
     """What a choice depends on that can change on disk: NikShBridge's own copies
     and the Settings path's file, each with its size and time."""
-    paths = [p for p, _s in _adbcentral_copies(name)]
+    paths = [p for p, _s in _nikshbridge_copies(name)]
     hit = _path_candidate(name, setting) if setting else None
     if hit:
         paths.append(hit)
@@ -720,7 +720,7 @@ def locate(name: str, explicit: str | None = None) -> dict:
     ``{"path", "source", "configured", "error", "note", "pinned"}``.
 
     *source* is a key of :data:`SOURCE_TEXT` (``"env"``, ``"setting"``,
-    ``"winget"``, ``"adbcentral"``, ``"path"`` …).  *error* says why a path set on
+    ``"winget"``, ``"nikshbridge"``, ``"path"`` …).  *error* says why a path set on
     purpose is not used (``path`` is None then); *note* why the Settings path
     does not run: it names nothing, or another copy is newer.  *pinned* is
     True for a copy that runs because it was set on purpose (an explicit
@@ -732,7 +732,7 @@ def locate(name: str, explicit: str | None = None) -> dict:
 
 def resolved() -> dict:
     """The adb and scrcpy NikShBridge runs, for a program that holds it and
-    wants one adb for everything (``adbcentral tools --json`` prints it):
+    wants one adb for everything (``nikshbridge adb tools --json`` prints it):
     ``{"adb": {"path", "version", "source", "error"}, "scrcpy": {…}}``.
 
     The GUI's order, read now (no NikShBridge window needs to run):
@@ -772,7 +772,7 @@ def all_copies(name: str) -> list:
         add(path, "winget")
     candidates = _managed_candidates(name)
     for path in candidates[:1]:
-        add(path, "adbcentral")
+        add(path, "nikshbridge")
     for path in candidates[1:] + _winget_scrcpy_adb(name):
         add(path, "scrcpy-adb")
     for path in _bundled_candidates(name):
@@ -797,8 +797,8 @@ def find_adb(explicit: str | None = None) -> str:
         return path
     raise ADBNotFoundError(
         "Could not find 'adb' (Android Platform-Tools).\n"
-        "  • Let NikShBridge fetch it for you:  adbcentral fetch-tools\n"
-        "    (or in Python:  from adbcentral import fetch_tools; fetch_tools())\n"
+        "  • Let NikShBridge fetch it for you:  nikshbridge adb fetch-tools\n"
+        "    (or in Python:  from nikshbridge.adb import fetch_tools; fetch_tools())\n"
         f"  • Or install it yourself: {ADB_DOWNLOAD}\n"
         "    then add platform-tools to your PATH, or pass adb_path=... in\n"
         "    ADBConfig (or set the NIKSHBRIDGE_ADB env var)."
@@ -813,7 +813,7 @@ def find_scrcpy(explicit: str | None = None) -> str:
         return path
     raise ADBNotFoundError(
         "Could not find 'scrcpy' (screen mirroring).\n"
-        "  • Let NikShBridge fetch it (Windows):  adbcentral fetch-tools\n"
+        "  • Let NikShBridge fetch it (Windows):  nikshbridge adb fetch-tools\n"
         f"  • Or install it: {SCRCPY_DOWNLOAD}\n"
         "    (Windows: winget install scrcpy  •  macOS: brew install scrcpy\n"
         "     Linux: apt install scrcpy)\n"
@@ -1490,7 +1490,7 @@ def _same_file(a: str, b: str) -> bool:
 def owned_adb_server(port: int = DEFAULT_ADB_SERVER_PORT) -> str | None:
     """The adb this process started the local server on *port* with, while that
     server is the one answering; None for a server it did not start (another
-    tool, a terminal, ``adbcentral serve``, one already running at launch, one
+    tool, a terminal, ``nikshbridge adb serve``, one already running at launch, one
     another program started while NikShBridge was starting its own) or one
     another adb has replaced since.  The GUI stops only this server on exit."""
     port = local_adb_port(port)
@@ -1661,7 +1661,7 @@ def describe_adb_server(adb_path: str | None, port: int = DEFAULT_ADB_SERVER_POR
 
 
 def diagnose() -> dict:
-    """Report what tooling is available, for a pre-flight / `adbcentral doctor`.
+    """Report what tooling is available, for a pre-flight / `nikshbridge adb doctor`.
 
     ``adb_error`` / ``scrcpy_error`` say why a path set on purpose
     (``NIKSHBRIDGE_ADB`` / ``NIKSHBRIDGE_SCRCPY``) is not used: that path is to be

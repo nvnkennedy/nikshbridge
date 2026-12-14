@@ -89,7 +89,7 @@ def test_a_host_that_cannot_download_gets_the_wheel_from_here(host, monkeypatch,
     assert any(line.startswith("[INFO] lab-pc: ") and "sent from this PC" in line for line in lines)
     installs = [call for call in _calls(folder) if call.startswith("-m pip install")]
     assert len(installs) == 2 and "--no-index" in installs[1]
-    assert not (folder / "adbcentral_deploy").exists()  # nothing is left behind
+    assert not (folder / "nikshbridge_deploy").exists()  # nothing is left behind
 
 
 @windows_only
@@ -104,7 +104,7 @@ def test_without_a_wheel_to_send_the_host_is_told_plainly(host, monkeypatch):  #
         (folder / name).write_text("")
     ok, lines = deploy(update=True)
     assert not ok
-    assert "NikShBridge is not on that PC" in lines[-1] and "pip install adbcentral" in lines[-1]
+    assert "NikShBridge is not on that PC" in lines[-1] and "pip install nikshbridge" in lines[-1]
     assert not any("serve" in call for call in _calls(folder))
 
 
@@ -120,7 +120,7 @@ def test_without_a_wheel_to_send_an_older_one_there_still_serves(host, monkeypat
 
 
 @windows_only
-def test_no_update_on_a_host_without_adbcentral_is_said(host):  # noqa: F811
+def test_no_update_on_a_host_without_nikshbridge_is_said(host):  # noqa: F811
     folder, deploy = host
     (folder / "no-adbcentral").write_text("")
     ok, lines = deploy(update=False)
@@ -130,10 +130,10 @@ def test_no_update_on_a_host_without_adbcentral_is_said(host):  # noqa: F811
 def test_this_pcs_own_copy_is_packed_as_a_wheel(tmp_path, monkeypatch):
     """An installed NikShBridge needs no internet to hand itself on."""
     package = tmp_path / "site"
-    (package / "adbcentral" / "__pycache__").mkdir(parents=True)
-    (package / "adbcentral" / "__init__.py").write_text('__version__ = "6.1.0"\n')
-    (package / "adbcentral" / "__pycache__" / "x.pyc").write_bytes(b"x")
-    info = package / "adbcentral-6.1.0.dist-info"
+    (package / "nikshbridge" / "__pycache__").mkdir(parents=True)
+    (package / "nikshbridge" / "__init__.py").write_text('__version__ = "6.1.0"\n')
+    (package / "nikshbridge" / "__pycache__" / "x.pyc").write_bytes(b"x")
+    info = package / "nikshbridge-6.1.0.dist-info"
     info.mkdir()
     (info / "METADATA").write_text("Metadata-Version: 2.1\nName: adbcentral\nVersion: 6.1.0\n")
     (info / "WHEEL").write_text("Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
@@ -147,16 +147,16 @@ def test_this_pcs_own_copy_is_packed_as_a_wheel(tmp_path, monkeypatch):
     data = _REAL_OWN_WHEEL("6.1.0")
     with zipfile.ZipFile(io.BytesIO(data)) as wheel:
         assert sorted(wheel.namelist()) == [
-            "adbcentral-6.1.0.dist-info/METADATA", "adbcentral-6.1.0.dist-info/RECORD",
-            "adbcentral-6.1.0.dist-info/WHEEL", "adbcentral/__init__.py"]
-        assert "adbcentral/__init__.py,sha256=" in wheel.read("adbcentral-6.1.0.dist-info/RECORD").decode()
-    wheel = tmp_path / "adbcentral-6.1.0-py3-none-any.whl"
+            "nikshbridge-6.1.0.dist-info/METADATA", "nikshbridge-6.1.0.dist-info/RECORD",
+            "nikshbridge-6.1.0.dist-info/WHEEL", "adbcentral/__init__.py"]
+        assert "adbcentral/__init__.py,sha256=" in wheel.read("nikshbridge-6.1.0.dist-info/RECORD").decode()
+    wheel = tmp_path / "nikshbridge-6.1.0-py3-none-any.whl"
     wheel.write_bytes(data)
     target = tmp_path / "there"
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-index", "--no-deps",
                     "--disable-pip-version-check", "--target", str(target), str(wheel)],
                    check=True, timeout=120)
-    assert (target / "adbcentral" / "__init__.py").read_text() == '__version__ = "6.1.0"\n'
+    assert (target / "nikshbridge" / "__init__.py").read_text() == '__version__ = "6.1.0"\n'
 
 
 def test_a_copy_that_is_no_installed_package_downloads_the_wheel(monkeypatch):

@@ -1,6 +1,6 @@
 """What the SYSTEM startup task runs is the administrators' alone to change.
 
-``adbcentral serve --startup-task`` pinned the adb it found into the task, which
+``nikshbridge adb serve --startup-task`` pinned the adb it found into the task, which
 is the one in ``~/.adbcentral/tools``: any program of that user could replace
 the file and run as SYSTEM from the next start on.  The task now gets a copy
 under Program Files, and says so when the Python it runs is open to accounts
@@ -67,7 +67,7 @@ def _task_command(world):
 
 def test_the_task_runs_a_copy_of_adb_only_administrators_can_change(pc):
     assert devices.install_serve_task(port=5037, ready_timeout=1.0) == devices._SERVE_TASK
-    folder = os.path.join(pc.program_files, "ADBCentral", "adb")
+    folder = os.path.join(pc.program_files, "NikShBridge", "adb")
     assert f'--adb-path "{os.path.join(folder, "adb.exe")}"' in _task_command(pc)
     assert pc.adb not in _task_command(pc)
     for name in tools.ADB_WINDOWS_FILES:  # the DLLs adb loads go with it
@@ -80,7 +80,7 @@ def test_installing_again_brings_the_copy_up_to_date(pc):
     with open(pc.adb, "w") as fh:
         fh.write("adb.exe 37.0.1")  # a tools update since
     devices.install_serve_task(port=5037, ready_timeout=1.0)
-    folder = os.path.join(pc.program_files, "ADBCentral", "adb")
+    folder = os.path.join(pc.program_files, "NikShBridge", "adb")
     with open(os.path.join(folder, "adb.exe")) as fh:
         assert fh.read() == "adb.exe 37.0.1"
     assert sorted(os.listdir(folder)) == sorted(tools.ADB_WINDOWS_FILES)  # nothing left aside
@@ -90,7 +90,7 @@ def test_an_adb_only_administrators_can_change_is_pinned_where_it_is(pc):
     pc.open_to_others = []
     devices.install_serve_task(port=5037, ready_timeout=1.0)
     assert f'--adb-path "{pc.adb}"' in _task_command(pc)
-    assert not os.path.exists(os.path.join(pc.program_files, "ADBCentral"))
+    assert not os.path.exists(os.path.join(pc.program_files, "NikShBridge"))
 
 
 def test_no_task_is_made_when_adb_cannot_be_put_out_of_reach(pc):
@@ -98,19 +98,19 @@ def test_no_task_is_made_when_adb_cannot_be_put_out_of_reach(pc):
     with pytest.raises(RuntimeError, match="administrator"):
         devices.install_serve_task(port=5037, ready_timeout=1.0)
     assert not any("/create" in cmd for cmd in pc.commands)
-    assert not os.path.exists(os.path.join(pc.program_files, "ADBCentral", "adb", "adb.exe"))
+    assert not os.path.exists(os.path.join(pc.program_files, "NikShBridge", "adb", "adb.exe"))
 
 
 def test_a_python_others_can_change_is_named(pc, caplog):
     pc.python = os.path.join(os.path.dirname(pc.adb), "pythonw.exe")  # in the user's profile
-    with caplog.at_level(logging.WARNING, logger="adbcentral.devices"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.devices"):
         assert devices.install_serve_task(port=5037, ready_timeout=1.0) == devices._SERVE_TASK
     warning = next(r.getMessage() for r in caplog.records if "SYSTEM" in r.getMessage())
     assert pc.python in warning and "for all users" in warning
 
 
 def test_a_python_only_administrators_can_change_is_not_warned_about(pc, caplog):
-    with caplog.at_level(logging.WARNING, logger="adbcentral.devices"):
+    with caplog.at_level(logging.WARNING, logger="nikshbridge.adb.devices"):
         devices.install_serve_task(port=5037, ready_timeout=1.0)
     assert not [r for r in caplog.records if "SYSTEM" in r.getMessage()]
 

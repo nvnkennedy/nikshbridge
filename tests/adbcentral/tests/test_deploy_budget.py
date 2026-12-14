@@ -2,7 +2,7 @@
 
 When it ran out, every host not yet reported was called skipped, including
 one still being deployed (which could still end up sharing its devices) and
-one that had already finished; and `adbcentral deploy-serve` then sat, after
+one that had already finished; and `nikshbridge adb deploy-serve` then sat, after
 printing its summary, until the WinRM calls still running timed out.
 """
 import threading

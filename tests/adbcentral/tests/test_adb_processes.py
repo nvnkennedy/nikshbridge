@@ -138,7 +138,7 @@ def _probe_output(*, prompt="2000|shell|V2318", characteristics="default",
     lines = [mark("prompt"), prompt, mark("props")]
     lines += [f"[{key}]: [{props[key]}]" for key in _DeviceProbe.PROPS]
     lines += [mark("kind")] + [f"feature:{f}" for f in features]
-    lines += ["__adbcentral_ch__", characteristics, "__adbcentral_wm__", wm]
+    lines += ["__nikshbridge_ch__", characteristics, "__nikshbridge_wm__", wm]
     lines += [mark("displays"), displays, mark("end")]
     return ("\r\n".join(lines) + "\r\n").encode()
 

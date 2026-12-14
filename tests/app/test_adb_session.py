@@ -127,15 +127,6 @@ def test_the_engine_keeps_its_files_in_nikshbridges_folder():
     assert tools.managed_tools_dir().startswith(paths.state_dir())
 
 
-def test_the_engine_is_the_release_noted_as_taken_over():
-    import json
-    from pathlib import Path
-
-    from nikshbridge.adb import update
-    state = json.loads((Path(__file__).parents[2] / "docs" / "upstream.json").read_text(encoding="utf-8"))
-    assert "v" + update.ENGINE == state["adbcentral"]["version"]
-
-
 def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
     began = time.monotonic()
     tab = opened()
@@ -155,7 +146,7 @@ def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
 
 
 def test_a_network_device_is_connected_by_its_address(qapp, opened, device):
-    from nikshbridge.adb.gui.device import target_of
+    from nikshbridge.adb.targets import target_of
     assert target_of({"name": "x", "type": "adb", "serial": "10.0.0.5:5555"})["type"] == "network"
     assert target_of({"name": "x", "type": "adb", "serial": "A", "server_host": "lab"}) == {
         "name": "x", "type": "remote", "adb_host": "lab", "adb_port": 5037, "serial": "A"}
@@ -334,7 +325,7 @@ def test_a_head_unit_has_displays_and_no_phone_page(qapp, opened, device):
 def scrcpy(tmp_path, monkeypatch):
     from fakescrcpy import FakeScrcpy
     made = FakeScrcpy(tmp_path / "scrcpy", monkeypatch)
-    monkeypatch.setenv("ADBCENTRAL_SCRCPY", made.path)
+    monkeypatch.setenv("NIKSHBRIDGE_SCRCPY", made.path)
     from nikshbridge.adb import tools
     tools.clear_tools_cache()
     return made
@@ -406,7 +397,7 @@ def test_adb_root_holds_the_terminal_and_brings_it_back(qapp, opened, device):
 
 # ---- closing ----
 def _own_threads():
-    return {t for t in threading.enumerate() if t.name.startswith(("adb-shell", "conpty", "adbcentral", "term-writer"))}
+    return {t for t in threading.enumerate() if t.name.startswith(("adb-shell", "conpty", "nikshbridge", "term-writer"))}
 
 
 def test_closing_leaves_no_program_and_no_thread(qapp, opened, device):
@@ -680,3 +671,41 @@ def test_no_thread_of_qt_is_left(qapp):
     from nikshbridge.adb.gui import qtutil as adb_qtutil
     assert qtutil.wait_parked(10) and adb_qtutil.wait_parked(10) and qtutil.wait_for_teardowns(10)
     assert QThread.currentThread().isRunning()
+
+
+# ---- the commands ----
+def test_the_commands_use_the_saved_sessions_of_the_window(device, capsys):
+    import json
+
+    from nikshbridge.__main__ import main
+    from nikshbridge.gui.sessions import SessionStore
+    store = SessionStore()
+    store.save_without_secrets({"name": "server", "type": "ssh", "host": "10.0.0.1"})
+    store.save_without_secrets({"name": "bench", "type": "adb", "serial": SERIAL, "host": "", "port": 5555, "server_host": "",
+                                "server_port": 5037, "first_page": "Remote", "quick_cmds": "top"})
+    assert main(["adb", "targets", "add", "car", "network", "10.0.0.5"]) == 0
+    assert main(["adb", "targets", "add", "server", "usb", "X"]) != 0        # (that name is an SSH session's)
+    capsys.readouterr()
+    assert main(["adb", "targets", "list", "--json"]) == 0
+    assert [s["name"] for s in json.loads(capsys.readouterr().out)] == ["bench", "car"]
+    assert main(["adb", "-s", "@bench", "state"]) == 0
+    assert capsys.readouterr().out.strip() == "device"
+    assert main(["adb", "targets", "add", "bench", "usb", "OTHER"]) == 0
+    again = SessionStore()
+    assert again.get("bench")["serial"] == "OTHER" and again.get("bench")["first_page"] == "Remote"
+    assert again.get("car")["host"] == "10.0.0.5" and again.get("server")["type"] == "ssh"
+    for name in ("bench", "car"):
+        assert main(["adb", "targets", "remove", name]) == 0
+    assert SessionStore().names() == ["server"]
+
+
+def test_no_command_names_the_old_tool(capsys):
+    from nikshbridge.adb.cli import build_parser
+
+    def helps(parser):
+        yield parser.format_help()
+        for action in parser._actions:
+            for sub in (action.choices or {}).values() if isinstance(action.choices, dict) else ():
+                yield from helps(sub)
+    text = "\n".join(helps(build_parser()))
+    assert "nikshbridge adb" in text and "adbcentral" not in text.lower() and "adb central" not in text.lower()

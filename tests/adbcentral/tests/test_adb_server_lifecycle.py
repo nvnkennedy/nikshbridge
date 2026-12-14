@@ -450,7 +450,7 @@ def _fake_platform_tools_download(monkeypatch, tmp_path, order, *, shared):
 
 
 def test_a_tools_upgrade_brings_a_shared_server_back(monkeypatch, tmp_path):
-    """`adbcentral serve` machines lost this PC's devices after every adb update."""
+    """`nikshbridge adb serve` machines lost this PC's devices after every adb update."""
     order = []
     adb = _fake_platform_tools_download(monkeypatch, tmp_path, order, shared=True)
     monkeypatch.setattr(devices, "restart_shared_server",
@@ -548,7 +548,7 @@ def test_sharing_comes_back_as_this_user_without_the_task(monkeypatch):
 # --------------------------------------------------------------------------- #
 # the GUI's adb, and its one pre-warm (no PyQt needed)
 # --------------------------------------------------------------------------- #
-def test_gui_adb_path_honours_adbcentral_adb_like_find_adb(monkeypatch, tmp_path):
+def test_gui_adb_path_honours_nikshbridge_adb_like_find_adb(monkeypatch, tmp_path):
     """The GUI ignored NIKSHBRIDGE_ADB once the managed copy existed, while the
     CLI honoured it: two adbs restarting each other's server."""
     from adbcentral.gui import adb_path, settings
@@ -563,8 +563,8 @@ def test_gui_adb_path_honours_adbcentral_adb_like_find_adb(monkeypatch, tmp_path
     monkeypatch.setattr(settings, "get", lambda key, default=None: configured.get(key, default))
     monkeypatch.setattr(toolsdl, "managed_adb", lambda: str(paths["managed"]))
     # NikShBridge's own copy (6.7.0: it competes with the Settings one by release)
-    monkeypatch.setattr(tools, "_adbcentral_copies",
-                        lambda name: [(str(paths["managed"]), "adbcentral")] if name == "adb" else [])
+    monkeypatch.setattr(tools, "_nikshbridge_copies",
+                        lambda name: [(str(paths["managed"]), "nikshbridge")] if name == "adb" else [])
     tools.clear_tools_cache()
 
     monkeypatch.setenv("NIKSHBRIDGE_ADB", str(paths["env"]))
@@ -579,7 +579,7 @@ def test_gui_adb_path_honours_adbcentral_adb_like_find_adb(monkeypatch, tmp_path
 
 
 def test_the_gui_prewarm_runs_once_per_process(monkeypatch):
-    """`adbcentral-gui` and gui.app each started a pre-warm thread (12 s and
+    """`nikshbridge-gui` and gui.app each started a pre-warm thread (12 s and
     2.5 s), so every launch ran two."""
     from adbcentral import cli
     from adbcentral.gui import adb_path

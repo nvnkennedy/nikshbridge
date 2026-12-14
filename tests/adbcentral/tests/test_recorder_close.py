@@ -44,7 +44,7 @@ def test_a_recording_without_a_window_to_close_gets_its_whole_timeout(qapp, monk
 
     monkeypatch.setattr(mp, "_post_close", lambda title, hwnd=None: False)
     session = _Session()
-    worker = mp._RecWaitThread(session, window_title="adbcentral-record")
+    worker = mp._RecWaitThread(session, window_title="nikshbridge-record")
     finished = []
     worker.done.connect(finished.append)
     worker.run()
@@ -53,7 +53,7 @@ def test_a_recording_without_a_window_to_close_gets_its_whole_timeout(qapp, monk
     assert finished == [True]
 
     viewer = _Session()  # a plain screen keeps its short close
-    mp._MirrorStopThread(viewer, window_title="adbcentral-embed").run()
+    mp._MirrorStopThread(viewer, window_title="nikshbridge-embed").run()
     assert viewer.stop_calls == [{"timeout": mp._MirrorStopThread.CLOSE_TIMEOUT}]
 
 
@@ -62,11 +62,11 @@ def test_a_close_that_did_not_finish_in_time_stops_with_the_same_timeout(qapp, m
 
     monkeypatch.setattr(mp, "_post_close", lambda title, hwnd=None: True)  # WM_CLOSE sent
     session = _Session()  # ...but scrcpy is still writing when the wait ends
-    mp._RecWaitThread(session, window_title="adbcentral-record").run()
+    mp._RecWaitThread(session, window_title="nikshbridge-record").run()
     assert session.stop_calls == [{"timeout": mp._RecWaitThread.CLOSE_TIMEOUT}]
 
     clean = _Session(exits_on_close=True)
-    mp._RecWaitThread(clean, window_title="adbcentral-record").run()
+    mp._RecWaitThread(clean, window_title="nikshbridge-record").run()
     assert clean.stop_calls == []  # it closed: nothing more to do
 
 

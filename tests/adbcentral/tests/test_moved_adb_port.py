@@ -3,7 +3,7 @@
 ``ANDROID_ADB_SERVER_PORT`` (adb's own variable) moves the default 5037, and
 ``tools.local_adb_port`` now makes NikShBridge's probes, its server start and
 ``start_shared_server`` follow it, as does the main window's Share.  Two
-callers were left on 5037: ``adbcentral serve`` and the Connect dialog's share
+callers were left on 5037: ``nikshbridge adb serve`` and the Connect dialog's share
 opened the firewall (and ``serve --status`` reported) for 5037, so other
 machines could not reach the moved server; and a device tab whose server did
 not come up said "port 5037" while it had waited on the moved one.

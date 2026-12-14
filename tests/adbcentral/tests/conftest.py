@@ -20,7 +20,7 @@ atexit.register(shutil.rmtree, _TEST_HOME, ignore_errors=True)
 os.environ["HOME"] = os.environ["USERPROFILE"] = _TEST_HOME
 os.environ["NIKSHBRIDGE_HOME"] = os.path.join(_TEST_HOME, ".nikshbridge")
 # No download: one on a worker thread outlived its test, and Qt crashed the run. Tests of it switch it on again.
-os.environ["ADBCENTRAL_AUTO_FETCH"] = "0"
+os.environ["NIKSHBRIDGE_AUTO_FETCH"] = "0"
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
@@ -73,6 +73,8 @@ def _as_the_old_tool_has_it():
         def _cache(self, value):
             program.reload()
 
+        _unreadable = None
+
     shim.__class__ = Settings
     try:
         from nikshbridge.adb.gui import device
@@ -115,7 +117,7 @@ class FakeAdb:
     stdout both accepted. Default: success with empty output.
 
     For ``adb shell`` it is the device's shell too: a command that ends with
-    the mark of a change that worked (``… && echo ADBCENTRAL_DONE``, see
+    the mark of a change that worked (``… && echo NIKSHBRIDGE_DONE``, see
     remotefs._marked) prints the mark after an answer whose return code is 0.
     With ``exit_status = False`` it is a device before Android 7: adb exits 0
     whatever the command did, and its errors arrive with its output.
@@ -209,8 +211,8 @@ def fake_adb(monkeypatch, tmp_path):
 
     dummy = tmp_path / ("adb.exe" if __import__("os").name == "nt" else "adb")
     dummy.write_text("")
-    monkeypatch.setenv("ADBCENTRAL_ADB", str(dummy))
-    monkeypatch.setenv("ADBCENTRAL_AUTO_FETCH", "0")  # never touch the network
+    monkeypatch.setenv("NIKSHBRIDGE_ADB", str(dummy))
+    monkeypatch.setenv("NIKSHBRIDGE_AUTO_FETCH", "0")  # never touch the network
 
     from adbcentral import adbproc
 

@@ -371,7 +371,7 @@ def watch():
 
 
 def seen() -> list:
-    """The devices as the engine has them (``adbcentral.Device``), [] while nothing watches."""
+    """The devices as the engine has them (``nikshbridge.adb.Device``), [] while nothing watches."""
     return list(_running._devices) if _running is not None else []
 
 
@@ -484,7 +484,7 @@ def sweep_histories() -> None:
     from ..config import user_path
     from .scrollback import forget_owners, history_owner, owner_running
     folder, cutoff, runs = user_path("logs"), time.time() - 3 * 86400, {}
-    for path in glob.glob(os.path.join(folder, "adbcentral-*.log")):
+    for path in glob.glob(os.path.join(folder, "nikshbridge-*.log")):
         owner = history_owner(path)
         if owner is not None and runs.setdefault(owner, owner_running(folder, owner)):
             continue

@@ -128,7 +128,7 @@ def logged(caplog):
     """Every line the handler logs: its log_callback and the adbcentral logger
     (what the GUI's log panel and its log file receive)."""
     lines = []
-    caplog.set_level(logging.DEBUG, logger="adbcentral")
+    caplog.set_level(logging.DEBUG, logger="nikshbridge")
 
     def collected():
         return "\n".join(lines + [record.getMessage() for record in caplog.records])

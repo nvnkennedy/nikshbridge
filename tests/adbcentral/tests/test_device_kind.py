@@ -5,7 +5,7 @@ from adbcentral import ADBConfig, ADBHandler
 
 def _output(features=(), characteristics="default", wm="Physical size: 1080x2400"):
     lines = [f"feature:{name}" for name in features]
-    return "\n".join(lines + ["__adbcentral_ch__", characteristics, "__adbcentral_wm__", wm])
+    return "\n".join(lines + ["__nikshbridge_ch__", characteristics, "__nikshbridge_wm__", wm])
 
 
 def test_android_automotive_is_detected_from_the_feature():

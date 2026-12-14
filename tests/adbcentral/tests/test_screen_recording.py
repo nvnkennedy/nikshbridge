@@ -118,7 +118,7 @@ def test_a_recorder_the_program_exits_under_is_ended_and_its_files_removed(monke
     assert recorder.ends.is_set()
     assert len(at_exit) == 1 and at_exit[0][:3] == ["shell", "rm", "-f"]
     cleanup = " ".join(at_exit[0])
-    assert "adbcentral_rec_" in cleanup and "adbcentral_screenrecord_" in cleanup
+    assert "nikshbridge_rec_" in cleanup and "nikshbridge_screenrecord_" in cleanup
 
 
 def test_no_clean_up_at_exit_starts_an_adb_server_again(monkeypatch, tmp_path):
@@ -284,9 +284,9 @@ def test_a_clip_that_could_not_be_pulled_stays_on_the_device(monkeypatch, tmp_pa
 
     h._transfer = transfer
     with pytest.raises(ADBTransferError, match="no space"):
-        h._save_clip(core._Clip("/sdcard/adbcentral_rec_1.mp4", False), str(tmp_path / "c.mp4"))
+        h._save_clip(core._Clip("/sdcard/nikshbridge_rec_1.mp4", False), str(tmp_path / "c.mp4"))
     assert not any("rm" in a for a in removed)
-    assert any("remains on the device at /sdcard/adbcentral_rec_1.mp4" in line for line in logged)
+    assert any("remains on the device at /sdcard/nikshbridge_rec_1.mp4" in line for line in logged)
 
 
 # --------------------------------------------------------------------------- #
@@ -320,7 +320,7 @@ def test_a_recording_into_a_folder_is_saved_there_under_a_name_of_its_time(monke
     assert re.fullmatch(r"recording-\d{8}-\d{6}\.mp4", os.path.basename(saved))
     assert os.listdir(videos) == [os.path.basename(saved)]  # and nothing under a device name
     # saved: the device's copy goes
-    assert commands[-1][:3] == ["shell", "rm", "-f"] and "adbcentral_rec_" in commands[-1][3]
+    assert commands[-1][:3] == ["shell", "rm", "-f"] and "nikshbridge_rec_" in commands[-1][3]
 
 
 def test_a_path_that_ends_in_a_separator_is_a_folder_too(monkeypatch, tmp_path):
@@ -455,7 +455,7 @@ def test_a_first_part_that_fails_leaves_no_file_in_the_folder(fake_adb, tmp_path
 
 
 def test_a_name_still_held_when_the_program_exits_is_given_back(fake_adb, tmp_path, monkeypatch):
-    """A second Ctrl+C ends ``adbcentral record FOLDER`` under its recording:
+    """A second Ctrl+C ends ``nikshbridge adb record FOLDER`` under its recording:
     the empty file that held the name stayed in the folder."""
     monkeypatch.setattr(core, "_TRACKED", {})
     monkeypatch.setattr(core, "_HELD_NAMES", set())

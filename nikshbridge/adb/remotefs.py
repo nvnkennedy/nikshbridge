@@ -141,7 +141,7 @@ def _copy_decision(source: str, target: str, info, folder: str, taken=None):
     never merges into a folder of its name (``link/.`` would copy what the link
     points to instead) - a name already taken there is refused.
 
-    The Files tab's Paste and :meth:`ADBHandler.copy` (``adbcentral cp``) both
+    The Files tab's Paste and :meth:`ADBHandler.copy` (``nikshbridge adb cp``) both
     decide with this, so the two never disagree about what may be copied."""
     kind, is_link, resolved = info[source]
     if kind == "n":
@@ -183,7 +183,7 @@ def _rename_check_cmd(src: str, dst: str) -> str:
 # Android 11 says "Unknown option 'T'", busybox "invalid option").
 _NO_T_OPTION = '*"nknown option"*|*"nvalid option"*|*"llegal option"*'
 
-_RENAME_TEMP = ".adbcentral-rename"
+_RENAME_TEMP = ".nikshbridge-rename"
 
 
 def _rename_temp(dst: str) -> str:

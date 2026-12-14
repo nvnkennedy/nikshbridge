@@ -117,7 +117,7 @@ def test_failed_embed_does_not_keep_a_child_handle(app, monkeypatch):
         panel._rescue_offscreen = lambda hwnd=None: rescued.append(hwnd) or False
         panel._scrcpy = _Session()
         panel._embed_on = True
-        panel._win_title = "adbcentral-embed-test"
+        panel._win_title = "nikshbridge-embed-test"
         panel._win_first_seen = time.time() - 5
         panel.container.resize(400, 300)
         panel._embed_timer = QTimer(panel)
@@ -738,8 +738,8 @@ def test_a_burst_of_failures_updates_one_toast_in_place(app, monkeypatch):
     try:
         for i in range(10):
             MainWindow._log(fake, f"[ERROR] share devices: host {i} refused")
-            assert host._adbcentral_error_toast.message == f"share devices: host {i} refused"
-        error = host._adbcentral_error_toast
+            assert host._nikshbridge_error_toast.message == f"share devices: host {i} refused"
+        error = host._nikshbridge_error_toast
         assert error.title.text() == "Error (10)"
         assert beeps == [1]
         assert len(status) == 10  # every failure also reaches the log + status bar
@@ -747,7 +747,7 @@ def test_a_burst_of_failures_updates_one_toast_in_place(app, monkeypatch):
         # Another severity right away is shown too, in the one activity toast:
         # "Wi-Fi on" then "Bluetooth off" both appear, in place.
         MainWindow._log(fake, "[OK] Wi-Fi on")
-        activity = host._adbcentral_activity_toast
+        activity = host._nikshbridge_activity_toast
         assert activity.message == activity.text.text() == "Wi-Fi on"
         MainWindow._log(fake, "[INFO] Bluetooth off")
         assert activity.message == activity.text.text() == "Bluetooth off"
@@ -755,8 +755,8 @@ def test_a_burst_of_failures_updates_one_toast_in_place(app, monkeypatch):
         assert not activity.isHidden() and not error.isHidden()
         assert beeps == [1]  # updating a visible error toast never beeps again
     finally:
-        for toast in (getattr(host, "_adbcentral_error_toast", None),
-                      getattr(host, "_adbcentral_activity_toast", None)):
+        for toast in (getattr(host, "_nikshbridge_error_toast", None),
+                      getattr(host, "_nikshbridge_activity_toast", None)):
             if toast is not None:
                 toast.hide()
         host.deleteLater()

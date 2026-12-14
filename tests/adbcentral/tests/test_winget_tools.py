@@ -481,7 +481,7 @@ def _repo_text(*parts):
 
 
 @pytest.mark.parametrize("parts", [
-    ("adbcentral-gui.spec",),
+    ("nikshbridge-gui.spec",),
     ("scripts", "build_exe.py"),
     (".github", "workflows", "release.yml"),
 ])

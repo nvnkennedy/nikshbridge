@@ -55,7 +55,7 @@ def _scrollback(limit=None):
 def _history_files():
     from adbcentral.gui import scrollback as sb_mod
 
-    return glob.glob(os.path.join(sb_mod.user_path("logs"), "adbcentral-*.log"))
+    return glob.glob(os.path.join(sb_mod.user_path("logs"), "nikshbridge-*.log"))
 
 
 def _lines(count, width=40):

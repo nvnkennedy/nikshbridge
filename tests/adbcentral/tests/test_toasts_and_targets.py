@@ -60,7 +60,7 @@ def host(qapp, monkeypatch):
     window.beeps = beeps
     qapp.processEvents()
     yield window
-    for name in ("_adbcentral_error_toast", "_adbcentral_activity_toast"):
+    for name in ("_nikshbridge_error_toast", "_nikshbridge_activity_toast"):
         toast = getattr(window, name, None)
         if toast is not None:
             toast.hide()
@@ -146,7 +146,7 @@ def _show_activity(qapp, host, message, **kwargs):
     over from the previous message."""
     from adbcentral.gui import fileutil
 
-    previous = getattr(host, "_adbcentral_activity_toast", None)
+    previous = getattr(host, "_nikshbridge_activity_toast", None)
     if previous is not None:
         previous.hide()
     toast = fileutil.activity_toast(host, message, **kwargs)
@@ -193,10 +193,10 @@ def test_two_quick_messages_both_reach_the_one_activity_toast(qapp, host):
     status = []
     fake = _fake_window(host, status)
     MainWindow._log(fake, "[OK] Wi-Fi on")
-    toast = host._adbcentral_activity_toast
+    toast = host._nikshbridge_activity_toast
     assert toast.text.text() == "Wi-Fi on" and not toast.isHidden()
     MainWindow._log(fake, "[OK] Bluetooth off")
-    assert host._adbcentral_activity_toast is toast
+    assert host._nikshbridge_activity_toast is toast
     assert toast.text.text() == "Bluetooth off" and not toast.isHidden()
     assert len(host.findChildren(QFrame, "activityToast")) == 1
     assert status == ["Wi-Fi on", "Bluetooth off"]
@@ -210,7 +210,7 @@ def test_a_burst_of_errors_is_one_counted_toast_and_one_beep(qapp, host):
     fake = _fake_window(host)
     for index in range(5):
         MainWindow._log(fake, f"[ERROR] adb pull failed: file {index}")
-    toast = host._adbcentral_error_toast
+    toast = host._nikshbridge_error_toast
     assert len(host.findChildren(QFrame, "errorToast")) == 1
     assert toast.title.text() == "Error (5)"
     assert toast.text.text() == toast.message == "adb pull failed: file 4"
@@ -226,12 +226,12 @@ def test_silent_with_the_log_open_mutes_the_popups(qapp, host):
     status = []
     MainWindow._log(_fake_window(host, status, dock_visible=True, silent=True), "[OK] Wi-Fi on")
     MainWindow._log(_fake_window(host, status, dock_visible=True, silent=True), "[ERROR] boom")
-    assert getattr(host, "_adbcentral_activity_toast", None) is None
-    assert getattr(host, "_adbcentral_error_toast", None) is None
+    assert getattr(host, "_nikshbridge_activity_toast", None) is None
+    assert getattr(host, "_nikshbridge_error_toast", None) is None
     assert status == ["Wi-Fi on", "Error: boom"]
     # Silent only applies while the log is on screen.
     MainWindow._log(_fake_window(host, status, dock_visible=False, silent=True), "[OK] Wi-Fi off")
-    assert host._adbcentral_activity_toast.text.text() == "Wi-Fi off"
+    assert host._nikshbridge_activity_toast.text.text() == "Wi-Fi off"
 
 
 # --------------------------------------------------------------------------- #
@@ -310,7 +310,7 @@ def test_unbreakable_text_wraps_instead_of_being_cut_off(qapp, host, themed):
     from adbcentral.gui import fileutil
 
     themed("dark")
-    message = ("Saved C:\\Users\\jane\\Downloads\\adbcentral_INSTALL_FAILED_VERSION_DOWNGRADE_"
+    message = ("Saved C:\\Users\\jane\\Downloads\\nikshbridge_INSTALL_FAILED_VERSION_DOWNGRADE_"
                "com.example.application_20260916_101010_screenshot_with_a_long_name.png")
     toast = _show_activity(qapp, host, message, level="ok")
     assert toast.message == message
@@ -423,7 +423,7 @@ def test_saved_notification_error_and_activity_toasts_never_cover_each_other(qap
     fileutil.saved_toast(host, path, "logcat")
     fileutil.saved_toast(host, path.replace("logcat-", "bugreport-"), "bugreport")
     qapp.processEvents()
-    notes = [note for note in host._adbcentral_toasts if note.isVisible()]
+    notes = [note for note in host._nikshbridge_toasts if note.isVisible()]
     try:
         assert len(notes) == 2
         shown = [error, activity] + notes
@@ -786,7 +786,7 @@ def test_a_one_word_message_is_not_an_empty_toast(qapp, host, themed, line, text
     themed("dark")
     MainWindow._log(_fake_window(host), line)
     qapp.processEvents()
-    toast = host._adbcentral_activity_toast
+    toast = host._nikshbridge_activity_toast
     label = toast.text
     assert label.text() == text
     assert label.width() >= label.fontMetrics().horizontalAdvance(text)
@@ -804,7 +804,7 @@ def test_a_short_saved_path_is_not_squeezed(qapp, host, themed):
     path = os.sep.join(["C:", "Temp", "shot.png"])
     fileutil.saved_toast(host, path, "screenshot")
     qapp.processEvents()
-    note = host._adbcentral_toasts[-1]
+    note = host._nikshbridge_toasts[-1]
     try:
         body = next(label for label in note.findChildren(QLabel)
                     if label.objectName() == "notificationToastBody")
@@ -893,8 +893,8 @@ def test_log_trace_never_toasts(qapp, host):
     fake.log_panel = types.SimpleNamespace(append=lines.append)
     MainWindow._log_trace(fake, "[ERROR] connect_tcp failed: refused")
     assert lines == ["[ERROR] connect_tcp failed: refused"]
-    assert getattr(host, "_adbcentral_error_toast", None) is None
-    assert getattr(host, "_adbcentral_activity_toast", None) is None
+    assert getattr(host, "_nikshbridge_error_toast", None) is None
+    assert getattr(host, "_nikshbridge_activity_toast", None) is None
 
 
 def test_auto_save_does_not_bring_back_deleted_or_renamed_targets(qapp, target_files):
@@ -935,7 +935,7 @@ def test_a_fresh_warning_is_not_replaced_by_the_next_info(qapp, host, monkeypatc
     MainWindow._log(fake, "[WARNING] scrcpy: download failed: HTTP Error 404")
     MainWindow._log(fake, "Pulling 1 item(s) to the Downloads folder…")
     MainWindow._log(fake, "[OK] Tools ready: adb")
-    toast = host._adbcentral_activity_toast
+    toast = host._nikshbridge_activity_toast
     assert toast.message == "scrcpy: download failed: HTTP Error 404"
     assert status[-1] == "Tools ready: adb"  # the status bar is never held back
     QTest.qWait(600)
@@ -1010,7 +1010,7 @@ def test_copying_toast_text_never_includes_the_break_points(qapp, host, themed):
     themed("dark")
     sep = os.sep
     path = sep.join(["C:", "Users", "someone", "Downloads",
-                     "adbcentral_INSTALL_FAILED_VERSION_DOWNGRADE_com.example.application_"
+                     "nikshbridge_INSTALL_FAILED_VERSION_DOWNGRADE_com.example.application_"
                      "20260916_101010_screenshot_with_a_long_name_and_more.png"])
     message = "adb: failed to pull " + path
     error = fileutil.error_toast(host, message, action=lambda: None)
@@ -1020,7 +1020,7 @@ def test_copying_toast_text_never_includes_the_break_points(qapp, host, themed):
     assert _context_copy(qapp, error.text, select_all=False) == message
     fileutil.saved_toast(host, path, "screenshot")
     qapp.processEvents()
-    note = host._adbcentral_toasts[-1]
+    note = host._nikshbridge_toasts[-1]
     try:
         body = next(label for label in note.findChildren(QLabel)
                     if label.objectName() == "notificationToastBody")
@@ -1142,7 +1142,7 @@ def test_sustained_errors_beep_once_per_appearance(qapp, host, monkeypatch):
     for index in range(12):
         fileutil.error_toast(host, f"connect_tcp failed: attempt {index}", action=lambda: None)
     assert host.beeps == [1]
-    host._adbcentral_error_toast.hide()
+    host._nikshbridge_error_toast.hide()
     fileutil.error_toast(host, "connect_tcp failed again", action=lambda: None)
     assert host.beeps == [1, 1]
 
@@ -1193,12 +1193,12 @@ def test_a_long_saved_name_is_shortened_and_its_path_stays_valid_markup(qapp, ho
 
     themed("dark")
     sep = os.sep
-    name = ("adbcentral_INSTALL_FAILED_VERSION_DOWNGRADE_com.example.application_20260916_101010_"
+    name = ("nikshbridge_INSTALL_FAILED_VERSION_DOWNGRADE_com.example.application_20260916_101010_"
             "screenshot_with_a_long_name_and_more_more_more.png")
     path = sep.join(["C:", "Users", "a&b <team>", "Downloads", name])
     fileutil.saved_toast(host, path, "screenshot")
     qapp.processEvents()
-    note = host._adbcentral_toasts[-1]
+    note = host._nikshbridge_toasts[-1]
     try:
         body = next(label for label in note.findChildren(QLabel)
                     if label.objectName() == "notificationToastBody")
@@ -1388,7 +1388,7 @@ def test_installing_an_apk_reports_the_install_not_the_package_count(qapp, host,
         panel._install()
         # the install and the quiet re-listing it asks for both run on workers
         assert _pump_until(qapp, lambda: panel._listed and not panel._listing)
-        toast = host._adbcentral_activity_toast
+        toast = host._nikshbridge_activity_toast
         assert "demo.apk" in toast.text.text()      # the install is what shows
         assert "packages" not in toast.text.text()  # not the refresh that followed
         assert traced == ["[OK] 1 packages"]        # the count is log-only
@@ -1410,19 +1410,19 @@ def test_copying_to_the_clipboard_confirms_it(qapp, host, themed):
     fileutil.copy_to_clipboard(host, "one\ntwo\nthree")
     qapp.processEvents()
     assert QApplication.clipboard().text() == "one\ntwo\nthree"
-    assert host._adbcentral_activity_toast.text.text() == "Copied 3 lines"
+    assert host._nikshbridge_activity_toast.text.text() == "Copied 3 lines"
 
     fileutil.copy_to_clipboard(host, "+441234", "the phone number")
     qapp.processEvents()
-    assert host._adbcentral_activity_toast.text.text() == "Copied the phone number"
+    assert host._nikshbridge_activity_toast.text.text() == "Copied the phone number"
 
     fileutil.copy_to_clipboard(host, "one line")
     qapp.processEvents()
-    assert host._adbcentral_activity_toast.text.text() == "Copied 1 line"
+    assert host._nikshbridge_activity_toast.text.text() == "Copied 1 line"
 
     fileutil.copy_to_clipboard(host, "")
     qapp.processEvents()
-    assert host._adbcentral_activity_toast.text.text() == "Nothing to copy"
+    assert host._nikshbridge_activity_toast.text.text() == "Nothing to copy"
 
 
 # --------------------------------------------------------------------------- #

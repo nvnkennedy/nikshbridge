@@ -39,11 +39,11 @@ def host(qapp, monkeypatch):
     window.show()
     qapp.processEvents()
     yield window
-    for name in ("_adbcentral_error_toast", "_adbcentral_activity_toast"):
+    for name in ("_nikshbridge_error_toast", "_nikshbridge_activity_toast"):
         toast = getattr(window, name, None)
         if toast is not None and fileutil._alive(toast):
             toast.hide()
-    for note in list(getattr(window, "_adbcentral_toasts", None) or ()):
+    for note in list(getattr(window, "_nikshbridge_toasts", None) or ()):
         if fileutil._alive(note):
             note.close()
     window.close()
@@ -104,7 +104,7 @@ def test_the_saved_card_names_the_file_its_folder_and_size(qapp, host, themed, t
     path = _saved_file(tmp_path)
     fileutil.saved_toast(host, path, "log")
     qapp.processEvents()
-    note = host._adbcentral_toasts[-1]
+    note = host._nikshbridge_toasts[-1]
     assert note.objectName() == "notificationToast" and note.isVisible()
     assert note.title.text() == "Log saved"
     assert note.body.text() == os.path.basename(path)          # the name, whole, on one line
@@ -133,7 +133,7 @@ def test_a_long_file_name_is_shortened_in_the_middle(qapp, host, themed, tmp_pat
     path = _saved_file(tmp_path, name, size=10, folder="a&b team")
     fileutil.saved_toast(host, path, "bugreport")
     qapp.processEvents()
-    note = host._adbcentral_toasts[-1]
+    note = host._nikshbridge_toasts[-1]
     shown = note.body.text()
     assert "…" in shown and shown != name
     head, tail = shown.split("…")
@@ -161,13 +161,13 @@ def test_the_saved_card_opens_shows_in_folder_and_copies_the_path(qapp, host, th
     def card():
         fileutil.saved_toast(host, path, "screenshot")
         qapp.processEvents()
-        return host._adbcentral_toasts[-1]
+        return host._nikshbridge_toasts[-1]
 
     note = card()
     _button(note, "Copy path").click()
     qapp.processEvents()
     assert QApplication.clipboard().text() == path
-    assert host._adbcentral_activity_toast.text.text() == "Copied the path"
+    assert host._nikshbridge_activity_toast.text.text() == "Copied the path"
     assert note.isVisible()                              # copying keeps the card up
     _button(note, "Open").click()
     qapp.processEvents()
@@ -215,7 +215,7 @@ def test_the_saved_card_counts_down_and_stands_still_while_pointed_at(qapp, host
     monkeypatch.setattr(fileutil, "_SAVED_DURATION_MS", 500)
     fileutil.saved_toast(host, _saved_file(tmp_path), "log")
     qapp.processEvents()
-    note = host._adbcentral_toasts[-1]
+    note = host._nikshbridge_toasts[-1]
     countdown = note.countdown
     assert countdown.state() == QAbstractAnimation.Running and countdown.duration() == 500
     # pointed at: the countdown stands still, the card stays
@@ -284,7 +284,7 @@ def test_no_toast_takes_the_keyboard_focus(qapp, host, themed, tmp_path):
 
     fileutil.saved_toast(host, _saved_file(tmp_path), "log")
     qapp.processEvents()
-    check(host._adbcentral_toasts[-1])
+    check(host._nikshbridge_toasts[-1])
     check(fileutil.error_toast(host, "adb: device offline", action=lambda: None))
     check(fileutil.activity_toast(host, "Pushing photo.jpg", detail="to /sdcard", progress=5,
                                   on_cancel=lambda: None, action_text="Show log",
@@ -482,8 +482,8 @@ def test_copying_from_a_toast_confirms_in_the_windows_toast(qapp, host, themed):
     _button(error, "Copy").click()
     qapp.processEvents()
     assert QApplication.clipboard().text() == "adb: device offline"
-    assert getattr(error, "_adbcentral_activity_toast", None) is None
-    activity = host._adbcentral_activity_toast
+    assert getattr(error, "_nikshbridge_activity_toast", None) is None
+    activity = host._nikshbridge_activity_toast
     assert activity.text.text() == "Copied 1 line" and activity.isVisible()
     assert not activity.geometry().intersects(error.geometry())
 
@@ -502,7 +502,7 @@ def test_cards_stack_without_overlapping_inside_the_work_area(qapp, host, themed
                                            detail="to Downloads · 3 of 12", progress=67,
                                            on_cancel=lambda: None)
         qapp.processEvents()
-        notes = [note for note in host._adbcentral_toasts if note.isVisible()]
+        notes = [note for note in host._nikshbridge_toasts if note.isVisible()]
         shown = [error, activity] + notes
         assert len(notes) == 2
         for index, toast in enumerate(shown):

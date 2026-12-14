@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-USER_AGENT = "adbcentral"
+USER_AGENT = "nikshbridge"
 
 
 class FetchError(Exception):
@@ -165,7 +165,7 @@ try {
 }
 $req = [Net.HttpWebRequest]::Create($env:NIKSHBRIDGE_FETCH_URL)
 $req.Method = $env:NIKSHBRIDGE_FETCH_METHOD
-$req.UserAgent = 'adbcentral'
+$req.UserAgent = 'nikshbridge'
 $req.AllowAutoRedirect = ($env:NIKSHBRIDGE_FETCH_FOLLOW -eq '1')
 $req.Timeout = [int]$env:NIKSHBRIDGE_FETCH_TIMEOUT_MS
 $req.ReadWriteTimeout = [int]$env:NIKSHBRIDGE_FETCH_TIMEOUT_MS
@@ -194,8 +194,8 @@ $names = @('Location', 'ETag', 'X-RateLimit-Remaining', 'X-RateLimit-Reset', 'Co
 $headers = @{}
 foreach ($n in $names) { if ($resp.Headers[$n]) { $headers[$n] = $resp.Headers[$n] } }
 try {
-  if ($proxy.IsBypassed($req.RequestUri)) { $headers['X-ADBCentral-Proxy'] = 'direct' }
-  else { $headers['X-ADBCentral-Proxy'] = $proxy.GetProxy($req.RequestUri).AbsoluteUri }
+  if ($proxy.IsBypassed($req.RequestUri)) { $headers['X-NikShBridge-Proxy'] = 'direct' }
+  else { $headers['X-NikShBridge-Proxy'] = $proxy.GetProxy($req.RequestUri).AbsoluteUri }
 } catch { }
 if ($env:NIKSHBRIDGE_FETCH_OUT -and $code -ge 200 -and $code -lt 300) {
   $in = $resp.GetResponseStream()
@@ -239,7 +239,7 @@ def system_fetch(url: str, dest: str | None = None, *, headers: dict | None = No
     if out is None:
         import tempfile
 
-        fd, tmp = tempfile.mkstemp(prefix="adbcentral-fetch-", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(prefix="nikshbridge-fetch-", suffix=".tmp")
         os.close(fd)
         out = tmp
     headers = dict(headers or {})

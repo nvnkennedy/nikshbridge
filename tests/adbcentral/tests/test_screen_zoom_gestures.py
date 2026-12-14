@@ -209,7 +209,7 @@ def test_a_window_that_lets_the_mouse_through_is_passed_over_by_the_hit_test():
     user32.DestroyWindow.argtypes = (wintypes.HWND,)
     # a small top-most tool window that takes no focus, and a child over all of
     # it (SS_NOTIFY: a static window is otherwise passed over by the hit test too)
-    parent = user32.CreateWindowExW(0x00000008 | 0x00000080 | 0x08000000, "STATIC", "adbcentral-test",
+    parent = user32.CreateWindowExW(0x00000008 | 0x00000080 | 0x08000000, "STATIC", "nikshbridge-test",
                                     0x80000000 | 0x10000000 | 0x00000100, 40, 40, 60, 40, None, None, None, None)
     child = user32.CreateWindowExW(0, "STATIC", "", 0x40000000 | 0x10000000 | 0x00000100, 0, 0, 60, 40,
                                    parent, None, None, None)
