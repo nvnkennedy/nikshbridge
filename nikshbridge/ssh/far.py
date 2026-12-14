@@ -11,8 +11,6 @@ import socket
 import threading
 import time
 
-import paramiko
-
 from ..worker import host
 
 _SFTP_TIMEOUT = 30.0
@@ -128,6 +126,7 @@ class LineRun:
 # ---- files ----
 def open_sftp(handler):
     """An SFTP client whose requests give up after a while of silence (Paramiko's own waits for an hour)."""
+    import paramiko
     client = handler.client
     transport = client.get_transport() if client is not None else None
     if transport is None or not transport.is_active():
@@ -162,6 +161,7 @@ class _Replies:
 
 
 def _stat_together(sftp, paths):
+    import paramiko
     from paramiko.sftp import CMD_ATTRS, CMD_STAT
     replies, results, pending, sent = _Replies(), [None] * len(paths), {}, 0
     while sent < len(paths) or pending:

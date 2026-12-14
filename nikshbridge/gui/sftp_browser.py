@@ -24,8 +24,6 @@ import posixpath
 import threading
 from collections import deque, namedtuple
 
-import paramiko
-from paramiko.ssh_exception import SSHException
 from PySide6.QtCore import (QEvent, QItemSelection, QItemSelectionModel, QMimeData, QSize,
                             QThread, QTimer, Signal, Qt)
 from PySide6.QtGui import QKeySequence
@@ -35,7 +33,9 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QApplication, QSizePolicy)
 from PySide6.QtGui import QShortcut
 
-from ..ssh.engine import _transfer
+from ..ssh import far, transfer as _transfer
+from ..ssh.far import Cancelled as _Cancelled
+from ..worker import beside
 from ..results import TransferResult
 from . import transfer_log as tl
 from .qtutil import run_job, close_jobs, owner_window, park_thread, run_teardown
@@ -68,7 +68,6 @@ _IN_FLIGHT = 2 * 1024 * 1024     # bytes a cancel may still wait for: the SSH
                                  # channel window — seconds on a slow VPN
 _CANCEL_WAIT_MAX = 300.0  # s a cancelled transfer that moves nothing is waited
                           # for at most, however slow its link was
-_STAT_WINDOW = 64        # link stats in flight at once
 _FILL_CHUNK = 2000       # listing rows added per turn of the event loop
 _OWNER = 4               # the Owner column
 _NAME_ROOM = 180         # px the names keep before the Owner column steps aside
@@ -133,55 +132,12 @@ def _owner(attr) -> str:
     return "" if uid is None else str(uid)
 
 
-class _Replies:
-    """Collects replies to pipelined requests, the way Paramiko's own read-ahead
-    does (it calls ``_async_response`` with each one)."""
-
-    def __init__(self):
-        self.got = {}
-
-    def _async_response(self, t, msg, num):
-        self.got[num] = (t, msg)
-
-
-def _stat_pipelined(sftp, paths):
-    from paramiko.sftp import CMD_ATTRS, CMD_STAT
-    from paramiko.sftp_attr import SFTPAttributes
-    replies, results, pending, sent = _Replies(), [None] * len(paths), {}, 0
-    while sent < len(paths) or pending:
-        while sent < len(paths) and len(pending) < _STAT_WINDOW:
-            pending[sftp._async_request(replies, CMD_STAT, paths[sent])] = sent
-            sent += 1
-        sftp._read_response()            # one reply: handed to `replies`
-        for num in [n for n in pending if n in replies.got]:
-            t, msg = replies.got.pop(num)
-            index = pending.pop(num)
-            if t == CMD_ATTRS:           # else a status: the link is dangling
-                results[index] = SFTPAttributes._from_msg(msg)
-    return results
-
-
 def _stat_many(sftp, paths) -> list:
     """``stat()`` of every path (None where it failed). The requests go out
     together, so a folder full of links costs about one round trip, not one per
     link — over a VPN, /dev or a lib folder took minutes one by one. Paramiko
     has no public API for it: where its internals differ, one at a time."""
-    if not paths:
-        return []
-    if hasattr(sftp, "_async_request") and hasattr(sftp, "_read_response"):
-        try:
-            return _stat_pipelined(sftp, paths)
-        except (AttributeError, TypeError, ImportError):
-            pass                         # not the Paramiko this was written for
-    results = []
-    for path in paths:
-        try:
-            results.append(sftp.stat(path))
-        except socket.timeout:
-            raise                        # the link: not this one path
-        except IOError:
-            results.append(None)
-    return results
+    return beside(sftp, far.stat_many, sftp, paths)
 
 
 def _list_dir(sftp, path):
@@ -456,33 +412,17 @@ def _mkdir_p(sftp, folder) -> None:
                 pass                     # made meanwhile; a real problem shows next
 
 
-class _Cancelled(Exception):
-    """Aborts a transfer from its callback. Deliberately not an IOError: that is
-    what a failure looks like, and this must come back as itself."""
-
-
 def _open_sftp(handler):
     """An SFTP client whose requests give up after _SFTP_TIMEOUT s of silence.
     Paramiko's ``open_sftp()`` sets no timeout anywhere: the channel open alone
     may wait an hour, and every request for as long as TCP takes to notice."""
-    transport = handler.client.get_transport()
-    if transport is None or not transport.is_active():
-        raise IOError("the SSH connection is closed")
-    try:
-        chan = transport.open_session(timeout=_SFTP_TIMEOUT)
-    except paramiko.ChannelException as exc:
-        # each file browser uses two channels (a third while it copies on the
-        # remote host); a server may allow only a few
-        raise IOError(f"the server refused another channel on this connection "
-                      f"({exc}) — it may allow only a few at a time: close a file "
-                      f"browser tab or another session to this host") from None
-    try:
-        chan.settimeout(_SFTP_TIMEOUT)
-        chan.invoke_subsystem("sftp")
-        return paramiko.SFTPClient(chan)
-    except BaseException:
-        chan.close()
-        raise
+    return beside(handler, far.open_sftp, handler)
+
+
+def _ssh_error():
+    """Paramiko's error class: loaded when there is an error to look at."""
+    from paramiko.ssh_exception import SSHException
+    return SSHException
 
 
 class _OwnSftp:
@@ -512,7 +452,7 @@ class _OwnSftp:
                 self.discard(client)
                 raise IOError(f"the remote host did not answer for "
                               f"{_SFTP_TIMEOUT:.0f} s") from None
-            except (SSHException, EOFError):
+            except (_ssh_error(), EOFError):
                 self.discard(client)     # the channel is gone
                 raise
 
@@ -520,8 +460,7 @@ class _OwnSftp:
         if self._shut:
             raise _Cancelled("the file browser was closed")
         client = self._client
-        chan = client.get_channel() if client is not None else None
-        if chan is None or chan.closed:
+        if client is None or not beside(client, far.is_open, client):
             client = _open_sftp(self._handler)
             if self._shut:               # closed while the channel was opening
                 client.close()

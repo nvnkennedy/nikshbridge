@@ -392,7 +392,7 @@ def run_action(key: str) -> dict:
 
 def _test_jump_host() -> dict:
     from ..ssh.engine.config import SSHConfig
-    from ..ssh.engine.core import SSHHandler
+    from ..ssh.core import SSHHandler
     jump = settings_mod.shared_jump()
     if not jump["host"]:
         return {"ok": False, "message": "No jump host is set.", "values": {}}

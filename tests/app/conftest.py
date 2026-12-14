@@ -36,3 +36,36 @@ def config(ssh_server):
     from nikshbridge.ssh.engine import SSHConfig
     return SSHConfig(host="127.0.0.1", port=ssh_server.port, username="u", password="good", host_key_policy="ignore", max_retries=1,
                      diagnose_on_failure=False, allow_agent=False, look_for_keys=False)
+
+
+@pytest.fixture(scope="session")
+def app():
+    from PySide6.QtWidgets import QApplication
+    yield QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def gui(app, monkeypatch):
+    """The window's thread is this one, and it must never wait for a worker. ``gui(condition)`` runs the events until it is true."""
+    import threading
+    import time
+
+    from nikshbridge.gui import qtutil
+    from nikshbridge.worker import wire
+    monkeypatch.setattr(wire, "window_thread", threading.get_ident())
+
+    def until(condition, seconds=20):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            app.processEvents()
+            if condition():
+                return True
+            time.sleep(0.005)
+        return bool(condition())
+    yield until
+    qtutil.wait_for_teardowns(10)
+
+
+@pytest.fixture
+def ssh_session(ssh_server):
+    return {"name": "Target", "type": "ssh", "host": "127.0.0.1", "port": ssh_server.port, "user": "u", "ignore_hostkey": True}

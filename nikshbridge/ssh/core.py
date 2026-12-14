@@ -24,7 +24,7 @@ def _own(obj, name, value):
 class _Session(Remote):
     """An engine object together with the worker it lives in: the worker ends with it."""
 
-    __slots__ = ("_worker", "_far", "_safe", "_os", "_unlogged")
+    __slots__ = ("_worker", "_far", "_safe", "_os", "_unlogged", "_config")
 
     def _start(self, opener, *args):
         worker = Worker()
@@ -73,7 +73,12 @@ class _SSHHandler(_Session):
     def __init__(self, config, *, safe=False, quiet=False, log_callback=None):
         from . import far
         _own(self, "_safe", safe)
+        _own(self, "_config", config)
         self._start(far.open_handler, config, {"safe": safe, "quiet": quiet, "log_callback": log_callback})
+
+    @property
+    def config(self):
+        return self._config
 
     def connect(self, **kwargs):
         result = self._ask("connect", **kwargs)
@@ -198,6 +203,7 @@ class Channel:
         self._far = far_channel
         self._wait = 0.1
         self.closed = False
+        self.ended = None                   # how the shell ended (see far.how_it_ended), once the last output was read
 
     def settimeout(self, seconds):
         self._wait = seconds
@@ -214,6 +220,8 @@ class Channel:
         except WorkerGone:
             self.closed = True
             return b""
+        if self.closed:
+            self.ended = self.how_it_ended()
         if not data and not self.closed:
             raise socket.timeout()
         return data

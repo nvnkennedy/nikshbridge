@@ -375,18 +375,17 @@ def shortcut_spec() -> dict:
         icon = os.path.join(source["package"], "assets", "icon.ico")
         if not os.path.isfile(icon):
             icon = os.path.abspath(sys.executable)
-        return {"target": pyw, "args": "-m shellcentral.bundled",
+        return {"target": pyw, "args": "-m nikshbridge",
                 "workdir": os.path.dirname(pyw), "icon": icon}
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     if not os.path.isfile(pyw):
         pyw = sys.executable
-    module = "shellcentral.bundled" if os.path.isfile(bundled.zip_path()) else "shellcentral.gui"
     # a source checkout that is not installed: started in the folder that holds
     # the package, so -m finds it (the app moves on to Documents). Never in
     # site-packages: -m would take a module there over the standard library's.
-    holder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    holder = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     installed = os.path.basename(holder).lower() in ("site-packages", "dist-packages")
-    return {"target": pyw, "args": f"-m {module}",
+    return {"target": pyw, "args": "-m nikshbridge",
             "workdir": os.path.dirname(pyw) if installed else holder, "icon": _icon_path()}
 
 
@@ -440,7 +439,7 @@ def _is_ours(info: dict) -> bool:
     target = info.get("target") or ""
     base = os.path.basename(target).lower()
     return (info.get("app_id") == bundled.APP_ID or base == bundled.EXE_NAME
-            or (base.startswith("python") and "shellcentral" in (info.get("args") or "")))
+            or (base.startswith("python") and "nikshbridge" in (info.get("args") or "")))
 
 
 def refresh_shortcuts(name: str = "NikShBridge") -> list:

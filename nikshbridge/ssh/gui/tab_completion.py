@@ -31,7 +31,6 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-import socket
 import threading
 import time
 from collections import namedtuple
@@ -44,6 +43,8 @@ from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QListWidget,
 
 from ...gui import settings
 from ...gui.qtutil import SignalGate
+from ...worker import beside
+from .. import far
 
 # ---------------------------------------------------------------- the marks
 # The mark the list puts before an option: a folder, a link, a program that
@@ -398,7 +399,6 @@ class PromptTracker:
 
 # ------------------------------------------------------------ the listing
 _SECTION = "@@sshc-tab@@"
-_MAX_OUTPUT = 2 * 1024 * 1024
 _Plan = namedtuple("_Plan", "word folder base dirpart commands")
 
 
@@ -500,39 +500,7 @@ def run_remote(handler, command: str, timeout: float):
     """*command*'s output over a channel of its own on *handler*'s open
     connection (never a new login: no connection, no answer), or None if it
     did not finish within *timeout* seconds."""
-    client = getattr(handler, "_client", None)
-    transport = client.get_transport() if client is not None else None
-    if transport is None or not transport.is_active():
-        return None
-    deadline = time.monotonic() + timeout
-    chan = transport.open_session(timeout=timeout)
-    try:
-        request = getattr(type(handler), "_request", None)
-        try:
-            if request is not None:
-                request(chan, timeout, chan.exec_command, command)
-            else:
-                chan.exec_command(command)
-        except Exception:
-            # a server whose answer and close overtook its reply to the
-            # request: what it sent is still there to read
-            if not chan.recv_ready():
-                raise
-        chan.settimeout(0.2)
-        out = bytearray()
-        while len(out) < _MAX_OUTPUT:
-            if time.monotonic() > deadline:
-                return None
-            try:
-                piece = chan.recv(65536)
-            except socket.timeout:
-                continue
-            if not piece:
-                break
-            out += piece
-        return out.decode("utf-8", "replace")
-    finally:
-        chan.close()
+    return beside(handler, far.ask_quietly, handler, command, timeout)
 
 
 class ListingCache:

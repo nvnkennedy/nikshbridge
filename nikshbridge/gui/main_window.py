@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, Q
 from PySide6.QtGui import QAction, QShortcut
 
 from . import glyphs, theme, qtutil
-from .. import __version__
+from .. import __version__, kinds
 from .log_panel import LogPanel
 from .sessions import SessionStore, jump_password_for, jump_secret_to_store
 from .session_dialog import SessionDialog
@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self._grid = None                # the Pinned tab, while they are side by side
         self._watched_window = None      # whose screenChanged, and the screen whose
         self._watched_screen = None      # signals, _room_may_have_changed hears
+        self._jobs = set()
         self._room_timer = QTimer(self)
         self._room_timer.setSingleShot(True)
         self._room_timer.setInterval(self._ROOM_SETTLE_MS)
@@ -206,7 +207,7 @@ class MainWindow(QMainWindow):
 
         from .status_bar import StatusBar
         self.setStatusBar(StatusBar())
-        self.statusBar().showMessage("Ready — open a session, or New › New SSH session")
+        self.statusBar().showMessage("Ready")
         self._build_status_chips()
         self._install_shortcuts()
         from .toast import ToastHost
@@ -384,22 +385,23 @@ class MainWindow(QMainWindow):
 
     def _build_actions(self):
         a = self._action
-        self._act_new_ssh = a("server", "green", "New SSH session…",
-                              lambda: self.new_session(prefer_type="ssh"), name="session",
-                              tip="A host, a user and a password or key: saved, then connected")
-        self._act_new_serial = a("plug", "amber", "New serial session…",
-                                 lambda: self.new_session(prefer_type="serial"),
-                                 tip="A COM port here, or a port on an SSH machine")
-        self._act_save_session = a("bookmark", "blue", "Save a session (without connecting)…",
+        self._act_kinds = {}
+        for kind in kinds.ALL:
+            if kind.key == "local":
+                self._act_local = a(kind.glyph, kind.tone, kind.name, self.open_local_terminal, key="Ctrl+Shift+L", name="local", tip=kind.line)
+                self._act_kinds[kind.key] = self._act_local
+            else:
+                self._act_kinds[kind.key] = a(kind.glyph, kind.tone, f"{kind.name}…", lambda k=kind.key: self.new_session(prefer_type=k),
+                                              name="session" if kind.key == "ssh" else None, tip=kind.line)
+        self._act_new_ssh, self._act_new_serial = self._act_kinds["ssh"], self._act_kinds["serial"]
+        self._act_save_session = a("bookmark", "blue", "Save a session…",
                                    lambda: self.new_session(connect=False), key="Ctrl+N",
                                    tip="Saved in the Sessions panel; connect when you like")
-        self._act_local = a("monitor", "blue", "Local terminal", self.open_local_terminal,
-                            key="Ctrl+Shift+L", name="local", tip="PowerShell or cmd on this PC")
         self._act_ssh_server = a("server", "teal", "Set up SSH server on this PC…",
                                  self.setup_ssh_server, name="ssh_server",
                                  tip="OpenSSH, for remote use of this PC")
-        a("folder", "blue", "File transfer", lambda: self._show_inner("File transfer"),
-          name="sftp", tip="The open session's File transfer page (its files, push and pull)")
+        a("folder", "blue", "Files", lambda: self._show_inner("Files"),
+          name="sftp", tip="The open session's Files page")
         a("logs", "amber", "Logs", lambda: self._show_inner("Logs"), name="logs",
           tip="The open session's Logs page")
         a("split", "blue", "Split / unsplit", self.toggle_split, name="split",
@@ -421,30 +423,18 @@ class MainWindow(QMainWindow):
         named = self.named_actions
 
         m_file = mb.addMenu("&File")
+        self._kind_menu = m_file.addMenu(glyphs.icon("plus", "accent"), "New session")
+        for act in self._act_kinds.values():
+            self._kind_menu.addAction(act)
+        m_file.addAction(self._act_save_session)
         m_file.addAction(glyphs.icon("house", "accent"), "Start page", self.open_home)
-        m_file.addSeparator()
-        for act in (self._act_new_ssh, self._act_new_serial, self._act_save_session):
-            m_file.addAction(act)
-        m_file.addAction(self._act_local)
         m_file.addSeparator()
         m_file.addAction(glyphs.icon("save", "teal"), "Save terminal output…",
                          self._save_current_output, QKeySequence("Ctrl+S"))
-        m_file.addSeparator()
-        m_file.addAction(self._act_ssh_server)
-        m_file.addAction(named["settings"])
         if not self.embedded:           # leaving is the host's business
             m_file.addSeparator()
             m_file.addAction(ic("⏻", "#f06e60"), "Exit", self.close,
                              QKeySequence("Ctrl+Q"))
-
-        m_edit = mb.addMenu("&Edit")
-        m_edit.addAction(glyphs.icon("copy", "blue"), "Copy", self._term_copy,
-                         QKeySequence("Ctrl+Shift+C"))
-        m_edit.addAction(glyphs.icon("paste", "blue"), "Paste", self._term_paste,
-                         QKeySequence("Ctrl+Shift+V"))
-        m_edit.addSeparator()
-        m_edit.addAction(ic("⤓"), "Scroll to bottom (live)", self._term_to_bottom)
-        m_edit.addAction(glyphs.icon("eraser", "amber"), "Clear screen", self._term_clear)
 
         m_view = mb.addMenu("&View")
         m_view.addAction(named["sftp"])
@@ -478,28 +468,37 @@ class MainWindow(QMainWindow):
         self._work_act.setToolTip("Only the tabs and the page (F11)")
         self._work_act.triggered.connect(lambda checked: self.toggle_work_area(checked))
 
-        m_session = mb.addMenu("&Session")
-        m_session.addAction(ic("▶"), "Open / Connect", self.open_selected)
-        m_session.addAction(glyphs.icon("edit", "purple"), "Edit…", self.edit_session)
-        m_session.addAction(glyphs.icon("copy", "blue"), "Duplicate", self._duplicate_session)
-        m_session.addSeparator()
-        m_session.addAction(glyphs.icon("trash", "red"), "Delete", self.delete_session)
-
-        self._themes_menu = mb.addMenu("&Themes")
+        m_view.addSeparator()
         self._theme_group = QActionGroup(self)
         self._theme_group.setExclusive(True)
         for name in theme.THEME_NAMES:
-            act = self._themes_menu.addAction(theme.THEME_LABELS[name])
+            act = m_view.addAction(theme.THEME_LABELS[name])
             act.setCheckable(True)
             act.setData(name)
             act.triggered.connect(lambda _=False, n=name: self.set_theme(n))
             self._theme_group.addAction(act)
-        self._themes_menu.addSeparator()
-        self._theme_act = self._themes_menu.addAction(self._theme_icon(),
-                                                      "Switch Black / White")
+        self._theme_act = m_view.addAction(self._theme_icon(), "Switch Black / White")
         self._theme_act.setToolTip("Switch between the Black and the White theme")
         self._theme_act.triggered.connect(self._toggle_theme)
         self._sync_theme_menu()
+
+        m_session = mb.addMenu("&Session")
+        m_session.addAction(glyphs.icon("copy", "blue"), "Copy", self._term_copy,
+                            QKeySequence("Ctrl+Shift+C"))
+        m_session.addAction(glyphs.icon("paste", "blue"), "Paste", self._term_paste,
+                            QKeySequence("Ctrl+Shift+V"))
+        m_session.addAction(ic("⤓"), "Scroll to bottom (live)", self._term_to_bottom)
+        m_session.addAction(glyphs.icon("eraser", "amber"), "Clear screen", self._term_clear)
+        m_session.addSeparator()
+        m_session.addAction(ic("▶"), "Open the selected one", self.open_selected)
+        m_session.addAction(glyphs.icon("edit", "purple"), "Edit…", self.edit_session)
+        m_session.addAction(glyphs.icon("copy", "blue"), "Duplicate", self._duplicate_session)
+        m_session.addAction(glyphs.icon("trash", "red"), "Delete", self.delete_session)
+
+        m_tools = mb.addMenu("&Tools")
+        m_tools.addAction(self._act_ssh_server)
+        m_tools.addSeparator()
+        m_tools.addAction(named["settings"])
 
         m_help = mb.addMenu("&Help")
         if "updates" in named:
@@ -510,15 +509,13 @@ class MainWindow(QMainWindow):
         self._build_new_menu()
 
     def _sync_theme_menu(self):
-        """The Themes menu: the theme in force ticked; gone while the embedding
-        application decides the theme."""
-        menu = getattr(self, "_themes_menu", None)
-        if menu is None:
+        """View's themes: the one in force ticked; gone while the embedding application decides the theme."""
+        if not hasattr(self, "_theme_act"):
             return
-        menu.menuAction().setVisible(not self.theme_locked)
         self._theme_act.setVisible(not self.theme_locked)
         current = theme.current_name()
         for act in self._theme_group.actions():
+            act.setVisible(not self.theme_locked)
             act.setChecked(act.data() == current)
 
     def _build_new_menu(self):
@@ -527,9 +524,10 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
         menu.setObjectName("newMenu")
-        groups = ((self._act_new_ssh, self._act_new_serial, self._act_save_session),
-                  (self._act_local,),
-                  (self._act_ssh_server,))
+        self._act_start = QAction(glyphs.icon("house", "accent"), "Start page", self)
+        self._act_start.setToolTip("All kinds and the pinned sessions")
+        self._act_start.triggered.connect(self.open_home)
+        groups = (tuple(self._act_kinds.values()), (self._act_save_session, self._act_start))
         self._new_rows = []
         for i, group in enumerate(groups):
             if i:
@@ -540,6 +538,14 @@ class MainWindow(QMainWindow):
                 menu.addAction(holder)
                 self._new_rows.append(holder)
         self._new_menu = menu
+        self._follow_parts()
+
+    def _follow_parts(self):
+        """Only the kinds whose part is on are offered, here and on the start page."""
+        shown = {k.key for k in kinds.shown()}
+        for key, act in self._act_kinds.items():
+            act.setVisible(key in shown)
+        self._act_ssh_server.setVisible("ssh" in shown)
 
     # --- menu helpers that act on the current session's terminal ---
     def _current_session_widget(self):
@@ -1522,14 +1528,11 @@ class MainWindow(QMainWindow):
         self._log_chip.clicked.connect(self.toggle_log)
         self._summary = _Chip("0 sessions open", "dim", "Open sessions")
         self._summary.clicked.connect(lambda: self._sessions_by_key(True))
-        self._version_chip = _Chip(f"NikShBridge {__version__}", "dim", "NikShBridge's version")
-        self._version_chip.setEnabled(True)
         for chip in self._chips():
             bar.addPermanentWidget(chip)
 
     def _chips(self):
-        return [c for c in (getattr(self, "_log_chip", None), getattr(self, "_summary", None),
-                            getattr(self, "_version_chip", None)) if c is not None]
+        return [c for c in (getattr(self, "_summary", None), getattr(self, "_log_chip", None)) if c is not None]
 
     def _count_log_line(self, text):
         """An error while the log is hidden: the chip counts it, in red."""
@@ -1565,6 +1568,16 @@ class MainWindow(QMainWindow):
             key = QShortcut(QKeySequence(seq), self, activated=slot, context=context)
             if seq == "Ctrl+T":
                 self._new_session_key = key      # (the start page shows it)
+        for seq, step in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1)):
+            key = QShortcut(QKeySequence(seq), self, activated=lambda n=step: self._step_tab(n), context=context)
+            if step == 1:
+                self._next_tab_key = key
+
+    def _step_tab(self, step):
+        """The next tab of the row, the one before with -1, round its ends."""
+        count = self.tabs.count()
+        if count:
+            self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % count)
 
     # ---- sessions ----
     _STORE_RETRY_MS = 1500      # how soon a sessions.json in use is read again
@@ -1602,13 +1615,8 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _where(s) -> str:
-        """The grey text of a session's row: its host, or its port."""
-        if s.get("type") == "serial":
-            dev = s.get("device") or ""
-            if s.get("via_ssh"):
-                return f"{dev[5:] if dev.startswith('/dev/') else dev} via SSH"
-            return dev
-        return s.get("host") or ""
+        """The grey text of a session's row: its address."""
+        return kinds.where(s)
 
     def refresh_sessions(self):
         """Rebuild the Sessions panel: Open now (the tabs and split panes) and
@@ -1618,25 +1626,35 @@ class MainWindow(QMainWindow):
         for w in self._all_sessions():
             s = getattr(w, "session", None) or {}
             if getattr(w, "session_kind", None) == "local":
-                name, where = "Local terminal", "this PC"
+                name, where = s.get("name") or "Console", "this PC"
             else:
                 # the tab's title: a session opened twice reads "name (2)" there
                 index = self.tabs.indexOf(w)
                 title = self.tabs.tabText(index).strip() if index >= 0 else ""
                 name, where = title or s.get("name") or "session", self._where(s)
             open_rows.append((w, name, self._page_icon(w, ring="raised"), where))
+        # an open session is under Open now, not a second time below it
+        open_names = {(getattr(w, "session", None) or {}).get("name") for w in self._all_sessions()}
         saved_rows = [(s.get("name"),
                        glyphs.kind_icon(glyphs.kind_of(s), emoji=s.get("icon")),
                        self._where(s), bool(s.get("pinned")))
-                      for s in self.store.sessions]
-        self._sessions_panel.fill(open_rows, saved_rows, keep=keep)
+                      for s in self.store.sessions if s.get("name") not in open_names]
+        self._sessions_panel.fill(open_rows, saved_rows, keep=keep, nothing_saved=not self.store.sessions)
         self._filter_sessions(self.quick.text())
+        for page in (getattr(self, "_home", None), getattr(self, "_start_tab", None)):
+            if page is not None:
+                page.refresh()
         for split in self._split_tabs():
             split.refresh()         # what its chooser offers
         if self._grid is not None:
             self._grid.refresh()    # a renamed session's cell
 
     # ---- what the start page shows of it ----
+    def pinned_sessions(self) -> list:
+        """The pinned sessions whose kind is in use: [(session, where it is)]."""
+        shown = {k.key for k in kinds.shown()}
+        return [(s, kinds.where(s)) for s in self.store.sessions if s.get("pinned") and s.get("type", "ssh") in shown]
+
     def set_session_pinned(self, name, pinned) -> None:
         """Pin a saved session (the Sessions panel lists it first), or take the
         pin away."""
@@ -1645,19 +1663,15 @@ class MainWindow(QMainWindow):
 
     def shortcut_hints(self) -> list:
         """``(keys, what they do)`` for the start page, from the actions as they
-        are; one without a key, or that the host took away, is left out. The
-        last two are the terminal's own (vt100)."""
-        from .vt100 import RECONNECT_KEYS, TEXT_SIZE_KEYS
+        are; one without a key, or that the host took away, is left out."""
         hints = []
-        for action, text in ((self._act_save_session, "Save a session"),
-                             (self._new_session_key, "New session"),
-                             (self._sidebar_act, "Sessions"), (self._work_act, "Work area")):
+        for action, text in ((self._new_session_key, "New session"), (self._sidebar_act, "Sessions"),
+                             (self._next_tab_key, "Next tab"), (self._work_act, "Work area")):
             keys = [action.key()] if isinstance(action, QShortcut) else action.shortcuts()
             keys = [k.toString(QKeySequence.NativeText) for k in keys if not k.isEmpty()]
             if keys and action.isEnabled():
                 hints.append((min(keys, key=len), text))     # Ctrl+B of Ctrl+Shift+B, Ctrl+B
-        return hints + [(RECONNECT_KEYS, "Reconnect a closed session"),
-                        (TEXT_SIZE_KEYS, "Text size")]
+        return hints
 
     def _filter_sessions(self, text):
         self._sessions_panel.apply_filter(text)
@@ -1760,12 +1774,18 @@ class MainWindow(QMainWindow):
             dlg.port.setValue(int(prefill_port))
         if prefill_device:
             dlg.device.setCurrentText(prefill_device)
-        if prefer_type and prefer_type in dlg.rb:
+        if prefer_type in dlg._offered:
             dlg.rb[prefer_type].setChecked(True)
+        if prefer_type == "adb" and prefill_host:
+            dlg.adb_form.address.setText(f"{prefill_host}:{prefill_port or 5555}")
+        if not connect:
+            dlg.save_only.setDefault(True)
         accepted = dlg.exec() == QDialog.Accepted
         dlg.deleteLater()               # a parented dialog is otherwise kept forever
         if accepted:
             s = dlg.result_session()
+            dlg_opens = dlg.opens
+            pairing = dlg.adb_form.pairing() if s["type"] == "adb" else None
             if not s["name"]:
                 QMessageBox.warning(self, "Session", "Give the session a name.")
                 return
@@ -1795,18 +1815,37 @@ class MainWindow(QMainWindow):
                 if item.data(Qt.UserRole) == s["name"]:
                     self.session_list.setCurrentItem(item)
                     break
-            if connect:
-                self.open_selected()
+            if dlg_opens:
+                self._open_new(s, pairing)
             else:
                 self.notify(f"Saved '{s['name']}' — it is in the Sessions panel (Ctrl+B).",
                             "ok", log=False)
+
+    def _open_new(self, session, pairing):
+        """Open the session just made; a new ADB device is paired first, off the window's thread."""
+        if pairing is None:
+            self.open_session_named(session["name"])
+            return
+        from ..adb.gui.devices import pair
+        self.statusBar().showMessage(f"Pairing with {pairing[0]}…")
+
+        def paired(result):
+            if result[0]:
+                self.notify(f"Paired with {pairing[0]}", "ok")
+                self.open_session_named(session["name"])
+            else:
+                self.notify(f"Not paired: {result[1]}", "error")
+        qtutil.run_job(self._jobs, lambda: pair(*pairing, server=(session["server_host"], session["server_port"])), on_done=paired,
+                       on_fail=lambda why: self.notify(f"Not paired: {why}", "error"))
 
     def open_local_terminal(self, *_):
         """A shell on THIS machine in its own tab (PowerShell / cmd, or $SHELL)."""
         from .local_terminal import LocalTerminalWidget
         panel = LocalTerminalWidget()
         panel.log.connect(self.log_panel.append)
-        self._host_session_widget(panel, "Local", name="Local", tone="blue")
+        title = self._numbered_title(panel.which.currentText() or "Console", panel)
+        panel.session["name"] = title
+        self._host_session_widget(panel, title, name=title, tone="blue")
         return panel
 
     def hidden_home_cards(self) -> set:
@@ -1870,13 +1909,12 @@ class MainWindow(QMainWindow):
         None when the user chose not to take over a serial port already open."""
         name = s.get("name")
         # lazy import (loads paramiko on first connect, not at window startup)
-        from ..ssh.gui.session_widgets import SshSessionWidget, SerialSessionWidget
         kind = s.get("type")
         # a serial port can't be shared — if it's already open, offer to reopen
         if kind == "serial":
             dev = s.get("device")
             for tw in self._all_sessions():
-                if isinstance(tw, SerialSessionWidget) and tw.session.get("device") == dev:
+                if getattr(tw, "session_kind", None) == "serial" and tw.session.get("device") == dev:
                     resp = QMessageBox.question(
                         self, "Serial port in use",
                         f"A serial session for {dev} is already open.\n\n"
@@ -1886,12 +1924,12 @@ class MainWindow(QMainWindow):
                         return None
                     self._close_session_widget(tw)
                     break
-        w = SerialSessionWidget(s, pw, jpw) if kind == "serial" \
-            else SshSessionWidget(s, pw, jpw)
+        w = kinds.widget(s, pw, jpw)
         w.log.connect(self.log_panel.append)
         # connection popups / status (SSH sessions emit connected/failed), and
         # the dot on the session's icon: amber while it connects
-        self._states[w] = "busy"
+        if kind != "local":
+            self._states[w] = "busy"
         if hasattr(w, "failed"):
             w.failed.connect(lambda msg, page=w: self._on_session_failed(msg, page))
             w.failed.connect(lambda _msg, page=w: self._set_state(page, "down"))
@@ -1899,8 +1937,9 @@ class MainWindow(QMainWindow):
             w.connected.connect(self._on_session_connected)
             w.connected.connect(
                 lambda ok, _msg, page=w: self._set_state(page, "ok" if ok else "down"))
-        w.ssh_setup_asked.connect(
-            lambda host, login, page=w: self.setup_ssh_on(host, page=page, **login))
+        if hasattr(w, "ssh_setup_asked"):
+            w.ssh_setup_asked.connect(
+                lambda host, login, page=w: self.setup_ssh_on(host, page=page, **login))
         if hasattr(w, "notify"):
             # e.g. the file browser's "download finished" (it logs it itself)
             w.notify.connect(lambda text, kind: self.notify(text, kind, log=False))
@@ -1909,8 +1948,8 @@ class MainWindow(QMainWindow):
                                   icon=self._page_icon(w), tone=tone)
         self.log_panel.append(f"Opening '{name}'…")
         # a local serial port has no host (this used to say "Connecting to …")
-        target = s.get("device") if kind == "serial" and not s.get("via_ssh") else s.get("host")
-        self.statusBar().showMessage(f"Connecting to {target}…")
+        if kind != "local":
+            self.statusBar().showMessage(f"Connecting to {kinds.where(s)}…")
         return w
 
     def open_page_to_go_to(self, name):
@@ -2508,6 +2547,9 @@ def quick_connect_fields(text: str) -> dict:
         return {"prefer_type": "serial", "prefill_device": t.upper()}
     if t.startswith("/dev/"):
         return {"prefer_type": "serial", "prefill_device": t}
+    device = re.fullmatch(r"(\d{1,3}(?:\.\d{1,3}){3}):(\d{4,5})", t)
+    if device and (5555 <= int(device[2]) <= 5585 or 30000 <= int(device[2]) < 65536):      # the ports of adb over a network
+        return {"prefer_type": "adb", "prefill_host": device[1], "prefill_port": int(device[2])}
     fields = {"prefer_type": "ssh"}
     if "@" in t:
         user, t = t.rsplit("@", 1)

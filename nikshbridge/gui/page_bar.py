@@ -129,32 +129,30 @@ def set_row_compact(row, compact: bool) -> None:
     row.style().unpolish(row)
     row.style().polish(row)
 
-# A session's file page (local | remote, push and pull). It was called
-# "SFTP" (the protocol): that name, and "SFTP 2" for another one, still find it.
-FILES_PAGE = "File transfer"
-_OLD_FILES_PAGE = "SFTP"
+# A session's file page (local | remote, push and pull); hosts may also say
+# "SFTP" or "File transfer", and "SFTP 2" for another one.
+FILES_PAGE = "Files"
+_OTHER_NAMES = ("SFTP", "File transfer", "Transfer")
 
 
 def page_name(name: str) -> str:
-    """*name* as the pages are called now: "SFTP" is "File transfer", "SFTP 2"
-    is "File transfer 2"; any other name as it is."""
-    if name == _OLD_FILES_PAGE or (name or "").startswith(_OLD_FILES_PAGE + " "):
-        return FILES_PAGE + name[len(_OLD_FILES_PAGE):]
-    return name
+    """*name* as the pages are called: "SFTP" is "Files", "SFTP 2" is "Files 2";
+    any other name as it is."""
+    for other in _OTHER_NAMES:
+        if name == other or (name or "").startswith(other + " "):
+            return FILES_PAGE + name[len(other):]
+    return "Logs" if name == "Logcat" else name
 
 
-# a page's glyph and colour tone, by its name ("File transfer 2" is one too)
+# a page's glyph and colour tone, by its name ("Files 2" is one too)
 PAGE_LOOKS = {"Terminal": ("terminal", "teal"), FILES_PAGE: ("folder", "blue"),
-              "Logs": ("logs", "amber")}
+              "Logs": ("logs", "amber"), "Remote": ("monitor", "purple"),
+              "Apps": ("apps", "orange"), "Phone": ("call", "green")}
 
 
 def strip_name(name: str) -> str:
-    """The page's name as the strip shows it: "Files" for a file transfer page
-    ("Files 2"); its whole name is the button's tooltip."""
-    name = page_name(name)
-    if name == FILES_PAGE or name.startswith(FILES_PAGE + " "):
-        return "Files" + name[len(FILES_PAGE):]
-    return name
+    """The page's name as the strip shows it."""
+    return page_name(name)
 
 
 def page_look(name: str):

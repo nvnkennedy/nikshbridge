@@ -8,3 +8,10 @@ test_embed.py::test_every_action_name_is_in_the_reference               the host
 test_embed.py::test_the_embed_example_runs                              the examples come with the host way (B6)
 test_embed.py::test_the_library_demo_imports_and_connects               the examples come with the host way (B6)
 test_embed_host.py::test_the_example_host_runs                          the examples come with the host way (B6)
+test_fixes_window.py::test_quitting_asks_about_remote_editors_with_unsaved_changes   puts a made-up module under the old package's name; the same check is in tests/app/test_window.py
+test_fixes_window.py::test_confirm_close_for_hosts_includes_unsaved_editors           the same
+test_shortcuts.py::test_a_pip_install_makes_shortcuts_to_the_bundled_app_that_outlive_updates   the package holds code only, no packed app: shortcuts start the package (tests/app/test_start.py)
+test_shortcuts.py::test_broken_shortcuts_are_written_again_and_deleted_ones_stay_deleted        the same
+test_shortcuts.py::test_a_working_shortcut_without_the_app_id_gets_it_and_keeps_the_rest        the same
+test_shortcuts.py::test_this_pythons_gui_from_source_moves_to_the_bundled_app                   the same
+test_shortcuts.py::test_options_the_user_added_to_a_shortcut_stay_on_it                         the same

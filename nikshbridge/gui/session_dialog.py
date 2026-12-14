@@ -34,7 +34,7 @@ class _PortScanThread(QThread):
         self.cfg = cfg
 
     def run(self):
-        from ..ssh.engine.core import SSHHandler
+        from ..ssh.core import SSHHandler
         from ..results import OperationResult
         h = None
         try:
@@ -103,7 +103,8 @@ class SessionDialog(QDialog):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(self._header(bool(existing)))
+        self._head = self._header(bool(existing))
+        outer.addWidget(self._head)
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QScrollArea.NoFrame)
@@ -132,7 +133,7 @@ class SessionDialog(QDialog):
         # --- name + icon + quick commands (the "Session" group, last) ---
         form = QFormLayout()
         self.name = QLineEdit()
-        self.name.setPlaceholderText("optional — defaults to the host / device")
+        self.name.setPlaceholderText("named after what it opens")
         self.name.setToolTip("A label for this saved session — shown in the Sessions panel. "
                              "Leave blank and it's named after the host (or COM port).")
         self.icon = _IconChoice()
@@ -329,6 +330,7 @@ class SessionDialog(QDialog):
             self.save_only.setProperty("role", "ghost")
             self.save_only.clicked.connect(self._accept_saved_only)
         btns.button(QDialogButtonBox.Cancel).setProperty("role", "ghost")
+        btns.setStyleSheet("QDialogButtonBox { button-layout: 3; }")     # Cancel, Save only, Open
         btns.accepted.connect(self.accept); btns.rejected.connect(self.reject)
         btns.setContentsMargins(16, 10, 16, 14)
         self._btns = btns
@@ -417,7 +419,7 @@ class SessionDialog(QDialog):
             return
         uses_jump = self._type() == "ssh"
         if uses_jump and self.use_jump.isChecked() and not self.jhost.text().strip():
-            from PySide6.QtWidgets import QMessageBox
+
             QMessageBox.warning(
                 self, "Jump host not set",
                 "‘Connect through a jump host’ is enabled but no jump host is "
@@ -427,7 +429,7 @@ class SessionDialog(QDialog):
         # gentle nudge if a serial-over-SSH session has no target host
         if (self._type() == "serial" and self.ser_via_ssh.isChecked()
                 and not self.host.text().strip()):
-            from PySide6.QtWidgets import QMessageBox
+
             QMessageBox.warning(
                 self, "RDP host required",
                 "This port is marked as being on the RDP machine, so set ‘RDP host’ "
@@ -574,13 +576,13 @@ class SessionDialog(QDialog):
         self._body.layout().activate()
         body_h = self._body.sizeHint().height()
         btn_h = self._btns.sizeHint().height()
-        desired = body_h + btn_h + 4
+        desired = self._head.sizeHint().height() + max(body_h, 240) + btn_h + 4
         cap = desired
         scr = self._screen()
         if scr is not None:
             cap = max(360, scr.availableGeometry().height() - 56)
         h = min(desired, cap)
-        w = max(self.minimumWidth(), self._body.sizeHint().width() + 2)
+        w = max(self.minimumWidth(), self._body.sizeHint().width() + self._kinds.parentWidget().sizeHint().width() + 4)
         self.resize(w, h)
         if self.isVisible():
             self._keep_on_screen()

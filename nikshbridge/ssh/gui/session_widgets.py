@@ -17,8 +17,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBa
                                QToolButton, QMessageBox)
 
 from ..engine.config import SSHConfig
-from ..engine.core import SSHHandler
-from ..engine.serial_handler import SerialHandler
+from ..core import SerialHandler, SSHHandler
 from ...results import OperationResult
 from ...gui import glyphs, intro, qtutil, split_view
 from ...gui.page_bar import (FILES_PAGE, PageBar, PageTabs, StripPage, page_row, quick_button, row_button, row_label,
@@ -302,12 +301,14 @@ class _SshConnectThread(QThread):
             self._handler = None
             self.ok.emit(h, shell)
         except Exception as exc:
-            if h is not None:
+            self.fail.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            if self._handler is not None:    # not handed over: nobody else closes it, nor its worker
+                self._handler = None
                 try:
-                    h.disconnect()
+                    h.disconnect(sticky=True)
                 except Exception:
                     pass
-            self.fail.emit(f"{type(exc).__name__}: {exc}")
 
 
 def _stop_connect(thread) -> None:
@@ -849,6 +850,8 @@ class SshSessionWidget(StripPage):
         chan = getattr(self.shell, "channel", None)
         if chan is None:
             return None
+        if hasattr(type(chan), "how_it_ended"):
+            return chan.ended                # (asked by the reader at the end: this is the window's thread)
         try:
             transport = chan.get_transport()
             alive = transport is not None and transport.is_active()
@@ -1131,12 +1134,14 @@ class _SerialSshConnectThread(QThread):
             self._handler = None
             self.ok.emit(h, busy)
         except Exception as exc:
-            if h is not None:
+            self.fail.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            if self._handler is not None:    # not handed over: nobody else closes it, nor its worker
+                self._handler = None
                 try:
-                    h.disconnect()
+                    h.disconnect(sticky=True)
                 except Exception:
                     pass
-            self.fail.emit(f"{type(exc).__name__}: {exc}")
 
 
 class SerialSessionWidget(StripPage):

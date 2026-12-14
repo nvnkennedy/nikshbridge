@@ -282,9 +282,10 @@ class SessionsPanel(QFrame):
         self.set_compact(False)
 
     # ---- the rows ----
-    def fill(self, open_rows, saved_rows, keep=None):
+    def fill(self, open_rows, saved_rows, keep=None, nothing_saved=None):
         """Rebuild the list. *open_rows*: [(page, name, icon, host)]; *saved_rows*:
-        [(name, icon, host, pinned)]. *keep*: the saved session to select again."""
+        [(name, icon, host, pinned)], without those that are open. *keep*: the saved session to
+        select again. *nothing_saved*: show the card that says how to save one."""
         folded = {key: item.data(Qt.CheckStateRole) == Qt.Unchecked
                   for key, item in self._groups.items()}
         lst = self.session_list
@@ -307,7 +308,7 @@ class SessionsPanel(QFrame):
             if rows:
                 self._add_group(key, text, len(rows), folded.get(key, False))
                 self._add_saved(key, rows, keep)
-        self._below.setVisible(not saved_rows)
+        self._below.setVisible(not saved_rows if nothing_saved is None else nothing_saved)
         lst.setVisible(bool(open_rows or saved_rows))
         self._column.setStretch(self._rest, 0 if open_rows or saved_rows else 1)
         self.apply_filter(self._filter)

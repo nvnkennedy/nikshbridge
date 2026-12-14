@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QLabel, QMessa
                                QPlainTextEdit, QPushButton, QVBoxLayout)
 from PySide6.QtGui import QShortcut
 
-from ..ssh.engine import _transfer
+from ..ssh import transfer as _transfer
 from .qtutil import close_jobs, run_job
 from .sftp_browser import (_attr_type, _part_name, kind_problem, local_name,
                            resolve_remote_link)

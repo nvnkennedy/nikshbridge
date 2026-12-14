@@ -286,13 +286,8 @@ class StartPage(QWidget):
         grid.setSpacing(_TILE_GAP)
         self._grid = grid
         self._columns = 0
-        win = window
         self.tiles = {}
-        for kind in kinds.shown():
-            tile = _Tile(kind.glyph, kind.tone, kind.name, kind.line)
-            tile.clicked.connect(lambda _=False, k=kind.key: win.new_session(prefer_type=k) if k != "local" else win.open_local_terminal())
-            self.tiles[kind.key] = tile
-        self._place_tiles(2)
+        self._make_tiles()
         card.addLayout(grid)
 
         # the pinned sessions: a click opens one
@@ -524,6 +519,20 @@ class StartPage(QWidget):
         self._fit_page()
 
     # ---- the tiles ----------------------------------------------------------
+    def _make_tiles(self):
+        """One for each kind that is offered."""
+        win = self._win
+        for tile in self.tiles.values():
+            tile.hide()
+            tile.deleteLater()
+        self.tiles.clear()
+        for kind in kinds.shown():
+            tile = _Tile(kind.glyph, kind.tone, kind.name, kind.line)
+            tile.clicked.connect(lambda _=False, k=kind.key: win.new_session(prefer_type=k) if k != "local" else win.open_local_terminal())
+            self.tiles[kind.key] = tile
+        self._columns = 0
+        self._place_tiles(2)
+
     def _place_tiles(self, columns):
         """The tiles in *columns* columns, in their order."""
         if columns == self._columns:
@@ -591,7 +600,11 @@ class StartPage(QWidget):
             self._centre.setContentsMargins(left, m, right, m)
 
     def refresh(self):
-        """Bring the shortcuts up to date, and the layout with them."""
+        """Bring the kinds, the pinned sessions and the shortcuts up to date, and the layout with them."""
+        shown = {k.key for k in kinds.shown()}
+        if shown != set(self.tiles):
+            self._make_tiles()
+        self._fill_pins()
         self._fill_keys()
         self._forget_sizes()             # (another theme: other sizes)
         if self.isVisible():
