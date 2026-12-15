@@ -27,14 +27,17 @@ import posixpath
 import threading
 import queue
 import dataclasses
+import stat
 import subprocess
 from typing import Callable, NamedTuple, Optional, Sequence, Union
 
 from . import adbproc
+from . import folder_copy
 from .config import ADBConfig, ScrcpyOptions, adb_server_args, format_host_port, validate_port, replace_file
 from .devices import _parse_line, is_mdns_serial, is_network_serial, list_devices
 from . import touch
 from .proctree import stop_process
+from .copy_reasons import look_here, reason_kind
 from .results import (
     TIMEOUT_EXIT_CODE, CommandResult, TransferResult, StreamResult, OperationResult,
     human_bytes, strip_ansi,
@@ -212,14 +215,35 @@ def _in_drive_root(path: str) -> bool:
     return bool(drive) and rest.strip("\\/") == ""
 
 
-def _move_into_place(src: str, dst: str) -> None:
+def _move_into_place(src: str, dst: str) -> dict:
     """Move *src* to *dst* on the same drive as ``adb pull`` would have left
-    it: a file replaces one there, a folder's contents go into one there."""
+    it: a file replaces one there, a folder's contents go into one there.
+    Returns what could not be moved (``{dst: OSError}``): one file that is in
+    use does not keep the others out."""
     if os.path.isdir(src) and os.path.isdir(dst):
+        stuck = {}
         for name in os.listdir(src):
-            _move_into_place(os.path.join(src, name), os.path.join(dst, name))
-        return
-    replace_file(src, dst)
+            stuck.update(_move_into_place(os.path.join(src, name), os.path.join(dst, name)))
+        return stuck
+    try:
+        replace_file(src, dst)
+    except OSError as exc:
+        return {dst: exc}
+    return {}
+
+
+def _partly_copied(copied: int, refused: dict) -> ADBTransferError:
+    """The error of a folder that was copied except for *refused* (``{file:
+    why}``); copy_reasons reads it again."""
+    count = len(refused)
+    lines = [f"  {name}: {words}" for name, words in list(refused.items())[:50]]
+    if count > 50:
+        lines.append(f"  … and {count - 50} more")
+    error = ADBTransferError(
+        f"{copied} of {copied + count} files were copied, {count} "
+        f"{'was' if count == 1 else 'were'} not:\n" + "\n".join(lines))
+    error.copied, error.refused = copied, dict(refused)
+    return error
 
 
 _WINDOWS_FORBIDDEN_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -257,6 +281,12 @@ def _as_windows_reads(path: str) -> str:
 # A Windows folder lists each file with the size and time it had when it was
 # last closed: 0 bytes for a file adb still writes, however much is in it.
 _STALE_LISTINGS = os.name == "nt"
+
+# A copy is followed by what adb itself reads and writes (see _ProcessBytes).
+_COUNT_PROCESS_BYTES = os.name == "nt"
+
+# A line of ``adb ls``: mode, size and time in hex, then the name.
+_ADB_LS_RE = re.compile(r"^([0-9a-f]{8}) ([0-9a-f]{8,16}) [0-9a-f]{8,16} (.+)$")
 
 
 def _local_files(path, before=None) -> dict:
@@ -299,20 +329,73 @@ def _local_files(path, before=None) -> dict:
     return found
 
 
+class _ProcessBytes:
+    """What a child process has read and written so far, as Windows counts it
+    for each process.
+
+    ``adb push`` reads the PC's files and writes next to nothing, ``adb pull``
+    the other way round, and what goes over the adb server's socket is counted
+    apart: the numbers are the copy itself, to the byte, whatever the device's
+    shell can or cannot answer."""
+
+    _io = None  # GetProcessIoCounters and its struct, once looked up
+
+    def __init__(self, proc, *, read: bool):
+        self._proc, self._read = proc, read
+
+    @classmethod
+    def _api(cls):
+        if cls._io is None:
+            import ctypes
+            from ctypes import wintypes
+
+            class IoCounters(ctypes.Structure):
+                _fields_ = [(name, ctypes.c_ulonglong) for name in (
+                    "read_calls", "write_calls", "other_calls", "read", "written", "other")]
+
+            call = ctypes.WinDLL("kernel32", use_last_error=True).GetProcessIoCounters
+            call.argtypes = (wintypes.HANDLE, ctypes.POINTER(IoCounters))
+            call.restype = wintypes.BOOL
+            cls._io = (call, IoCounters, ctypes.byref)
+        return cls._io
+
+    def now(self) -> Optional[int]:
+        """The bytes so far, or None when they can't be told (another system,
+        a process that has gone)."""
+        handle = getattr(self._proc, "_handle", None)
+        if os.name != "nt" or not handle:
+            return None
+        try:
+            call, struct, byref = self._api()
+            counted = struct()
+            if not call(int(handle), byref(counted)):
+                return None
+        except (OSError, TypeError, ValueError, AttributeError):
+            return None
+        return int(counted.read if self._read else counted.written)
+
+
 class _TransferWatch:
     """Follows a running ``adb push`` / ``adb pull`` by its sizes.
 
     adb prints its ``[ NN%]`` progress only to a terminal; into a pipe it
     says nothing until the copy is over.  So this measures instead, on a
-    thread of its own: what has arrived on this PC for a pull (every file
-    written since it started), what the device holds for a push (an adb call
-    every couple of seconds).  :meth:`ADBHandler._transfer` reads
-    :meth:`percent` and :attr:`moved_at` from it.  Nothing is measured before
-    :attr:`DELAY_S`, so a quick copy never pays for it."""
+    thread of its own.  On Windows it asks for what adb itself has read or
+    written (:class:`_ProcessBytes`).  Elsewhere it is what has arrived on
+    this PC for a pull (every file written since it started), and what the
+    device holds for a push (an adb call every couple of seconds).
+    :meth:`ADBHandler._transfer` reads :meth:`percent`, :attr:`done`,
+    :attr:`total` and :attr:`moved_at` from it.  The device is asked nothing
+    before :attr:`DELAY_S`, so a quick copy never pays for it."""
 
     DELAY_S = 1.0
     LOCAL_EVERY_S = 0.5  # re-measure what a pull has written
     DEVICE_EVERY_S = 2.0  # ask the device what a push has written
+    COUNT_EVERY_S = 0.15  # ask Windows what adb has read or written
+    # How many device folders are listed one by one for a pull's total when
+    # the device's shell does not tell it (see _listed_total), and for how long.
+    LIST_FOLDERS = 400
+    LIST_FOR_S = 30.0
 
     def __init__(self, handler, direction, local, remote, *, window=None, percent=True,
                  cancel=None):
@@ -346,12 +429,22 @@ class _TransferWatch:
         self._target = None  # a pushed folder: where on the device it goes
         self._merge = False  # ... into a folder that was already there
         self._baseline = None
+        self._counter = None  # what adb itself reads or writes (Windows)
+        self._counted = False  # ... and it has begun to
         if self._pull:
             self._before = _local_files(local)
         elif self._folder:
             self._target, self._merge = self._folder_target()
 
-    def start(self) -> None:
+    def start(self, proc=None) -> None:
+        """Measure from now on. *proc* is the running adb."""
+        if _COUNT_PROCESS_BYTES and proc is not None:
+            counter = _ProcessBytes(proc, read=not self._pull)
+            if counter.now() is not None:
+                self._counter = counter
+                threading.Thread(target=self._count, name="nikshbridge-transfer-count",
+                                 daemon=True).start()
+                return
         threading.Thread(target=self._run, name="nikshbridge-transfer-watch", daemon=True).start()
 
     def stop(self) -> None:
@@ -387,7 +480,29 @@ class _TransferWatch:
             return inner, True
         if "@@into" in text:
             return inner, False
-        return (self._remote, False) if "@@new" in text else (None, False)
+        if "@@new" in text:
+            return self._remote, False
+        return self._listed_target(inner)
+
+    def _listed_target(self, inner):
+        """:meth:`_folder_target` from ``adb ls``, when the shell said nothing."""
+        def there(path):
+            parent, name = posixpath.split(path.rstrip("/"))
+            res = self._handler._run(["ls", parent.rstrip("/") + "/"], timeout=15, check=False,
+                                     cancel=self._cancel)
+            names = [m.group(3) for m in map(_ADB_LS_RE.match, (res.stdout or "").splitlines()) if m]
+            return (name in names) if names else None
+
+        try:
+            if not self._remote.startswith("/"):
+                return None, False
+            found = True if self._remote.rstrip("/") == "" else there(self._remote)
+            if not found:
+                # (a parent that can't be listed tells nothing)
+                return (self._remote, False) if found is False else (None, False)
+            return inner, bool(there(inner))
+        except ADBError:
+            return None, False
 
     def _device_bytes(self, command) -> Optional[int]:
         from . import remotefs
@@ -399,8 +514,48 @@ class _TransferWatch:
         from . import remotefs
 
         if self._pull:
-            return self._device_bytes(remotefs._sizes_cmd(self._remote))
+            found = self._device_bytes(remotefs._sizes_cmd(self._remote))
+            return self._listed_total() if found is None else found
         return sum(size for size, _mtime in _local_files(self._local).values())
+
+    def _listed_total(self) -> Optional[int]:
+        """The bytes a pull moves, from ``adb ls``: the same file service the
+        pull uses, so it answers where the device's shell has no ``stat``, or
+        may not look.  None when a folder could not be listed, or there are
+        too many of them."""
+        source = str(self._remote).rstrip("/") or "/"
+        while source.endswith("/."):
+            source = source[:-2] or "/"
+        parent, name = posixpath.split(source)
+        until = time.monotonic() + self.LIST_FOR_S
+
+        def entries(folder):
+            res = self._handler._run(["ls", folder.rstrip("/") + "/"], timeout=15, check=False,
+                                     cancel=self._stop)
+            return [(int(m.group(1), 16), int(m.group(2), 16), m.group(3)) for m in
+                    (_ADB_LS_RE.match(line) for line in (res.stdout or "").splitlines())
+                    if m and m.group(3) not in (".", "..")]
+
+        folders, total = [source], 0
+        if name:
+            own = [(mode, size) for mode, size, called in entries(parent) if called == name]
+            if own and stat.S_ISREG(own[0][0]):
+                return own[0][1]
+        for looked in range(self.LIST_FOLDERS):
+            if not folders:
+                return total
+            if self._stop.is_set() or time.monotonic() > until:
+                return None
+            folder = folders.pop()
+            found = entries(folder)
+            if not found and not looked:
+                return None  # (nothing there, or it may not be listed)
+            for mode, size, called in found:
+                if stat.S_ISDIR(mode):
+                    folders.append(posixpath.join(folder, called))
+                elif stat.S_ISREG(mode):
+                    total += size
+        return None
 
     def pulled(self) -> dict:
         """``{file: (size, mtime_ns)}`` for what this pull has written so far:
@@ -426,14 +581,55 @@ class _TransferWatch:
             found = max(0, found - self._baseline)
         return found
 
+    def _measure_total(self) -> None:
+        if not self._want_total:
+            return
+        try:
+            self.total = self._total()
+        except Exception:
+            self.total = None
+
+    def _count(self) -> None:
+        """Follow the bytes adb itself reads or writes."""
+        if self._want_total:
+            if self._pull:  # (asks the device: beside the counting, not before it)
+                def ask():
+                    if not self._stop.wait(self._delay):
+                        self._measure_total()
+
+                threading.Thread(target=ask, name="nikshbridge-transfer-total",
+                                 daemon=True).start()
+            else:
+                threading.Thread(target=self._measure_total, name="nikshbridge-transfer-total",
+                                 daemon=True).start()
+        look_at = time.monotonic() + self._delay
+        while not self._stop.wait(self.COUNT_EVERY_S):
+            moved = self._counter.now()
+            if not moved and not self._counted and time.monotonic() >= look_at:
+                # Nothing so far: adb has not begun, or what was started is a
+                # launcher (a package manager's shim) and adb is its child.
+                # The sizes tell.
+                asked = time.monotonic()
+                try:
+                    moved = self._moved()
+                except Exception:
+                    moved = None
+                now = time.monotonic()
+                pause = max(self._every, 4 * (now - asked))
+                look_at = now + (min(pause, self._most) if self._most is not None else pause)
+            elif moved:
+                self._counted = True
+            if moved is None or moved == self._seen:
+                continue
+            self._seen = moved
+            # (adb's own closing line is counted too: never more than there is)
+            self.done = min(moved, self.total) if self.total else moved
+            self.moved_at = time.monotonic()
+
     def _run(self) -> None:
         if self._stop.wait(self._delay):
             return
-        if self._want_total:
-            try:
-                self.total = self._total()
-            except Exception:
-                self.total = None
+        self._measure_total()
         while not self._stop.is_set():
             started = time.monotonic()
             try:
@@ -5207,6 +5403,7 @@ class ADBHandler:
         remote_path: str,
         *,
         on_progress=None,
+        on_bytes=None,
         timeout: Optional[float] = None,
         cancel_event=None,
         cancel=None,
@@ -5215,7 +5412,9 @@ class ADBHandler:
         """Upload a file or directory to the device. Returns TransferResult.
 
         *on_progress* receives an int percent as the copy goes (never
-        backwards; 100 once it is done). *timeout* (default
+        backwards; 100 once it is done); *on_bytes* receives ``(bytes copied
+        so far, bytes in all)``, the second None while it is not known.
+        *timeout* (default
         ``transfer_timeout``) ends a copy that moves nothing for that many
         seconds, however long it takes in all (ADBTimeoutError); *cancel* (a
         ``threading.Event`` or a callable returning a bool; *cancel_event*,
@@ -5223,7 +5422,7 @@ class ADBHandler:
         After either, files already copied stay on the device."""
         return self._guard(
             "push", self._transfer, "push", local_path, remote_path, on_progress, timeout,
-            self._either_cancel(cancel_event, cancel), safe=safe
+            self._either_cancel(cancel_event, cancel), on_bytes, safe=safe
         )
 
     @staticmethod
@@ -5242,6 +5441,7 @@ class ADBHandler:
         local_path: str,
         *,
         on_progress=None,
+        on_bytes=None,
         timeout: Optional[float] = None,
         cancel_event=None,
         cancel=None,
@@ -5249,18 +5449,21 @@ class ADBHandler:
     ):
         """Download a file or directory from the device. Returns TransferResult.
 
-        *on_progress*, *timeout* and *cancel* work as for :meth:`push`.
+        *on_progress*, *on_bytes*, *timeout* and *cancel* work as for :meth:`push`.
         A pull of one file that is ended early removes the unfinished file it
         created (one it overwrote, or a folder, is left and the error says
         so), so a cut-off copy is never mistaken for the real thing."""
         return self._guard(
             "pull", self._pull, remote_path, local_path, on_progress, timeout,
-            self._either_cancel(cancel_event, cancel), safe=safe
+            self._either_cancel(cancel_event, cancel), on_bytes, safe=safe
         )
 
-    def _pull(self, remote, local, on_progress, timeout, cancel):
+    def _pull(self, remote, local, on_progress, timeout, cancel, on_bytes=None):
         """A pull, through a folder of its own when what it creates would sit
-        in a drive root (see :data:`_DRIVE_ROOT_STAGING`): adb copies into that
+        in a drive root (see :data:`_DRIVE_ROOT_STAGING`), or when something
+        is there already: adb empties a file before it knows whether the
+        device gives it, so a refused or cancelled pull cost the good file
+        that was there.  adb copies into that
         folder on the same drive, and the result is moved into place (a move
         within a drive is instant, however big).  A failed or cancelled pull
         leaves nothing in the root: the folder is removed."""
@@ -5268,8 +5471,14 @@ class ADBHandler:
         # into a folder (adb names the copy) or to a path of its own
         into = os.path.isdir(wanted)
         probe = os.path.join(wanted, "x") if into else wanted
-        if not (_DRIVE_ROOT_STAGING and _in_drive_root(probe)):
-            return self._transfer("pull", remote, local, on_progress, timeout, cancel)
+        name = posixpath.basename(str(remote).rstrip("/"))
+        if into and name not in ("", ".", ".."):
+            there = os.path.lexists(os.path.join(
+                wanted, _windows_file_name(name) if _WINDOWS_NAMES else name))
+        else:  # (into a folder with nothing in it there is nothing to lose)
+            there = bool(os.listdir(wanted)) if into else os.path.isfile(wanted)
+        if not there and not (_DRIVE_ROOT_STAGING and _in_drive_root(probe)):
+            return self._transfer("pull", remote, local, on_progress, timeout, cancel, on_bytes)
         import shutil
         import tempfile
 
@@ -5278,20 +5487,22 @@ class ADBHandler:
         # whole into the folder of its own, and only the move out of it failed
         # (naming that folder).  Asked first, it fails at once, naming the place.
         try:
-            handle, trial = tempfile.mkstemp(prefix=".nikshbridge-pull-", dir=parent)
+            handle, trial = tempfile.mkstemp(prefix=folder_copy.STAGE, dir=parent)
             os.close(handle)
             os.remove(trial)
         except OSError as exc:
-            raise ADBTransferError(
+            raise ADBTransferError(look_here(
                 f"adb pull failed: cannot create files in {parent} "
-                f"({exc.strerror or exc}); pick another folder") from exc
-        stage = tempfile.mkdtemp(prefix=".nikshbridge-pull-", dir=parent)
+                f"({exc.strerror or exc}); pick another folder")) from exc
+        stage = tempfile.mkdtemp(prefix=folder_copy.STAGE, dir=parent)
         # adb gets the folder (and names the copy, a name Windows can store)
         # or the name asked for, inside the folder of its own
         given = stage if into else os.path.join(stage, os.path.basename(wanted))
+        partly = None  # a folder with refused files: what arrived is kept
         try:
             try:
-                result = self._transfer("pull", remote, given, on_progress, timeout, cancel)
+                result = self._transfer("pull", remote, given, on_progress, timeout, cancel,
+                                        on_bytes)
             except ADBError as exc:
                 # it names the place asked for; the folder of its own is removed
                 if exc.args and isinstance(exc.args[0], str):
@@ -5299,21 +5510,55 @@ class ADBHandler:
                     message = message.replace(given, wanted)
                     message = re.sub(r"; a partial copy may remain at [^;\n]*", "", message)
                     exc.args = (message,) + exc.args[1:]
-                raise
+                if not (isinstance(exc, ADBTransferError) and exc.copied and exc.refused):
+                    # a folder that broke off: its finished files stay, the one
+                    # adb was writing goes (nothing there before was touched)
+                    if not there or not folder_copy.drop_unfinished(stage):
+                        raise
+                    message = exc.args[0] if exc.args else ""
+                    if isinstance(message, str):
+                        exc.args = (f"{message}; the files finished until then are in "
+                                    f"{wanted}",) + exc.args[1:]
+                partly = exc
             made = [os.path.join(stage, name) for name in os.listdir(stage)]
             finals = [os.path.join(parent, os.path.basename(m)) for m in made]
+            kept = {os.path.join(parent, *inner.split("/")): size
+                    for inner, size in folder_copy.local_tree(stage).files.items()}
+            whole_folder = any(map(os.path.isdir, made))
+            base = parent if name in ("", ".", "..") or len(finals) != 1 else finals[0]
+            stuck = {}
             for src, dst in zip(made, finals):
-                try:
-                    _move_into_place(src, dst)
-                except OSError as exc:
-                    raise ADBTransferError(
-                        f"adb pull failed: cannot put {os.path.basename(dst)} in {parent} "
-                        f"({exc.strerror or exc})") from exc
+                for path, exc in _move_into_place(folder_copy.long_path(src),
+                                                  folder_copy.long_path(dst)).items():
+                    inner = os.path.relpath(path, folder_copy.long_path(parent))
+                    place = os.path.normpath(os.path.join(parent, os.path.dirname(inner)))
+                    words = look_here(f"cannot put {os.path.basename(path)} in {place} "
+                                      f"({exc.strerror or exc})", path)
+                    if not whole_folder:
+                        raise ADBTransferError(f"adb pull failed: {words}") from exc
+                    stuck[os.path.relpath(path, folder_copy.long_path(base)).replace("\\", "/")] = words
+            if stuck:  # (a folder of it that stayed behind stands for its files)
+                out = [os.path.normcase(folder_copy.long_path(os.path.join(base, *n.split("/"))))
+                       for n in stuck]
+                kept = {path: size for path, size in kept.items() if not any(
+                    (os.path.normcase(folder_copy.long_path(path)) + os.sep).startswith(o + os.sep)
+                    for o in out)}
+                refused = {inner: words.replace(given + os.sep, os.path.join(wanted, ""))
+                           for inner, words in (getattr(partly, "refused", None) or {}).items()}
+                if partly is None or refused:  # (one that broke off says that)
+                    partly = _partly_copied(len(kept), {**refused, **stuck})
+            # (a drive without a journal may still hold the move in memory)
+            if on_bytes is not None and kept:
+                size = sum(kept.values())
+                on_bytes(size, size)  # (all is copied: the drive writes it)
+            eject = self._settle("pull", kept)
         finally:
-            shutil.rmtree(stage, ignore_errors=True)
-        final = finals[0] if len(finals) == 1 else wanted
+            shutil.rmtree(folder_copy.long_path(stage), ignore_errors=True)
+        if partly is not None:
+            raise partly
+        final = finals[0] if len(finals) == 1 and name not in ("", ".") else wanted
         try:
-            return dataclasses.replace(result, dest=final)
+            return dataclasses.replace(result, dest=final, eject=eject)
         except (TypeError, ValueError):
             return result
 
@@ -5351,6 +5596,20 @@ class ADBHandler:
         except Exception:
             pass
         return percent
+
+    @staticmethod
+    def _report_bytes(on_bytes, watch, told):
+        """Hand ``(copied, in all)`` to *on_bytes* when either changed; returns
+        what was handed on last."""
+        # (a size of 0 with bytes in it, as in /proc: no size at all)
+        now = (watch.done, watch.total or None)
+        if on_bytes is None or now == told:
+            return told
+        try:
+            on_bytes(*now)
+        except Exception:
+            pass
+        return now
 
     @staticmethod
     def _leftover_note(direction, measure, fresh) -> str:
@@ -5424,13 +5683,14 @@ class ADBHandler:
         self._emit(logging.WARNING,
                    f"{name!r} is saved as {stored!r}: Windows cannot store a file of that name")
 
-    def _transfer(self, direction, a, b, on_progress, timeout, cancel) -> TransferResult:
+    def _transfer(self, direction, a, b, on_progress, timeout, cancel,
+                  on_bytes=None) -> TransferResult:
         # direction push: a=local, b=remote ; pull: a=remote, b=local
         if direction == "push":
             local, remote = a, b
             measure = os.path.expanduser(a)
             if not os.path.exists(measure):
-                raise ADBTransferError(f"Local path does not exist: {a}")
+                raise ADBTransferError(look_here(f"Local path does not exist: {a}", measure))
             args = ["push", measure, b]
         else:
             local, remote = b, a
@@ -5444,7 +5704,8 @@ class ADBHandler:
         eff_timeout = timeout if timeout is not None else self.config.transfer_timeout
         fresh = direction == "pull" and not os.path.lexists(measure)
         watch = _TransferWatch(self, direction, measure, remote, window=eff_timeout,
-                               percent=on_progress is not None, cancel=cancel)
+                               percent=on_progress is not None or on_bytes is not None,
+                               cancel=cancel)
         cmd = self._base(target=True) + args
         self._emit(logging.DEBUG, f"$ adb {' '.join(args)}")
         self._emit(logging.INFO, f"{direction} {a} -> {b}")
@@ -5502,12 +5763,13 @@ class ADBHandler:
         last = 0
         moved = start
         looked_at, gone = start, 0  # (see _GONE_AFTER_S)
+        told = (0, None)  # (bytes, total) handed to on_bytes last
         tail, errors = "", []
         stream_closed = False
         try:
             reader = threading.Thread(target=_read_output, daemon=True)
             reader.start()
-            watch.start()
+            watch.start(proc)
             while True:
                 if stop is not None and stop():
                     raise _give_up(ADBCancelledError, "cancelled", cancelled=True)
@@ -5536,6 +5798,7 @@ class ADBHandler:
                     line = lines.get(timeout=0.2)
                 except queue.Empty:
                     last = self._report_progress(on_progress, watch.percent(), last)
+                    told = self._report_bytes(on_bytes, watch, told)
                     if stream_closed and proc.poll() is not None:
                         break
                     continue
@@ -5573,8 +5836,18 @@ class ADBHandler:
                     proc.stdout.close()
             except Exception:
                 pass
+        # (each line with what this PC says of its file, behind that line)
+        reason = "; ".join(map(look_here, errors)) or look_here(tail) or "(no output)"
+        if os.path.isdir(measure) and not (rc and reason_kind(reason) in folder_copy.ENDS_ALL):
+            # a folder: adb ends at the first file that is refused
+            return self._finish_folder(direction, a, b, args, measure, watch, rc, reason, "\n".join(errors),
+                                       on_progress, on_bytes, cancel, start)
         if rc != 0:
-            reason = "; ".join(errors) or tail or "(no output)"
+            if fresh and os.path.isfile(measure) and not os.path.getsize(measure):
+                try:
+                    os.remove(measure)  # adb makes the file before it asks the device
+                except OSError:
+                    pass
             self._emit(logging.DEBUG, f"  -> {direction}: exit {rc} "
                                       f"({time.monotonic() - start:.2f}s): {reason[:240]}")
             raise ADBTransferError(f"adb {direction} failed (exit {rc}): {reason}")
@@ -5586,7 +5859,7 @@ class ADBHandler:
                 pass
         # size best-effort from the local side
         lp = measure
-        size, files = 0, 1
+        size, files, eject = 0, 1, ""
         if os.path.isdir(lp):
             # a pull counts what it wrote, not what its folder held before; a
             # push every file, each asked for its own size (see _STALE_LISTINGS)
@@ -5595,8 +5868,93 @@ class ADBHandler:
             size = sum(file_size for file_size, _mtime in copied.values())
         elif os.path.isfile(lp):
             size = os.path.getsize(lp)
+            if direction == "pull" and watch.total and size < watch.total:
+                watch.total = watch._total()  # (a log that was cut meanwhile is whole)
+            whole = max(size, watch.total or 0)
+            if on_bytes is not None:
+                on_bytes(size, size)  # (all is copied: the drive writes it)
+            eject = self._settle(direction, {lp: whole})
         src, dst = (local, remote) if direction == "push" else (remote, local)
-        return TransferResult(src, dst, direction, size, time.monotonic() - start, files)
+        return TransferResult(src, dst, direction, size, time.monotonic() - start, files, eject)
+
+    @staticmethod
+    def _settle(direction, files) -> str:
+        """After a pull: have the PC's drive keep *files* ``{path: bytes}`` (see
+        folder_copy.settle), and raise when it did not.  Returns the drive to
+        eject before it is unplugged, or ""."""
+        if direction != "pull" or not files:
+            return ""
+        first = next(iter(files))
+        if os.name != "nt" or folder_copy.STAGE in first:
+            return ""  # (on its way to a drive's root: done there, after the move)
+        drive, loose = folder_copy.drive_of(first)
+        wrong = folder_copy.settle(files, folder_copy.FLUSH_LOOSE_S if loose
+                                   else folder_copy.FLUSH_FOR_S)
+        if wrong:
+            path, why = next(iter(wrong.items()))
+            more = f" and {len(wrong) - 1} more" if len(wrong) > 1 else ""
+            error = ADBTransferError(f"the PC's drive {drive} did not keep "
+                                     f"{os.path.basename(path)}{more} ({why})")
+            error.copied, error.refused = len(files) - len(wrong), wrong
+            raise error
+        return drive if loose else ""
+
+    def _finish_folder(self, direction, a, b, args, measure, watch, rc, reason, said,
+                       on_progress, on_bytes, cancel, start) -> TransferResult:
+        """After ``adb push`` or ``adb pull`` of a folder: copy what adb left
+        out by name (see folder_copy), and say what was refused."""
+        refused, ended = {}, ""
+        if direction == "pull":
+            tree = folder_copy.device_tree(self, args[1], cancel)
+            if tree is None:
+                if rc != 0:
+                    raise ADBTransferError(f"adb pull failed (exit {rc}): {reason}")
+                got = {path: stamp[0] for path, stamp in watch.pulled().items()}
+            else:
+                fresh = watch.pulled()
+                keys = {os.path.normcase(folder_copy.long_path(path)) for path in fresh}
+                before = {os.path.normcase(folder_copy.long_path(path)) for path in watch._before}
+                got, refused, ended = folder_copy.finish_pull(
+                    self, args[1], measure, tree,
+                    # (a path too long for the look at the folder: not there before)
+                    written=lambda path: (os.path.normcase(path) in keys
+                                          or os.path.normcase(path) not in before),
+                    stored=_windows_file_name if _WINDOWS_NAMES else None, said=said,
+                    cancel=cancel, on_bytes=on_bytes)
+        else:
+            measure = os.path.normpath(measure)  # (without the "." of a merge)
+            tree = folder_copy.local_tree(measure)
+            if watch._target is None and rc == 0:
+                got = tree.files  # (nobody knows where adb put it)
+            else:
+                got, refused, ended = folder_copy.finish_push(
+                    self, measure, watch._target or args[2], tree,
+                    said=said.replace("\\.\\", "\\"), failed=rc != 0, cancel=cancel,
+                    on_bytes=on_bytes)
+        if rc != 0 and not got and not refused and not ended:
+            raise ADBTransferError(f"adb {direction} failed (exit {rc}): {reason}")
+        if ended:
+            error = ADBTransferError(f"adb {direction} failed: {ended}; "
+                                     f"{len(got)} of {len(tree.files)} files were copied")
+            error.copied = len(got)
+            raise error
+        if on_bytes is not None and got:
+            size = sum(got.values())
+            on_bytes(size, size)
+        eject = self._settle(direction, got)
+        if refused:
+            for name, words in list(refused.items())[:50]:
+                self._emit(logging.DEBUG, f"  -> {direction}, not copied:  {name}: {words}")
+            raise _partly_copied(len(got), refused)
+        self._emit(logging.DEBUG, f"  -> {direction}: ok, {len(got)} file(s) "
+                                  f"({time.monotonic() - start:.2f}s)")
+        if on_progress:
+            try:
+                on_progress(100)
+            except Exception:
+                pass
+        return TransferResult(a, b, direction, sum(got.values()),
+                              time.monotonic() - start, len(got), eject)
 
     # ------------------------------------------------------------------ #
     # App management
@@ -6804,7 +7162,7 @@ class ADBHandler:
         Returns ``[{"id": int, "size": "WxH", "name": str}, …]``. *method*
         ``"adb"`` asks Android itself (``cmd display get-displays``, else
         ``dumpsys display``): fast, and it never starts scrcpy. ``"scrcpy"`` runs
-        ``scrcpy --list-displays`` (no names). ``"auto"`` (the default) tries adb
+        ``scrcpy --list-displays`` (names from scrcpy 5.1 on). ``"auto"`` (the default) tries adb
         first and falls back to scrcpy.
         """
         def _do():

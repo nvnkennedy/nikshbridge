@@ -61,7 +61,7 @@ def test_a_batch_shows_each_file_its_progress_and_cancel(toasts):
     started = _FakeTransfer.started
     parent, message, kw = shown[-1]
     assert parent is browser.window() and message == "Pushing a.txt"
-    assert kw["detail"] == "1 more queued" and kw["progress"] == 0
+    assert kw["detail"] == "1 more queued" and kw["progress"] == fileutil.UNKNOWN
     assert callable(kw["on_cancel"])
 
     started[0].progress.emit(50)  # half of the first of two: a quarter of the batch

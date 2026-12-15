@@ -137,13 +137,14 @@ def test_a_thread_without_a_result_signal_still_works(qapp, monkeypatch):
         widget.close_panel()
 
 
-def test_a_merged_pull_keeps_its_estimate_instead_of_the_overcounted_result(browser):
+def test_a_merged_pull_shows_the_files_and_bytes_it_wrote(browser):
+    # (the engine counts what the pull wrote, not what the folder held before)
     browser._enqueue_transfers([("/sdcard/DCIM/.", "C:/dl/DCIM", "pull")], "merge")
     item = browser.transfers.items[0]
     browser.transfers.set_size(item.id, 4096, exact=False)
     browser.started[0].result.emit(
         type("Result", (), {"size_bytes": 999999, "files": 50, "duration": 1.0})())
-    assert (item.size, item.size_exact) == (4096, False)
+    assert (item.size, item.size_exact, item.files) == (999999, True, 50)
 
 
 # --------------------------------------------------------------------------- #

@@ -26,7 +26,11 @@ class _AdbPull(_Adb):
 
     def _pull(self):
         src, dst = self.cmd[-2:]
-        if os.path.isdir(dst):
+        if src.endswith("/"):  # a folder, as adb makes it
+            dst = os.path.join(dst, posixpath.basename(src.rstrip("/"))) if os.path.isdir(dst) else dst
+            os.mkdir(dst)
+            dst = os.path.join(dst, "inside.txt")
+        elif os.path.isdir(dst):
             name = posixpath.basename(src.rstrip("/"))
             dst = os.path.join(dst, "inside.txt" if name == "." else name)
         with open(dst, "wb") as fh:
@@ -133,14 +137,15 @@ def test_a_folder_pulled_again_goes_into_the_folder_it_was_stored_as(adb, tmp_pa
     (tmp_path / "logs_old").unlink()
     (tmp_path / "logs_old").mkdir()  # as the first pull of the folder left it
     _handler().pull("/sdcard/logs:old/", str(tmp_path))
-    # its contents into that folder: adb would put a "logs:old" inside it
-    assert adb.cmd[-2:] == ["/sdcard/logs:old/.", str(tmp_path / "logs_old")]
+    # into that folder, not into a "logs:old" inside it
+    assert [name for name in os.listdir(tmp_path) if "logs" in name] == ["logs_old"]
     assert os.listdir(tmp_path / "logs_old") == ["inside.txt"]
 
 
 def test_a_merge_into_a_folder_keeps_its_dot(adb, tmp_path):
     _handler().pull("/sdcard/Download/.", str(tmp_path))
-    assert adb.cmd[-2:] == ["/sdcard/Download/.", str(tmp_path)]
+    assert adb.cmd[-2] == "/sdcard/Download/."
+    assert (tmp_path / "inside.txt").read_bytes() == b"video"
 
 
 def test_other_systems_keep_the_device_name(fake_adb, monkeypatch, tmp_path):

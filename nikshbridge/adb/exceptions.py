@@ -119,7 +119,13 @@ class ADBCommandError(ADBError):
 
 
 class ADBTransferError(ADBError):
-    """An adb push/pull upload or download failed."""
+    """An adb push/pull upload or download failed.
+
+    After a folder that was copied in part, ``copied`` is the number of files
+    that arrived and ``refused`` ``{file in the folder: why, in adb's words}``."""
+
+    copied = 0
+    refused: dict = {}
 
 
 class ADBCancelledError(ADBConnectionError, ADBTransferError):

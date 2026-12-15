@@ -91,7 +91,9 @@ class TransferItem:
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
     duration: Optional[float] = None  # the worker's own measurement, when known
-    error: str = ""
+    error: str = ""  # adb's own words
+    why: str = ""  # the same in one plain line, when it is a known reason
+    counted: bool = False  # `transferred` is counted bytes, not worked out from the percent
     rev: int = 0  # bumped on every change; lets a view repaint only what moved
 
     @property
@@ -144,6 +146,7 @@ class TransferStats:
     bytes_done: int = 0  # bytes of the items that completed or are moving
     fraction: float = 0.0  # 0..1, processed share of the batch
     by_size: bool = False  # fraction weighted by bytes (else by item count)
+    unknown: bool = False  # bytes move, but how many there are in all isn't known
     speed: float = 0.0  # bytes per second
     eta: Optional[float] = None  # seconds left, when it can be estimated
     elapsed: float = 0.0
@@ -302,8 +305,26 @@ class TransferLog:
         if percent == item.percent:
             return
         item.percent = percent
-        if item.size is not None:
+        if item.size is not None and not item.counted:
             self._set_transferred(item, item.size * percent // 100)
+        self._sample()
+        self._touch(item)
+
+    def moved(self, item_id: int, done, total=None) -> None:
+        """*done* bytes of the running *item_id* were copied, of *total* (None:
+        not known)."""
+        item = self._items.get(item_id)
+        if item is None or item.status != RUNNING:
+            return
+        if done and item.size == 0:
+            item.size = None  # (a /proc file says 0 and holds something all the same)
+        if total and (item.size is None or not item.size_exact):
+            self.set_size(item_id, total)
+        item.counted = True
+        most = item.size if item.size and item.size_exact else None
+        self._set_transferred(item, min(done, most) if most else done)
+        if item.size:
+            item.percent = max(item.percent, min(99, item.transferred * 100 // item.size))
         self._sample()
         self._touch(item)
 
@@ -313,6 +334,8 @@ class TransferLog:
         if item is None or size is None:
             return
         size = max(0, int(size))
+        if not size and item.status == RUNNING and item.transferred:
+            return  # (bytes came already: it is not empty)
         was_unknown = item.size is None
         # A worker's exact figure is never replaced by a later estimate.
         if not exact and item.size is not None and item.size_exact:
@@ -324,12 +347,13 @@ class TransferLog:
             if was_unknown:
                 # its bytes appear all at once: that isn't throughput
                 self._samples.clear()
-            self._set_transferred(item, size * item.percent // 100)
+            if not item.counted:
+                self._set_transferred(item, size * item.percent // 100)
         elif item.status == DONE:
             self._set_transferred(item, size)
         self._touch(item)
 
-    def finish(self, item_id: int, status: str, *, error: str = "", size=None,
+    def finish(self, item_id: int, status: str, *, error: str = "", why: str = "", size=None,
                duration=None) -> None:
         item = self._items.get(item_id)
         if item is None or item.finished:
@@ -341,7 +365,7 @@ class TransferLog:
             item.started_at = now
         item.status = status
         item.finished_at = now
-        item.error = str(error or "")
+        item.error, item.why = str(error or ""), str(why or "")
         if duration is not None:
             try:
                 item.duration = max(0.0, float(duration))
@@ -446,7 +470,13 @@ class TransferLog:
                 item.percent / 100.0 for item in items if item.status == RUNNING
             )
             stats.fraction = processed_items / len(items)
+        if not stats.active:
+            # it is over: what failed or was cancelled is no part of what was copied
+            stats.fraction = (stats.bytes_done / stats.bytes_total if stats.by_size
+                              else stats.done / len(items))
         stats.fraction = min(1.0, max(0.0, stats.fraction))
+        stats.unknown = not stats.by_size and any(
+            item.status == RUNNING and item.size is None and item.transferred for item in items)
         if self._batch_started is not None:
             end = self._batch_ended if (self._batch_ended and not stats.active) else now
             stats.elapsed = max(0.0, end - self._batch_started)
@@ -491,6 +521,8 @@ class TransferLog:
                 f"[{item.status}]", DIRECTION_LABELS.get(item.direction, item.direction),
                 size, human_duration(took) if took is not None else "", rate) if bit)
             lines.append(f"{detail}: {item.src} -> {item.dst}")
+            if item.why:
+                lines.append(f"    {item.why}")
             if item.error:
                 lines.append(f"    error: {item.error}")
         return "\n".join(lines) + "\n"

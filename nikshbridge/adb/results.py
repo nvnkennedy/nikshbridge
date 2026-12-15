@@ -133,6 +133,9 @@ class TransferResult:
     size_bytes: int
     duration: float
     files: int = 1
+    # a removable drive it was pulled to ("F:"): to be ejected before it is
+    # unplugged
+    eject: str = ""
 
     @property
     def speed_bps(self) -> float:

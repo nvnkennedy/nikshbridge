@@ -168,7 +168,7 @@ def test_failed_and_cancelled_items_finish_the_batch_but_are_not_transferred():
     log.cancel_queued()
     stats = log.stats()
     assert (stats.done, stats.failed, stats.cancelled) == (1, 1, 1)
-    assert stats.fraction == pytest.approx(1.0)  # nothing left to do
+    assert stats.fraction == pytest.approx(1 / 3)  # over, and only what was copied counts
     assert stats.bytes_done == 100  # only the one that arrived intact
     assert not stats.active
 

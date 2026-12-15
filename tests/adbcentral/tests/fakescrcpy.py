@@ -5,7 +5,7 @@ built like the fake adb (:mod:`fakeadb`): a Python script behind a
 What it does is in a scenario file (JSON) whose path is in the
 ``NIKSHBRIDGE_FAKE_SCRCPY`` environment variable::
 
-    {"version": "5.0.1",                 # what --version says
+    {"version": "5.1",                 # what --version says
      "lines": ["[server] INFO: Device: [Acme] Head Unit (Android 14)"],
      "line_delay": 0.05,                 # between the lines
      "exit": 1,                          # after the lines (absent: keeps running)
@@ -68,7 +68,7 @@ def main():
         scenario = json.load(fh)
     args = sys.argv[1:]
     if "--version" in args:
-        print(f"scrcpy {scenario.get('version', '5.0.1')} <https://github.com/Genymobile/scrcpy>")
+        print(f"scrcpy {scenario.get('version', '5.1')} <https://github.com/Genymobile/scrcpy>")
         return 0
     with open(os.path.join(folder, "calls.jsonl"), "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"pid": os.getpid(), "args": args,
@@ -141,8 +141,8 @@ class _StartedSession:
     """A ScrcpySession of a scrcpy that has started and runs on (for tests of
     the CLI that never start a process)."""
 
-    scrcpy_path, scrcpy_version = "C:/tools/scrcpy.exe", "5.0.1"
-    adb_path, adb_version = "C:/tools/adb.exe", "37.0.3"
+    scrcpy_path, scrcpy_version = "C:/tools/scrcpy.exe", "5.1"
+    adb_path, adb_version = "C:/tools/adb.exe", "37.0.4"
     running = False
 
     def __init__(self, pid):

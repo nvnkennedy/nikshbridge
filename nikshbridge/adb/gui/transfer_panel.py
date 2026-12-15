@@ -70,6 +70,8 @@ def summary_text(stats: TransferStats) -> str:
     if stats.bytes_total is not None:
         total = ("~" if stats.bytes_estimated else "") + human_bytes(stats.bytes_total)
         parts.append(f"{human_bytes(stats.bytes_done)} of {total}")
+    elif stats.unknown:
+        parts.append(f"{human_bytes(stats.bytes_done)} copied, size not known")
     elif stats.active and stats.measuring:
         parts.append(f"measuring {stats.measuring} item{'s' if stats.measuring != 1 else ''}…")
     if stats.speed > 0:
@@ -164,6 +166,8 @@ class TransferTableModel(QAbstractTableModel):
             return DIRECTION_LABELS.get(item.direction, item.direction)
         if column == COL_SIZE:
             if item.size is None:
+                if item.status == RUNNING and item.transferred:
+                    return "not known"
                 return "measuring…" if item.active else "—"
             text = ("~" if not item.size_exact else "") + human_bytes(item.size)
             if item.files and item.files > 1:
@@ -172,8 +176,12 @@ class TransferTableModel(QAbstractTableModel):
         if column == COL_PROGRESS:
             if item.status == QUEUED:
                 return ""
-            if item.status == CANCELLED and item.started_at is None:
-                return ""
+            if item.status in (FAILED, CANCELLED):
+                return "—" if item.status == FAILED else ""
+            if item.status == RUNNING and item.size is None and item.transferred:
+                return human_bytes(item.transferred)  # (no share of a size nobody knows)
+            if item.status == RUNNING and not item.percent:
+                return human_bytes(item.transferred) if item.transferred else "starting"
             return f"{item.percent}%"
         if column == COL_SPEED:
             return human_speed(item.speed(now)) if item.status in (RUNNING, DONE) else ""
@@ -184,7 +192,7 @@ class TransferTableModel(QAbstractTableModel):
             # "0:00" said nothing about a photo copied in a fraction of a second
             return "< 1 s" if elapsed < 1 else human_duration(elapsed)
         if column == COL_DETAILS:
-            return item.error if item.status == FAILED and item.error else item.dst
+            return (item.why or item.error or item.dst) if item.status == FAILED else item.dst
         return None
 
     def _tooltip(self, item):
@@ -194,6 +202,8 @@ class TransferTableModel(QAbstractTableModel):
         if item.size is not None:
             lines.append(("About " if not item.size_exact else "") + human_bytes(item.size)
                          + (f" in {item.files} files" if item.files and item.files > 1 else ""))
+        if item.why:
+            lines.append(f"Why: {item.why}")
         if item.error:
             lines.append(f"Error: {item.error}")
         return "\n".join(lines)
@@ -265,13 +275,13 @@ class _ProgressDelegate(QStyledItemDelegate):
         super().paint(painter, option, index)
         status = index.data(STATUS_ROLE)
         percent = index.data(PERCENT_ROLE) or 0
-        if status not in (RUNNING, DONE, FAILED) or (status != DONE and not percent):
+        if status not in (RUNNING, DONE) or (status != DONE and not percent):
             return
         colours = theme.palette()
         rect = option.rect.adjusted(6, option.rect.height() - 5, -6, -2)
         if rect.width() <= 0 or rect.height() <= 0:
             return
-        fill = {DONE: "ok_text", FAILED: "danger_text"}.get(status, "accent")
+        fill = "ok_text" if status == DONE else "accent"
         width = int(rect.width() * max(0, min(100, percent if status != DONE else 100)) / 100)
         painter.save()
         painter.setPen(Qt.NoPen)
@@ -403,7 +413,7 @@ class TransferPanel(QFrame):
         header.setStretchLastSection(True)
         header.setHighlightSections(False)
         for column, width in ((COL_STATUS, 96), (COL_NAME, 220), (COL_DIRECTION, 104),
-                              (COL_SIZE, 110), (COL_PROGRESS, 76), (COL_SPEED, 92),
+                              (COL_SIZE, 150), (COL_PROGRESS, 76), (COL_SPEED, 92),
                               (COL_TIME, 64)):
             header.setSectionResizeMode(column, QHeaderView.Interactive)
             header.resizeSection(column, width)
@@ -511,6 +521,8 @@ class TransferPanel(QFrame):
         self.setVisible(len(self._log) > 0)
         if not stats.active:
             self._tick.stop()
+        # a size nobody knows has no share: the bar moves without a number
+        self.overall.setRange(0, 0 if stats.unknown else 1000)
         self.overall.setValue(int(round(stats.fraction * 1000)))
         self.overall.setEnabled(stats.total > 0)
         self.summary.setText(summary_text(stats))

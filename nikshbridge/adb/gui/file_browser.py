@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (QWidget, QBoxLayout, QFrame, QVBoxLayout, QHBoxLa
                                QPlainTextEdit, QRubberBand, QStyledItemDelegate, QToolButton)
 from PySide6.QtGui import QShortcut
 from PySide6.QtGui import QColor, QCursor, QKeySequence, QFont, QPainter, QTextCursor, QDrag
-from . import busy, file_open, fileutil, theme
+from . import busy, file_open, fileutil, notices, theme
 from .file_icons import file_icons
 from .fileutil import _alive, desktop_dir, download_dir, write_text_file
 from .icons import icon
@@ -51,8 +51,9 @@ from .qtutil import (
     park_thread, receiver_count, run_job, thread_running,
 )
 from .transfer_log import (CANCELLED, DONE, FAILED, TransferLog, _strip_merge, measure_local,
-                           measure_remote, transfer_name)
+                           human_bytes, measure_remote, transfer_name)
 from .transfer_panel import TransferPanel
+from ..copy_reasons import STOPS_ALL, is_here, plain_reason, reason_kind, refused_files
 from ..exceptions import ADBError, device_problem
 from ..remotefs import (  # device file helpers, shared with the engine and CLI
     # _ls_cmd/_rm_cmd/_parse_ls_listing are re-exported: the tests reach them
@@ -2277,6 +2278,9 @@ def _local_refusal(direction: str, a: str, b: str, error: str) -> str:
 
 class _TransferThread(QThread):
     progress = Signal(int)
+    # (bytes copied, bytes in all or None): objects, since an int signal holds
+    # no more than 2 GB
+    moved = Signal(object, object)
     done = Signal(str)
     failed = Signal(str)
     # The TransferResult itself, just before done: done carries only its
@@ -2333,10 +2337,12 @@ class _TransferThread(QThread):
             if self.direction == "push":
                 res = self.handler.push(self.a, self.b,
                                         on_progress=self.progress.emit,
+                                        on_bytes=self.moved.emit,
                                         cancel_event=self.cancel_event, safe=False)
             else:
                 res = self.handler.pull(self.a, self.b,
                                         on_progress=self.progress.emit,
+                                        on_bytes=self.moved.emit,
                                         cancel_event=self.cancel_event, safe=False)
             self.result.emit(res)
             self.done.emit(str(res))
@@ -2344,8 +2350,14 @@ class _TransferThread(QThread):
             error = f"{type(exc).__name__}: {exc}"
             from .device_access import is_permission_problem
 
-            if is_permission_problem(error):
-                self.local_refusal = _local_refusal(self.direction, self.a, self.b, error)
+            # of a folder: the lines the device said, else those about this PC
+            # (a file in use here is no reason to leave out what adb root solves)
+            theirs = "\n".join(line for line in error.splitlines() if not is_here(line))
+            if is_permission_problem(theirs):
+                self.local_refusal = _local_refusal(self.direction, self.a, self.b, theirs)
+            elif is_permission_problem(error):
+                self.local_refusal = (_local_refusal(self.direction, self.a, self.b, error)
+                                      or _strip_merge(self.a if self.direction == "push" else self.b))
             self.failed.emit(error)
 
 
@@ -2444,6 +2456,10 @@ class FileBrowser(QWidget):
         self._slow_timer.setSingleShot(True)
         self._slow_timer.timeout.connect(self._on_slow_listing)
         self._interrupted = None          # (transfer, why) ended by a device restart
+        self._work = None                 # what a host is told of the running batch
+        self._bar_words = ("", "")        # the running transfer, what waits after it
+        self._to_eject = ""               # a removable drive the batch was pulled to
+        self._said_reason = None          # the failure said last (see _say_copy_failed)
         self._cancelled_transfer = None
         self._refused_transfers = []  # (src, dst, direction, error) the device refused
         # Selection changes arrive in bursts (a rectangle drag, an autoscroll
@@ -3743,9 +3759,15 @@ class FileBrowser(QWidget):
         if stats.cancelled:
             return f"[INFO] {stats.past} {items} before the transfer was cancelled"
         if stats.failed:
+            reasons = {item.why for item in self.transfers.batch_items() if item.status == FAILED}
+            why = reasons.pop() if len(reasons) == 1 else ""
             return (f"[WARNING] {stats.past} {stats.done} of {stats.total} items - "
-                    f"{stats.failed} failed (see the log)")
-        return f"[OK] {stats.past} {items}"
+                    f"{stats.failed} failed" + (f": {why}" if why else " (see the log)"))
+        size = (f", {human_bytes(stats.bytes_total)}"
+                if stats.bytes_total and not stats.bytes_estimated else "")
+        eject, self._to_eject = self._to_eject, ""
+        return (f"[OK] {stats.past} {items}{size}"
+                + (f". Eject {eject} before you unplug it" if eject else ""))
 
     def _enqueue_transfers(self, jobs, message: str):
         """Append transfers to the queue; only one transfer thread runs at a time.
@@ -3810,6 +3832,7 @@ class FileBrowser(QWidget):
             summary = self._batch_summary()
             if summary:
                 self.log.emit(summary)
+            self._end_work()
             # the batch's progress toast goes (the summary's toast, if one
             # shows, has replaced it already); the next batch is new work
             fileutil.end_activity(self.window(), self._toast_key())
@@ -3836,7 +3859,9 @@ class FileBrowser(QWidget):
         src, dst, direction = self._queue.pop(0)
         name = transfer_name(src)
         waiting = f"  ({len(self._queue)} queued)" if self._queue else ""
-        self.bar.setFormat(f"{direction} {name}: %p%{waiting}")
+        self._bar_words = (f"{direction} {name}", waiting)
+        self.bar.setFormat(f"{direction} {name}: starting…{waiting}")
+        self.bar.setRange(0, 100)
         self.bar.setValue(0)
         self.bar.setVisible(True)
         self.btn_cancel_transfer.setEnabled(True)
@@ -3850,7 +3875,10 @@ class FileBrowser(QWidget):
         self.transfers.start(t._transfer_id)
         t.progress.connect(self.bar.setValue)
         t.progress.connect(lambda pct, t=t: self._on_transfer_progress(t, pct))
-        result = getattr(t, "result", None)  # a test double may not have one
+        moved = getattr(t, "moved", None)  # a test double may not have these
+        if moved is not None:
+            moved.connect(lambda done, total, t=t: self._on_transfer_moved(t, done, total))
+        result = getattr(t, "result", None)
         if result is not None:
             result.connect(lambda res, t=t: self._on_transfer_result(t, res))
         t.done.connect(lambda _res, t=t: self._on_transfer_finished(t, True, ""))
@@ -3861,7 +3889,82 @@ class FileBrowser(QWidget):
         t.start()
         self.transfer_panel.refresh()
         if self._transfer is t:  # (a stand-in thread may have ended in start())
+            self._tell_work()
             self._show_transfer_toast(name)
+
+    def _tell_work(self, state: str = "", **data) -> None:
+        """Tell a host program how far the batch is (a ``progress`` event, see
+        notices); *state* is its end."""
+        stats = self.transfers.stats()
+        running = self._transfer
+        if running is not None:
+            data.setdefault("text", f"{stats.verb} {transfer_name(running.a)}")
+        known = stats.bytes_total is not None
+        data.update(
+            percent=(None if stats.unknown or (not stats.fraction and not state)
+                     else round(stats.fraction * 100)),
+            detail=" · ".join(filter(None, (
+                self._copied_text(stats),
+                f"{len(self._queue)} more queued" if self._queue else ""))), bytes=stats.bytes_done,
+            total=stats.bytes_total if known else None, items=stats.processed,
+            items_total=stats.total,
+            shown=not (notices.left_out(self.window()) or fileutil.toasts_muted(self)))
+        work = self._work
+        if work is None:
+            if state or not stats.total:
+                return
+            self._work = work = notices.Work(
+                cancel=self._guarded(self.cancel_transfers),
+                serial=str(getattr(self.handler, "serial", "") or ""), error="")
+            work.start(**data)
+        elif state:
+            self._work = None
+            work.end(state, **data)
+        else:
+            work.running(**data)
+
+    def _end_work(self) -> None:
+        if self._work is None:
+            return
+        stats = self.transfers.stats()
+        state = "cancelled" if stats.cancelled else "failed" if stats.failed else "done"
+        last = next((item for item in reversed(self.transfers.batch_items())
+                     if item.status == FAILED), None)
+        items = f"{stats.done} of {stats.total} item{'' if stats.total == 1 else 's'}"
+        self._tell_work(state, text=f"{stats.past} {items}",
+                        error=(last.why or last.error) if last is not None else "")
+
+    @staticmethod
+    def _copied_text(stats) -> str:
+        """ "1.2 GB of 2.9 GB", or "12.0 MB copied, size not known"."""
+        if stats.unknown:
+            return f"{human_bytes(stats.bytes_done)} copied, size not known"
+        if stats.bytes_total is None:
+            return ""
+        about = "~" if stats.bytes_estimated else ""
+        return f"{human_bytes(stats.bytes_done)} of {about}{human_bytes(stats.bytes_total)}"
+
+    def _on_transfer_moved(self, t, done, total) -> None:
+        """Bytes were copied: the only sign of life while the size of it all
+        is not known."""
+        if t is not self._transfer or self._closing or self._cancelled_transfer is t:
+            return
+        self.transfers.moved(getattr(t, "_transfer_id", None), done, total)
+        self.transfer_panel.refresh()
+        item = self.transfers.get(getattr(t, "_transfer_id", None))
+        unknown = item is not None and item.size is None and item.transferred > 0
+        if unknown != (self.bar.maximum() == 0):
+            self.bar.setRange(0, 0 if unknown else 100)
+        what, waiting = self._bar_words
+        self.bar.setFormat(f"{what}: {human_bytes(done)} copied, size not known{waiting}" if unknown
+                           else f"{what}: writing it to the drive…{waiting}"
+                           if t.direction == "pull" and total and done >= total
+                           else f"{what}: %p%{waiting}")
+        self._tell_work()
+        stats = self.transfers.stats()
+        if stats.unknown:
+            fileutil.activity_progress(self.window(), fileutil.UNKNOWN, key=self._toast_key(),
+                                       detail=self._copied_text(stats))
 
     def _batch_percent(self) -> int:
         """How far the whole batch is, 0-100 (by size once the sizes are known)."""
@@ -3877,7 +3980,8 @@ class FileBrowser(QWidget):
         fileutil.activity_toast(
             self.window(), f"{stats.verb} {name}",
             detail=f"{len(self._queue)} more queued" if self._queue else "",
-            progress=round(stats.fraction * 100),
+            # (nothing copied yet: the bar moves, and no 0 % stands there)
+            progress=round(stats.fraction * 100) or fileutil.UNKNOWN,
             on_cancel=self._guarded(self.cancel_transfers), key=self._toast_key())
 
     def _toast_key(self) -> str:
@@ -3889,7 +3993,11 @@ class FileBrowser(QWidget):
         if t is not self._transfer or self._closing:
             return  # a late report from a transfer that already ended
         self.transfers.progress(getattr(t, "_transfer_id", None), percent)
+        if percent and "starting" in self.bar.format():
+            what, waiting = self._bar_words
+            self.bar.setFormat(f"{what}: %p%{waiting}")
         self.transfer_panel.refresh()
+        self._tell_work()
         fileutil.activity_progress(self.window(), self._batch_percent(), key=self._toast_key())
 
     def _on_transfer_result(self, t, result) -> None:
@@ -3897,11 +4005,9 @@ class FileBrowser(QWidget):
         if self._closing:
             return
         t._transfer_duration = getattr(result, "duration", None)
+        t._eject = getattr(result, "eject", "")
         size = getattr(result, "size_bytes", None)
-        # Pulling ``dir/.`` merges into an existing folder, and measuring that
-        # folder afterwards also counts what was already in it: keep the estimate.
-        merged_pull = t.direction == "pull" and str(t.a).endswith("/.")
-        if size and not merged_pull:
+        if size is not None:  # (0 too: an empty file is copied, not unknown)
             self.transfers.set_size(getattr(t, "_transfer_id", None), size, exact=True,
                                     files=getattr(result, "files", None))
         self.transfer_panel.refresh()
@@ -3933,15 +4039,23 @@ class FileBrowser(QWidget):
                           + (f" ({left})" if left else ""))
         elif ok:
             self.transfers.finish(item_id, DONE, duration=getattr(t, "_transfer_duration", None))
-            line = f"[OK] {t.direction}: {transfer_name(t.a)}"
+            line = f"[OK] {t.direction}: {transfer_name(t.a)}{self._copied_note(item_id)}"
+            eject = getattr(t, "_eject", "")
+            if eject:
+                line += f". Eject {eject} before you unplug it"
+                self._to_eject = eject
             # one of many: keep it in the log, out of the toast
             (self.trace if self.transfers.batch_size() > 1 else self.log).emit(line)
         else:
-            self.transfers.finish(item_id, FAILED, error=message)
-            self.log.emit(f"[ERROR] {t.direction} {t.a}: {message}")
             from .device_access import is_permission_problem
 
             local = getattr(t, "local_refusal", "")
+            why = plain_reason(message, t.direction, t.b if t.direction == "push" else t.a,
+                               here=bool(local))
+            self.transfers.finish(item_id, FAILED, error=message, why=why)
+            self._say_copy_failed(t, why, message)
+            if reason_kind(message) in STOPS_ALL:
+                self._stop_queued(why)
             if local:
                 # this PC said no, not the device: adb root would change nothing
                 self.log.emit(f"[ERROR] {t.direction} {transfer_name(t.a)}: {local} can't be "
@@ -3961,6 +4075,51 @@ class FileBrowser(QWidget):
                 after[0]()
             else:
                 after[1](None if cancelled else message)
+
+    def _copied_note(self, item_id) -> str:
+        """ " (40 files, 8.0 MB)": what a finished copy moved, as far as known."""
+        item = self.transfers.get(item_id)
+        if item is None or item.size is None or not item.size_exact:
+            return ""
+        files = f"{item.files:,} files, " if item.files and item.files > 1 else ""
+        return f" ({files}{human_bytes(item.size)})"
+
+    def _say_copy_failed(self, t, why: str, message: str) -> None:
+        """One plain line for a copy that failed, adb's own words in the log.
+        The same reason for the next item of a batch is said in the log only:
+        the batch's closing line counts them."""
+        name = transfer_name(t.a)
+        if not why:
+            self.log.emit(f"[ERROR] {t.direction} {t.a}: {message}")
+            return
+        said = (self.transfers.batch, t.direction, why)
+        line = f"[ERROR] {t.direction} {name}: {why}"
+        partly = re.match(r"([1-9]\d*) of \d+ files copied", why)
+        if partly:  # most of it is there: no error, and what is missing by name
+            rows = refused_files(message, t.direction, t.b if t.direction == "push" else t.a)
+            line = "\n".join([f"[WARNING] {t.direction} {name}: {partly.group(0)}"]
+                             + [f"not copied: {file}: {reason}" for file, reason in rows[:8]]
+                             + ([f"and {len(rows) - 8} more (see the log)"] if len(rows) > 8 else []))
+        (self.trace if said == self._said_reason else self.log).emit(line)
+        self._said_reason = said
+        files = refused_files(message, t.direction, t.b if t.direction == "push" else t.a)
+        for file, reason in files:
+            self.trace.emit(f"[INFO] not copied: {file}: {reason}")
+        if not files:
+            self.trace.emit(f"[INFO] adb said: {message}")
+
+    def _stop_queued(self, why: str) -> None:
+        """What *why* stops for every copy (the device allows this PC nothing)
+        is not tried again for each queued one: they end as failed, and Retry
+        queues them again."""
+        waiting, self._queue = self._queue, []
+        for job in waiting:
+            after = self._after_pull.pop(tuple(job), None)
+            if after is not None:
+                after[1](None)
+            self.transfers.finish(self._take_transfer_id(job), FAILED, error=why, why=why)
+        if waiting:
+            self.trace.emit(f"[ERROR] {len(waiting)} queued transfer(s) did not run: {why}")
 
     def cancel_transfers(self):
         """Stop the running transfer and drop everything still queued (and any
@@ -4998,6 +5157,7 @@ class FileBrowser(QWidget):
         """Detach every worker without waiting on the UI thread."""
         if self._closing:
             return
+        self._tell_work("cancelled")  # (nothing when no batch runs)
         self._closing = True
         self._cancel.set()
         self._queue.clear()
@@ -5011,7 +5171,7 @@ class FileBrowser(QWidget):
                 transfer.stop()
             except RuntimeError:
                 pass
-            disconnect_signals(transfer, ("progress", "done", "failed", "result"))
+            disconnect_signals(transfer, ("progress", "moved", "done", "failed", "result"))
             park_thread(transfer)
         close_jobs(self._jobs)
         self._ls = None

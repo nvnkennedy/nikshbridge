@@ -4,10 +4,13 @@ manager, and a 'Saved' popup offering both."""
 from __future__ import annotations
 
 import os
+import re
 import sys
 import subprocess
 import threading
 import html
+
+from . import notices
 
 
 def _known_dir(location: str, folder: str) -> str:
@@ -169,6 +172,39 @@ def write_text_file(path: str, text: str, newline: str = "") -> None:
         fh.write(text)
 
 
+_telling = [True]
+
+
+def _quietly(call, *args, **kwargs):
+    """*call* a toast that was told of already (it waited behind a warning)."""
+    _telling[0] = False
+    try:
+        return call(*args, **kwargs)
+    finally:
+        _telling[0] = True
+
+
+def _tell_toast(host, level, title, text="", *, path="", actions=()) -> None:
+    """Tell a host program of a toast (see notices)."""
+    if _telling[0]:
+        notices.toast(host, level, title, text, path=path, actions=actions)
+
+
+def _action_key(words: str) -> str:
+    """ "Show log" -> "show_log": the name a host presses the button by."""
+    return re.sub(r"[^a-z0-9]+", "_", (words or "").lower()).strip("_")
+
+
+def hide_toasts(host) -> None:
+    """Take *host*'s toasts off the screen (a host program shows them now)."""
+    for toast in [getattr(host, "_nikshbridge_activity_toast", None),
+                  getattr(host, "_nikshbridge_error_toast", None),
+                  *(getattr(host, "_nikshbridge_toasts", None) or ())]:
+        if toast is not None and _alive(toast):
+            toast.timer.stop()
+            toast.hide()
+
+
 def notification_toast(parent, title: str, message: str, *, action_text: str = "", action=None,
                        duration_ms: int = 7000, rich: bool = False, level: str = "info"):
     """A notification card at the bottom right of the parent window: a round
@@ -181,6 +217,10 @@ def notification_toast(parent, title: str, message: str, *, action_text: str = "
     from PySide6.QtWidgets import QLabel
 
     host = parent.window() if parent is not None else None
+    _tell_toast(host, level, title, _plain_text(message) if rich else message,
+                actions=[(_action_key(action_text), action_text, action)])
+    if notices.left_out(host):
+        return None
     toast = _note_card(host, title, level)
     body = QLabel(message)
     body.setObjectName("notificationToastBody")
@@ -210,7 +250,21 @@ def saved_toast(parent, path: str, what: str = "file"):
 
     host = parent.window() if parent is not None else None
     what = (what or "file").strip()
-    toast = _note_card(host, f"{what[:1].upper()}{what[1:]} saved", "ok")
+    title = f"{what[:1].upper()}{what[1:]} saved"
+
+    def copy_path():
+        if host is not None and _alive(host):
+            copy_to_clipboard(host, path, "the path")  # says so in the activity toast
+        else:
+            _copy_text(path)
+
+    _tell_toast(host, "ok", title, f"{os.path.basename(path)} {_saved_detail(path)}", path=path,
+                actions=[("open", "Open", lambda: open_path(path)),
+                         ("show_in_folder", "Show in folder", lambda: reveal_path(path)),
+                         ("copy_path", "Copy path", copy_path)])
+    if notices.left_out(host):
+        return None
+    toast = _note_card(host, title, "ok")
     toast.path = path
     name = os.path.basename(path.rstrip("\\/")) or path
     body = QLabel(name)
@@ -226,13 +280,6 @@ def saved_toast(parent, path: str, what: str = "file"):
     toast.column.insertWidget(1, body)
     toast.column.insertWidget(2, detail)
     toast.body, toast.detail = body, detail
-
-    def copy_path():
-        if host is not None and _alive(host):
-            copy_to_clipboard(host, path, "the path")  # says so in the activity toast
-        else:
-            _copy_text(path)
-
     toast.buttons.addWidget(_toast_button("Open", _then_close(toast, lambda: open_path(path)),
                                           primary=True))
     toast.buttons.addWidget(_toast_button("Show in folder",
@@ -1039,15 +1086,21 @@ def _build_activity(host):
     def show_pending(toast=toast, host=host):
         pending, toast.pending = toast.pending, None
         if pending is not None and _alive(host):
-            activity_toast(host, **pending)
+            _quietly(activity_toast, host, **pending)
 
     toast.hold.timeout.connect(show_pending)
     host._nikshbridge_activity_toast = toast
     return toast
 
 
+UNKNOWN = "unknown"  # a progress whose end isn't known: the bar moves, with no number
+
+
 def _percent(progress):
-    """*progress* as a whole percent from 0 to 100, or None (no progress)."""
+    """*progress* as a whole percent from 0 to 100, -1 for :data:`UNKNOWN`, or
+    None (no progress)."""
+    if progress == UNKNOWN:
+        return -1
     if progress is None or isinstance(progress, bool):
         return None
     try:
@@ -1066,8 +1119,10 @@ def _activity_timeout(level: str, duration_ms, percent) -> int:
 
 def activity_toast(parent, message: str, *, level: str = "info", action_text: str = "",
                    action=None, duration_ms=None, detail: str = "", progress=None,
-                   on_cancel=None, key: str = ""):
-    """A small toast at the bottom right for what the app just did.
+                   on_cancel=None, key: str = "", path: str = ""):
+    """A small toast at the bottom right for what the app just did. A host
+    program is told of it, and draws it instead when it asked for that (see
+    notices); *path* is the file it is about, for that host.
 
     One toast per window: a new message replaces the text and restarts the
     timer instead of stacking popups. *level* is ``info``, ``ok`` or
@@ -1094,6 +1149,11 @@ def activity_toast(parent, message: str, *, level: str = "info", action_text: st
 
     host = parent.window() if parent is not None else None
     if host is None:
+        return None
+    if progress is None:  # (work with a progress is told as such: notices.Work)
+        _tell_toast(host, level, message, detail, path=path, actions=[
+            (_action_key(action_text), action_text, action), ("cancel", "Cancel", on_cancel)])
+    if notices.left_out(host):
         return None
     toast = getattr(host, "_nikshbridge_activity_toast", None)
     if toast is None or not _alive(toast):
@@ -1160,6 +1220,11 @@ def _show_progress_row(toast, shown: bool) -> None:
 
 
 def _show_percent(toast, percent: int) -> None:
+    if (percent < 0) != (toast.bar.maximum() == 0):
+        toast.bar.setRange(0, 0 if percent < 0 else 100)
+    if percent < 0:
+        toast.percent.setText("")
+        return
     if toast.bar.value() != percent:
         toast.bar.setValue(percent)
     toast.percent.setText(f"{percent}%")
@@ -1189,7 +1254,8 @@ def activity_progress(parent, progress, *, detail=None, key: str = ""):
     if toast.isHidden() or toast.bar.isHidden():
         return None
     if detail is not None and detail != toast.detail_text:
-        return activity_toast(host, **dict(toast.kwargs, progress=percent, detail=detail))
+        return activity_toast(host, **dict(toast.kwargs, detail=detail,
+                                           progress=UNKNOWN if percent < 0 else percent))
     toast.kwargs["progress"] = percent
     _show_percent(toast, percent)
     toast.timer.start(_activity_timeout(toast.level, toast.kwargs.get("duration_ms"), percent))
@@ -1345,6 +1411,10 @@ def error_toast(parent, message: str, *, title: str = "Error", action_text: str 
 
     host = parent.window() if parent is not None else None
     if host is None:
+        return None
+    _tell_toast(host, "error", title, message,
+                actions=[(_action_key(action_text), action_text, action)])
+    if notices.left_out(host):
         return None
     toast = getattr(host, "_nikshbridge_error_toast", None)
     if toast is None or not _alive(toast):

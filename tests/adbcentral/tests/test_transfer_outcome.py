@@ -1,6 +1,7 @@
 """What a push or pull says once adb has ended: why it failed, in adb's own
 words, and the files and bytes this copy really moved."""
 import io
+import pathlib
 
 import pytest
 
@@ -70,7 +71,8 @@ def test_every_error_adb_printed_is_in_the_message(fake_adb, monkeypatch, tmp_pa
     with pytest.raises(ADBTransferError) as failed:
         _handler().pull("/data/", str(tmp_path / "out"))
     assert str(failed.value) == (
-        "adb pull failed (exit 1): adb: error: cannot create 'out/a.txt': Permission denied; "
+        "adb pull failed (exit 1): adb: error: cannot create 'out/a.txt': Permission denied "
+            "(on this PC: the folder is not there on this PC); "
         "error: failed to copy '/data/b.txt' to 'out/b.txt': remote Permission denied")
 
 
@@ -111,6 +113,13 @@ def test_a_summary_that_holds_the_word_error_is_not_the_reason(fake_adb, monkeyp
 # --------------------------------------------------------------------------- #
 # what a copy moved
 # --------------------------------------------------------------------------- #
+def _into(adb, name):
+    """*name* in the folder adb was told to write to."""
+    path = pathlib.Path(adb.cmd[-1]) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _downloads(tmp_path):
     """A Downloads folder that already holds files, as on a user's PC."""
     folder = tmp_path / "Download"
@@ -124,7 +133,7 @@ def test_a_pull_into_a_folder_with_files_counts_only_what_it_copied(fake_adb, mo
                                                                    tmp_path):
     folder = _downloads(tmp_path)
     adb = _Adb(["/sdcard/Download/./: 1 file pulled, 0 skipped."],
-               work=lambda: (folder / "ticket.pdf").write_bytes(b"t" * 2048))
+               work=lambda: _into(adb, "ticket.pdf").write_bytes(b"t" * 2048))
     monkeypatch.setattr(core.subprocess, "Popen", adb)
     res = _handler().pull("/sdcard/Download/.", str(folder))  # the Files tab's merge form
     assert (res.files, res.size_bytes) == (1, 2048)  # not the film that was there
@@ -134,13 +143,15 @@ def test_a_pull_under_its_own_name_counts_only_what_it_copied(fake_adb, monkeypa
     folder = _downloads(tmp_path)
 
     def copy():
-        (folder / "notes.txt").write_bytes(b"N" * 700)  # pulled again: replaced
-        (folder / "films" / "clip.mp4").write_bytes(b"c" * 300)
+        _into(adb, "Download/notes.txt").write_bytes(b"N" * 700)  # pulled again: replaced
+        _into(adb, "Download/films/clip.mp4").write_bytes(b"c" * 300)
 
-    monkeypatch.setattr(core.subprocess, "Popen",
-                        _Adb(["/sdcard/Download/: 2 files pulled, 0 skipped."], work=copy))
+    adb = _Adb(["/sdcard/Download/: 2 files pulled, 0 skipped."], work=copy)
+    monkeypatch.setattr(core.subprocess, "Popen", adb)
     res = _handler().pull("/sdcard/Download", str(tmp_path))  # lands in the Download there
     assert (res.files, res.size_bytes) == (2, 1000)
+    assert (folder / "notes.txt").read_bytes() == b"N" * 700
+    assert (folder / "films" / "holiday.mp4").exists()  # what was there stays
 
 
 def test_a_pull_into_a_new_folder_counts_all_of_it(fake_adb, monkeypatch, tmp_path):

@@ -121,7 +121,7 @@ def test_rows_show_status_size_progress_speed_and_errors(panel):
     assert cell(0, COL_TIME) == "0:02"
     assert cell(0, COL_DETAILS) == "/sdcard/f0.bin"
     assert cell(1, COL_STATUS) == "Failed"
-    assert cell(1, COL_PROGRESS) == "30%"
+    assert cell(1, COL_PROGRESS) == "—"  # a share of it would look like a copy
     assert cell(1, COL_DETAILS) == "Permission denied"
     assert cell(2, COL_STATUS) == "Queued"
     assert cell(2, COL_SIZE) == "measuring…"

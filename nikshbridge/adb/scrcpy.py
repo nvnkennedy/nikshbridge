@@ -185,6 +185,32 @@ def _server_env(host: Optional[str], port: int, adb_path: Optional[str] = None):
     return env
 
 
+# "--display-id=0    (1920x1080)", and since scrcpy 5.1 all it knows of one:
+# "--display-id=2    (1920x1080 160dpi, virtual, "Desktop")"
+_DISPLAY_LINE = re.compile(r"--display(?:-id)?[= ](\d+)[ \t]*(?:\((.*)\))?")
+
+
+def parse_displays(text: str) -> list:
+    """The displays in ``scrcpy --list-displays``' output: ``{"id", "size"}``
+    and, when scrcpy names them (5.1 and later), ``"name"``.  The display
+    scrcpy itself made is left out, as in ``ADBHandler.parse_display_info``."""
+    displays, seen = [], set()
+    for found in _DISPLAY_LINE.finditer(text or ""):
+        display_id, said = int(found.group(1)), found.group(2) or ""
+        if display_id in seen:
+            continue
+        seen.add(display_id)
+        size = re.match(r"\s*(\d+x\d+)", said)
+        name = re.search(r', "(.*)"\s*$', said)
+        if name and name.group(1) == "scrcpy" and ", virtual," in said:
+            continue
+        display = {"id": display_id, "size": size.group(1) if size else ""}
+        if name and name.group(1).strip():
+            display["name"] = name.group(1).strip()
+        displays.append(display)
+    return displays
+
+
 def list_displays(
     serial: Optional[str] = None,
     *,
@@ -196,7 +222,8 @@ def list_displays(
 ) -> list:
     """Enumerate the device's displays via ``scrcpy --list-displays`` — essential
     on Android Automotive / IVI head units, which expose several displays
-    (center stack, cluster, passenger). Returns ``[{"id": int, "size": str}, …]``.
+    (center stack, cluster, passenger). Returns ``[{"id": int, "size": str}, …]``,
+    with a ``"name"`` where scrcpy tells it (5.1 and later).
 
     Raises :class:`ScrcpyError` if scrcpy can't reach the device, or has not
     answered within *timeout* seconds: scrcpy and the adb clients it started
@@ -238,13 +265,7 @@ def list_displays(
         # adb's lines are in there too, in bytes of its own choosing (a pushed
         # file's path): decoded strictly, one of them cost the whole output.
         text = captured.read().decode("utf-8", "replace")
-    displays = []
-    seen = set()
-    for m in re.finditer(r"--display(?:-id)?[= ](\d+)\s*(?:\(([^)]*)\))?", text):
-        did = int(m.group(1))
-        if did not in seen:
-            seen.add(did)
-            displays.append({"id": did, "size": (m.group(2) or "").strip()})
+    displays = parse_displays(text)
     if not displays and returncode != 0:
         raise ScrcpyError(
             f"scrcpy could not list displays: {text.strip()[:400] or 'no device reachable'}"

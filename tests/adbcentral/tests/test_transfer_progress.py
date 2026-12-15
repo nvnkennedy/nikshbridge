@@ -373,12 +373,20 @@ def test_a_cancelled_pull_removes_the_file_it_created(fake_adb, monkeypatch, tmp
 def test_a_file_that_was_there_before_is_never_removed(fake_adb, monkeypatch, tmp_path):
     target = tmp_path / "clip.mp4"
     target.write_bytes(b"the user's own file")
-    adb, cancel = _cancel_after_first_step(str(target))
+    cancel = threading.Event()
+
+    def moved(_done):  # into the path adb was given, which it empties first
+        with open(adb.cmd[-1], "wb") as fh:
+            fh.write(b"v" * 1000)
+        cancel.set()
+
+    adb = _Adb(10_000, moved, steps=10, pause=0.05, hang_after=1)
     monkeypatch.setattr(core.subprocess, "Popen", adb)
-    with pytest.raises(ADBTransferError, match="a partial copy may remain at .*clip.mp4"):
+    with pytest.raises(ADBTransferError, match="cancelled"):
         ADBHandler(ADBConfig(serial="x")).pull("/sdcard/clip.mp4", str(target),
                                                cancel_event=cancel)
-    assert target.exists()
+    assert target.read_bytes() == b"the user's own file"
+    assert not [name for name in os.listdir(tmp_path) if "pull" in name]
 
 
 def test_a_cancelled_folder_pull_keeps_what_it_copied(fake_adb, monkeypatch, tmp_path):

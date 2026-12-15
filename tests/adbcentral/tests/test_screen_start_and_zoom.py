@@ -112,7 +112,7 @@ def test_a_renderer_line_alone_is_no_picture(panel):
 
 def test_not_connected_after_the_timeout_is_still_restarted(panel, monkeypatch):
     """The first-launch server-push race leaves scrcpy waiting for ever."""
-    _waiting(panel, "scrcpy 5.0.1\n")
+    _waiting(panel, "scrcpy 5.1\n")
     panel._stop_scrcpy_async = lambda *a, **k: None
     retried = []
     panel._retry_or_show_scrcpy_failure = lambda err: retried.append(err)

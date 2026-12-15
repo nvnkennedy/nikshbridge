@@ -93,6 +93,20 @@ def test_bytes_the_code_page_has_no_character_for_do_not_hide_the_displays(stand
     assert stand_in.commands == [["scrcpy", "--serial", "HU1", "--list-displays"]]
 
 
+def test_what_scrcpy_5_1_says_of_a_display_is_its_size_and_its_name():
+    said = ("[server] INFO: Device: [x] y z (Android 15)\n"
+            "List of displays:\n"
+            '    --display-id=0    (1080x2340 420dpi, internal, "Built-in Screen")\n'
+            '    --display-id=2    (1920x720, external, "Cluster (left), "A"")\n'
+            '    --display-id=3    (1920x1080 160dpi, virtual, "scrcpy")\n'
+            '    --display-id=4    (800x480 160dpi)\n'
+            "    --display-id=5    (display info unavailable)\n").replace("\n", os.linesep)
+    assert scrcpy.parse_displays(said) == [
+        {"id": 0, "size": "1080x2340", "name": "Built-in Screen"},
+        {"id": 2, "size": "1920x720", "name": 'Cluster (left), "A"'},
+        {"id": 4, "size": "800x480"}, {"id": 5, "size": ""}]
+
+
 def test_a_scrcpy_that_fails_says_what_it_printed(stand_in):
     stand_in("import sys; sys.stderr.write('ERROR: Could not find any ADB device\\n'); sys.exit(1)")
     with pytest.raises(ScrcpyError, match="could not list displays: ERROR: Could not find any ADB"):

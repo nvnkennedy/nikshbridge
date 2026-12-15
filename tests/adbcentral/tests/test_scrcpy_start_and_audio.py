@@ -107,7 +107,7 @@ def test_a_retry_line_is_not_a_failure():
 
 # ---- started, or not -------------------------------------------------------------
 def test_started_means_it_reached_the_device_and_kept_running(scrcpy):
-    scrcpy.play({"lines": ["scrcpy 5.0.1 <https://github.com/Genymobile/scrcpy>", DEVICE],
+    scrcpy.play({"lines": ["scrcpy 5.1 <https://github.com/Genymobile/scrcpy>", DEVICE],
                  "run": 20})
     session = launch_scrcpy("X", ScrcpyOptions(no_window=True), scrcpy_path=scrcpy.path,
                             adb_path=scrcpy.adb, capture=True, in_job=True)
@@ -116,7 +116,7 @@ def test_started_means_it_reached_the_device_and_kept_running(scrcpy):
         outcome = session.wait_started(15, 0.5, on_line=seen.append)
         assert outcome["ok"] and outcome["state"] == "started"
         assert outcome["device"] == "[Acme] Head Unit (Android 14)" and DEVICE in seen
-        assert session.scrcpy_path == scrcpy.path and session.scrcpy_version == "5.0.1"
+        assert session.scrcpy_path == scrcpy.path and session.scrcpy_version == "5.1"
         assert scrcpy.calls()[0]["adb"] == scrcpy.adb  # scrcpy runs NikShBridge's adb
     finally:
         session.stop(timeout=2)
@@ -153,8 +153,8 @@ def test_every_start_names_the_scrcpy_and_adb_that_run(scrcpy, caplog):
                                 adb_path=scrcpy.adb, capture=True)
         session.wait(10)
     said = " ".join(r.getMessage() for r in caplog.records)
-    assert f"scrcpy 5.0.1 ({scrcpy.path})" in said and scrcpy.adb in said
-    assert f"scrcpy 5.0.1 ({scrcpy.path})" in session.read_log()
+    assert f"scrcpy 5.1 ({scrcpy.path})" in said and scrcpy.adb in said
+    assert f"scrcpy 5.1 ({scrcpy.path})" in session.read_log()
 
 
 # ---- the audio capture ------------------------------------------------------------
@@ -178,7 +178,7 @@ def test_a_capture_records_a_wav_and_delivers_it_live(scrcpy, tmp_path):
     for arg in AUTOMOTIVE_AUDIO_ARGS + ("--no-video", "--no-window", "--no-audio-playback"):
         assert arg in starting["command"]
     assert starting["command"][starting["command"].index("--audio-codec") + 1] == "raw"
-    assert starting["scrcpy"] == {"path": scrcpy.path, "version": "5.0.1"}
+    assert starting["scrcpy"] == {"path": scrcpy.path, "version": "5.1"}
     level = next(e for e in events if e["event"] == "level")
     assert 0.45 < level["peak"][0] < 0.55 and 0.3 < level["rms"][0] < 0.4  # a half-scale tone
     with wave.open(str(out)) as wav:  # finished: its header has the sizes
@@ -298,7 +298,7 @@ def test_nikshbridge_scrcpy_json_once_started(scrcpy, capsys):
     doc = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     try:
         assert code == 0 and doc["ok"] and doc["event"] == "started"
-        assert doc["result"]["pid"] == doc["pid"] and doc["scrcpy"]["version"] == "5.0.1"
+        assert doc["result"]["pid"] == doc["pid"] and doc["scrcpy"]["version"] == "5.1"
     finally:
         from adbcentral.scrcpy import stop_all
 
