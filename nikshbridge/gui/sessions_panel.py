@@ -142,12 +142,14 @@ class _RowDelegate(QStyledItemDelegate):
 
     def editorEvent(self, event, model, option, index):  # noqa: N802 - Qt API
         """A click on the pin pins or unpins and opens nothing."""
+        self._panel.on_pin = False
         if (index.data(ROLE_KIND) == "saved"
                 and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
                                      QEvent.MouseButtonDblClick)
                 and event.button() == Qt.LeftButton
                 and self.pin_rect(option.rect).adjusted(-5, -8, 8, 8).contains(
                     event.position().toPoint())):
+            self._panel.on_pin = True            # (the list says "clicked" for it as well, right after)
             if event.type() == QEvent.MouseButtonRelease:
                 self._panel.pin_clicked.emit(index.data(Qt.UserRole), not index.data(ROLE_PINNED))
             return True
@@ -398,8 +400,13 @@ class SessionsPanel(QFrame):
         return [lst.item(i) for i in range(lst.count())
                 if lst.item(i).data(ROLE_KIND) == "saved"]
 
+    on_pin = False                       # the click under way is on a row's pin
+
     def _on_clicked(self, item):
         kind = item.data(ROLE_KIND)
+        if self.on_pin:
+            self.on_pin = False
+            return
         if kind == "group":
             folded = item.data(Qt.CheckStateRole) == Qt.Unchecked
             item.setData(Qt.CheckStateRole, Qt.Checked if folded else Qt.Unchecked)

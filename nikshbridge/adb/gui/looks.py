@@ -48,6 +48,8 @@ def _press(key, action):
 
 def _left_out(host):
     """Whether a host shows the toasts of *host*'s window itself."""
+    if getattr(host, "_toasts_left_out", False):
+        return True
     try:
         toasts = getattr(qtutil.owner_window(host), "_toasts", None)
     except (AttributeError, RuntimeError):

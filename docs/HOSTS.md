@@ -92,6 +92,13 @@ Windows' own owner relation is not used in `owned`: the owner's thread waits for
 the windows it owns whenever it comes to the front, so a click on the host would
 freeze it while NikShBridge hangs.
 
+As a `child`, NikShBridge takes back the hidden ties Windows makes between the two
+programs' windows, so that minimizing your window does not wait for a NikShBridge that
+hangs (0.01 s instead of 3 s). While the keyboard is inside it that wait stays;
+`NIKSHBRIDGE_PART_INPUT=1` in its environment parts the keyboard's queue too as long as
+it hangs. `NIKSHBRIDGE_WINDOW_TIES=0` switches all of this off. If your program ends
+while NikShBridge hangs, it ends by itself. This needs the ADB part to be on.
+
 To place the window yourself, start it with `--frameless` instead of `--embed`: a
 frameless window without a taskbar button, hidden until you give it a place
 (`set_geometry`, in pixels of the screen) and show it (`set_visible`). Its handle is

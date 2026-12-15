@@ -183,3 +183,14 @@ def test_the_requests_for_devices_over_the_wire(widget, device, gui):
     assert gui(lambda: any(line.get("event") == "page" and line["session"] == sid and line["page"] == "Apps" for line in lines()))
     assert ask("screens")["result"] == [] and ask("busy")["result"] == [] and not ask("screen", session=sid, action="jump")["ok"]
     bridge.finish(0)
+
+
+def test_the_window_in_a_host_is_kept_free_of_it(widget, monkeypatch):
+    from nikshbridge.adb.gui import embedding, window_ties
+    from nikshbridge.gui import control
+    stand = embedding.active()
+    monkeypatch.setattr(stand, "parent", None)
+    monkeypatch.setattr(stand, "hosting", None)
+    started = []
+    monkeypatch.setattr(window_ties, "start", lambda window: started.append((window, embedding.active().parent, embedding.hosting())) or "ties")
+    assert control._keep_free(widget, 4711, "child") == "ties" and started == [(widget, 4711, "child")]

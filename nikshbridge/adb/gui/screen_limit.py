@@ -2,7 +2,7 @@
 
 Every screen is a scrcpy process that decodes its own video, and an embedded
 one shares NikShBridge's input queue, so a window full of them gets slow and
-each more one is another that can hang.  Settings › Screen › Screens at once
+each more one is another that can hang.  Settings › ADB › Screens at once
 (``max_live_screens``) limits them, in all pages and device tabs together.  A
 start beyond it first pauses screens nobody sees (:func:`make_room`): they
 start again by themselves when their page shows and there is room.
@@ -25,7 +25,7 @@ from . import settings as settings_mod
 from .fileutil import _alive
 
 MOST = 12  # the setting's upper end
-# The third and later embedded screen (Settings › Screen › Lighter video…)
+# The third and later embedded screen (Settings › ADB › Lighter video…)
 LIGHTER_FROM = 3
 LIGHTER_LONG_EDGE = 1280  # at least this, and more where that would leave…
 LIGHTER_SHORT_EDGE = 720  # …fewer pixels than this on the short edge
@@ -93,7 +93,7 @@ def add(panel) -> None:
 
 
 def limit() -> int:
-    """Settings › Screen › Screens at once."""
+    """Settings › ADB › Screens at once."""
     try:
         value = int(settings_mod.get("max_live_screens", settings_mod.DEFAULTS["max_live_screens"]))
     except (TypeError, ValueError):

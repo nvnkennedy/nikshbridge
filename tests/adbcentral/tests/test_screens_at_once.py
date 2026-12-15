@@ -181,7 +181,7 @@ def test_two_quick_starts_cannot_both_take_the_last_place(made):
         panel.start()  # (none of them has come up yet)
     assert len(_Launch.made) == 2
     assert three.status.text() == ("Not started: 2 screens run, the most at once. Stop one, or "
-                                   "raise Settings › Screen › Screens at once.")
+                                   "raise Settings › ADB › Screens at once.")
     assert not three.is_active() and screen_registry.registry().holder(("s3", 0)) is None
     assert not three.btn_mirror.isHidden()
 

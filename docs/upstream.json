@@ -6,6 +6,7 @@
     "words": [
       ["ADB Central", "NikShBridge"],
       ["ADBCentral", "NikShBridge"],
+      ["Settings › Screen › ", "Settings › ADB › "],
       ["github.com/nvnkennedy/adbcentral", "github.com/nvnkennedy/nikshbridge"],
       ["nvnkennedy.github.io/adbcentral", "github.com/nvnkennedy/nikshbridge"],
       ["pip install -U adbcentral", "pip install -U nikshbridge"],

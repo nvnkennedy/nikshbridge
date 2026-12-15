@@ -840,7 +840,9 @@ def end_process(widget: NikShBridgeWidget, wait: float = _QUIT_WAIT) -> None:
     """Close every session, give remote ports *wait* seconds to be released, and
     quit. Quitting then adds no wait of its own: it used to block another 6 s
     after the host's own wait, with the window unpainted."""
-    native = getattr(widget, "native", None)
+    native, ties = getattr(widget, "native", None), getattr(widget, "ties", None)
+    if ties is not None:
+        ties.close()                 # (the way out takes its time, and is no hang)
     try:
         if isinstance(native, NativeParent):
             native.put_away()        # (hiding it could wait for the host)
@@ -850,9 +852,9 @@ def end_process(widget: NikShBridgeWidget, wait: float = _QUIT_WAIT) -> None:
             widget.hide()            # not a frozen, unpainted window while it waits
     except RuntimeError:
         pass
-    window = widget._win
+    window = getattr(widget, "_win", None)
     widget.shutdown(wait=wait)
-    if "nikshbridge.adb.gui.session" in sys.modules:
+    if window is not None and "nikshbridge.adb.gui.session" in sys.modules:
         from ..adb.gui.session import finish
         try:
             finish(window)           # recordings on their way to this PC, and adb's server if the settings say so
@@ -1777,6 +1779,18 @@ def run_hosted(args) -> int:
     return qtutil.end_after_event_loop(code, 0)
 
 
+def _keep_free(widget, handle: int, hosting: str):
+    """Neither program waits for the other where Windows ties their windows together (nikshbridge.adb.gui.window_ties), also for a scrcpy
+    inside this one. None where nothing is watched."""
+    from .. import kinds
+    if "adb" not in kinds.parts_on():
+        return None                      # (part of ADB, which may not be installed)
+    from ..adb.gui import embedding, window_ties
+    embedding.inside(handle, hosting)
+    ties = widget._screen_ties = window_ties.start(widget) or False     # (a device's page would start them else)
+    return ties or None
+
+
 def build_hosted(args, app, out=None):
     """Everything run_hosted sets up between the QApplication and its event loop:
     ``(widget, bridge)``, the bridge (``None`` without *out*) having sent
@@ -1811,6 +1825,7 @@ def build_hosted(args, app, out=None):
         native = (OwnedWindow if args.hosting == "owned" else NativeParent)(
             widget, args.embed)
         widget.native = native
+        widget.ties = _keep_free(widget, args.embed, native.hosting)
     elif args.frameless:
         native = widget.native = FramelessWindow(widget)
         widget.in_native_parent = True   # (closing it asks nothing: the host does)

@@ -343,7 +343,7 @@ def test_an_audio_change_while_recording_waits_for_stop_recording(screens, qapp)
 
 
 def test_the_audio_setting_reaches_every_open_screen(screens, qapp):
-    """Settings › Screen › Audio, saved: each screen takes it as from its own
+    """Settings › ADB › Audio, saved: each screen takes it as from its own
     speaker button; a running one starts again with it."""
     from PySide6.QtWidgets import QWidget
 
