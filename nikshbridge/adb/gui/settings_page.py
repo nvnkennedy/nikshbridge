@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
-from . import looks, settings
+from . import host, looks, settings
 from .scrollback import Scrollback
 
 _LOG_FORMATS = ("threadtime", "time", "brief", "tag", "process", "long", "raw")
@@ -128,14 +128,9 @@ class SettingsPage(QWidget):
 
     def _take_effect(self, changed) -> None:
         """Screens that run take another renderer or sound at once; another adb is offered a restart of its server."""
-        import sys
         window = self.window().parent() if self.window().parent() is not None else self.window()
-        panels = sys.modules.get("nikshbridge.adb.gui.mirror_panel")
-        if panels is not None and hasattr(window, "findChildren"):
-            if "screen_backend" in changed:
-                panels.MirrorPanel.apply_default_backend(window, self._before["screen_backend"])
-            if "scrcpy_audio" in changed:
-                panels.MirrorPanel.apply_audio_setting(window, changed["scrcpy_audio"])
+        if hasattr(window, "findChildren"):
+            host.take_effect(window, self._before, changed)
         if not {"adb_path", "adb_path_pinned"} & set(changed):
             return
         from .. import tools

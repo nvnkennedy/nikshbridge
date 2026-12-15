@@ -591,6 +591,30 @@ class NikShBridgeProcess:
         ``session_failed`` while another program has it (then ask again)."""
         self.call("reopen_port", session=session)
 
+    def devices(self, follow: bool = True) -> list:
+        """The phones and head units adb lists; with *follow* each change comes as a ``devices`` event (the first one once adb has
+        answered)."""
+        return self.call("devices", follow=follow)
+
+    def pages(self, session: str) -> dict:
+        """``{"pages": ["Terminal", "Files", ...], "page": the one that shows}``"""
+        return self.call("pages", session=session)
+
+    def show_page(self, session: str, page: str) -> None:
+        self.call("show_page", session=session, page=page)
+
+    def screen(self, session: str, action: str, display: Optional[int] = None) -> None:
+        """"start" or "stop" a device's screen (that *display* of it): ``screen_started`` and ``screen_ended`` follow."""
+        self.call("screen", session=session, action=action, display=display)
+
+    def screens(self) -> list:
+        """The devices' screens that run now."""
+        return self.call("screens")
+
+    def busy(self) -> list:
+        """What would be lost if NikShBridge ended now: recordings, copies, installs of a device."""
+        return self.call("busy")
+
     def close_session(self, session: str) -> None:
         self.call("close_session", session=session)
 

@@ -259,6 +259,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `open_saved` | `name` | `{"session"}` — a session saved in NikShBridge, with its stored passwords. With Settings › Defaults › "A saved session that is open" set to go to it, the id of that session when it is open already (it comes to the front; no `session_opened` follows) |
 | `open_device` | any of `serial`, `host`, `port`, `server_host`, `server_port`, `first_page` (`"Terminal"` or `"Remote"`), `name`, `quick_commands` | `{"session"}` — a phone or head unit over ADB; with neither `serial` nor `host` the only device there is |
 | `open_local_terminal` | — | `{"session"}` |
+| `devices` | optional `follow` (default true) | `[{"serial", "name", "state", "connection", "ready", "hint"}, …]`: the phones and head units adb lists as known now. Followed, each change comes as a `devices` event, the first one once adb has answered; adb's server is started where none runs. On by itself from the first device that is opened |
 | `open_home` | — | `{}` |
 | `new_session_dialog` | — | `{}` — NikShBridge's own dialog |
 | `show_settings` | — | `{}` — NikShBridge's own dialog |
@@ -280,6 +281,11 @@ events rather than wait for you; answers and the other events are never dropped.
 | `release_port` | `session`, optional `note` (why; shown in the terminal) | `{}` — close the port of a serial session on this PC for another program (a flash tool, for example); the tab and its text stay. Answered once the port is free; `session_disconnected` comes before |
 | `reopen_port` | `session` | `{}` — open a released port again: `session_connected` follows, or `session_failed` while another program has it. Ask again then; NikShBridge asks the user nothing |
 | `close_session` | `session` | `{}` |
+| `pages` | `session` | `{"pages": ["Terminal", "Files", …], "page"}` — the pages of a session and the one that shows |
+| `show_page` | `session`, `page` (a name from `pages`) | `{}` — that session in front with that page; `page` follows when another one showed |
+| `screen` | `session` (a device's), `action` (`"start"` or `"stop"`), optional `display` | `{}` — its screen on its Remote page, that `display` of it; `screen_started` and `screen_ended` follow. An error while the device has not connected yet |
+| `screens` | — | the devices' screens that run now, as in `screen_started` |
+| `busy` | — | what would be lost if NikShBridge ended now: `[{"kind", "serial", "since", "detail"}, …]`, `kind` a device's `recording`, `transfer`, `install` or `save` |
 | `focus` | optional `keep` (default false) | `{}` — give NikShBridge the keyboard: the terminal in front, or with `keep` whatever had it there last |
 | `ui` | — | `{"menu_bar", "ribbon", "sidebar", "log_dock", "status_bar", "settings_entry", "toasts"` (shown or not)`, "layout", "theme", "min_width", "min_height", "min_width_px", "min_height_px", "pixel_ratio"}` — the smallest size NikShBridge fits in, in its logical pixels and in device pixels. In less room it is cut off at the right and the bottom |
 | `set_geometry` | `x`, `y`, `width`, `height` | `{}` — sit at this rectangle of your window (physical pixels, client coordinates) instead of filling it; with `--frameless`, of the screen. Needs one of the two |
@@ -322,6 +328,10 @@ answered with a `ProtocolError`.
 | `sidebar` | `shown` | the Sessions panel beside the page was opened or closed |
 | `toast` | `toast`, `kind`, `text`, `detail`, `path` | a message for the user (see [Toasts](#toasts)) |
 | `recording_started`, `recording_stopped` | `serial`, `display`, `file`; at the end also `files`, `saved`, `reason`, `error` | a device's screen is being recorded, and its end: one for every start |
+| `devices` | `devices` (as the command answers) | a device came, went or changed its state, once they are followed |
+| `page` | `session`, `page` | another page of a session shows |
+| `screen_started`, `screen_ended` | `session` (`null` in the Screens tab), `serial`, `display`, `pid`, `window`, `embedded`, `page`; at the end also `exit_code`, `reason` (`stopped`, `closed` or what scrcpy said) | a device's screen runs, and its end: one for every start |
+| `busy` | `busy` (as the command answers) | what would be lost changed; empty: nothing any more |
 | `progress` | `progress`, `text`, `detail`, `percent`, `state`, `can_cancel` | a transfer under way, and its end (see [Toasts](#toasts)) |
 | `theme_changed` | `theme` | |
 | `min_size` | `min_width`, `min_height`, `min_width_px`, `min_height_px`, `pixel_ratio` | the smallest size NikShBridge fits in changed (`ui` tells the one before the first event). It jumps while NikShBridge starts: let it rest for 300 ms before you follow it |
@@ -385,6 +395,7 @@ gui.close()
 | `connect_ssh`, `open_serial`, `open_serial_over_ssh`, `open_device`, `open_saved`, `open_local_terminal` | Return the new session's id. |
 | `sessions`, `current_session`, `saved_session_names`, `saved_sessions`, `save_session(kind, name, *, overwrite=False, …)`, `rename_session`, `send`, `send_line`, `screen_text`, `run`, `activate`, `close_session` | As the commands (`send` takes `str` or `bytes`; `run(session, command, timeout=60)` waits for the answer up to `timeout` + 15 s, or as long as it takes with `timeout=0`). |
 | `focus`, `ui`, `set_geometry`, `fill_parent`, `set_visible`, `set_theme`, `set_chrome`, `menus`, `trigger_action`, `show_settings`, `new_session_dialog` | As the commands. |
+| `devices(follow=True)`, `pages(session)`, `show_page(session, page)`, `screen(session, action, display=None)`, `screens()`, `busy()` | As the commands. |
 | `confirm_close(ask=True, timeout=None)` | As the command, always with its detail. It waits for the user: on a UI thread use `call_async("confirm_close", callback, detail=True)`. A NikShBridge without the feature `confirm_close_detail` always asks (`ask=False` raises) and gives `None` for `unsaved_editors`. |
 | `allow_foreground()` | Windows: let NikShBridge bring its window to the front (`focus` and `activate` do it themselves). |
 | `settings_schema()`, `settings()`, `apply_settings(changes, persist=True)`, `run_settings_action(key, timeout=60)` | As the commands ([Settings](#settings)). |
@@ -545,7 +556,7 @@ An unknown theme or layout raises `ValueError` straight away.
 | `current_session_changed` | `EmbeddedSession` or `None` | another tab came to the front: the user switched tabs (`None`: no session tab, e.g. the start page; the Split or the Pinned tab: the session working there), or a new one opened (then right after its `session_opened`) |
 | `log_message` | `str` | every line written to NikShBridge's log, also with the log dock hidden |
 | `sessions_panel_shown` | `bool` | the Sessions panel beside the page was opened or closed |
-| `told` | `str, dict` | an event of a device's pages and its facts: `recording_started`, `recording_stopped` |
+| `told` | `str, dict` | an event and its facts: `devices`, `page`, `screen_started`, `screen_ended`, `busy`, `recording_started`, `recording_stopped` (see [Events](#events); `session` is the `EmbeddedSession`) |
 | `toast`, `progress` | `dict` | a message for the user; a transfer under way and its end (see [Toasts](#toasts)) |
 | `theme_changed` | `str` | the theme changed |
 | `settings_changed` | `list` of keys | settings in the schema changed (see [Settings](#settings)) |
@@ -565,6 +576,7 @@ Each returns an [`EmbeddedSession`](#embeddedsession) and shows the new tab.
 | `open_home()` | Shows the start page: with sessions open, as a Start tab of its own (focused if it is open already). Returns nothing. |
 | `new_session_dialog()` | NikShBridge's own New session dialog. |
 | `show_settings()` | NikShBridge's own Settings dialog. An option the host decided (`theme=`) is read-only there. |
+| `follow_devices(on=True)` | Follow the phones and head units adb lists: `told("devices", …)` says each change. On by itself from the first device that is opened. `RuntimeError` while the ADB part is off. |
 
 ### What is open
 
@@ -576,6 +588,9 @@ Each returns an [`EmbeddedSession`](#embeddedsession) and shows the new tab.
 
 | `saved_sessions()` | Those sessions as `{"name", "kind", "host", "device", "username", "port"}`, without their passwords. |
 | `save_session(kind, name, *, overwrite=False, **options)` | Save a session without opening it; returns its name. `kind`: `"ssh"`, `"serial"` or `"serial_over_ssh"`, with the options of the method that opens one, except the passwords: none is stored and the password vault is not changed. `ValueError` for a password, a name in use (without `overwrite`), or overwriting a session that has a stored password with one for another machine or user. |
+| `devices()` | What adb lists now, `[{"serial", "name", "state", "connection", "ready", "hint"}]`; empty until it is followed. |
+| `screens()` | The devices' screens that run now, each with `"session"`. |
+| `busy()` | What would be lost if NikShBridge ended now: recordings, copies, installs and saves of a device. |
 
 ### Look
 
@@ -635,7 +650,7 @@ of the host's own.
 | `settings_schema()` | `{"schema_version": 1, "tool_version", "sections", "actions"}`. A section is `{"key", "title", "help", "fields"}`. A field is `{"key", "label", "help", "type", "choices", "min", "max", "step", "unit", "default", "applies", "scope", "list_fields"}`, `null` where one does not apply. `type`: `bool`, `int`, `float`, `text`, `choice` (`choices`: `[{"value", "label"}]`), `file`, `folder`, `font`, `secret` (a password: written, never read back) or `list` (of objects with the `list_fields`). `applies`: `now`, or `next_start` (when the desktop app next starts). `scope`: `user`, or `host`: a setting the host decides for its users (the theme, the layout, what the desktop app does on its first run), which a host's page does not show. An action is `{"key", "label", "help", "section"}`. |
 | `settings()` | `{key: value}` for every field, as saved now (also what another NikShBridge process saved). A `secret` as `{"set": true\|false}`. |
 | `apply_settings(changes, persist=True)` | Change settings: `{key: value}`, any number. Every change is checked first (a known key, its type, `min` / `max`, a `choice`'s values, a `list`'s fields); with one wrong, none is applied. Then all are, and saved where NikShBridge keeps them; `persist=False` applies them for this run only. The jump host, user, domain and password are kept together: one changed keeps the others as saved. Returns `{"ok", "applied": [keys], "errors": {key: "the reason"}, "next_start": [keys]}`. An empty `secret` removes the password. |
-| `run_settings_action(key)` | Run one of the schema's actions: `test_jump_host` logs in to the jump host with the saved host, user and password, and logs out. Returns `{"ok", "message", "values"}` (`values`: settings it changed). It blocks until done (up to about 15 s) and touches no widget: run it on a worker thread to keep the window responsive. |
+| `run_settings_action(key)` | Run one of the schema's actions: `detect_adb` and `detect_scrcpy` say which copy runs while its path is empty; `test_jump_host` logs in to the jump host with the saved host, user and password, and logs out. Returns `{"ok", "message", "values"}` (`values`: settings it changed). It blocks until done (up to about 15 s) and touches no widget: run it on a worker thread to keep the window responsive. |
 | `settings_changed` | The signal: the keys of the schema that changed, in NikShBridge's own dialog or menus, through `apply_settings`, or saved by another NikShBridge process (taken in when NikShBridge next reads the file, e.g. when `settings()` is called). Refresh the page from `settings()`. |
 
 The settings, by section: **Appearance** `theme` (host), `compact_ribbon`
@@ -723,6 +738,8 @@ One open tab. It stays valid after the tab closes (its `state` is then
 | `send(data)` | Type into the terminal: a `str`, or `bytes` such as `b"\x03"` (Ctrl-C). An SSH or serial session only takes input while `state` is `"connected"`, so send from its `connected` signal; before that, while it reconnects, and once closed this raises `RuntimeError` instead of losing the input. `TypeError` for a tab without a terminal. |
 | `send_line(text)` | Type a line and press Enter. |
 | `screen_text()` | What the terminal shows right now, as plain text (no scrollback). |
+| `pages()`, `current_page()`, `show_page(name)` | The names of its pages ("Terminal", "Files", …), the one that shows, and that session in front with another one. |
+| `start_screen(display=None)`, `stop_screen()` | A device's screen on its Remote page; `TypeError` for any other session. |
 | `rename(name)` | Another name on the tab. A saved session keeps the one it is saved under. |
 | `activate()` | Bring the tab to the front and give it the keyboard (the Split tab, while the page the session shows is in a pane there; a pinned session's cell in the Pinned tab). |
 | `release_port(note="", done=None)` | A serial session of this PC: close its port for another program and keep the tab with its text. `done()` is called once the port is free; `note` (why) shows in the terminal. `state` is `"disconnected"` meanwhile. |

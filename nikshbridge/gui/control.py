@@ -65,7 +65,7 @@ _MINIMUM_MS = 50                # a changed minimum size is told once the layout
 FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessions",
             "rename_session", "ui", "min_size", "menus", "waiting_for_user",
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
-            "toasts")
+            "toasts", "devices", "pages", "screens", "busy")
 _END_LIMIT = 15.0               # s the way out may take on top of the host's wait
 _EXIT_STUCK = 70                # the exit code when it took longer
 # what a host may still ask once NikShBridge has shut down; the rest is refused (it
@@ -950,7 +950,7 @@ class ControlBridge(QObject):
         widget.sessions_panel_shown.connect(lambda shown: self.send_event("sidebar", shown=shown))
         widget.toast.connect(lambda told: self.send_event("toast", **told))
         widget.progress.connect(lambda work: self.send_event("progress", **work))
-        widget.told.connect(lambda event, facts: self.send_event(event, **facts))
+        widget.told.connect(lambda event, facts: self.send_event(event, **self._by_ids(facts)))
         widget.theme_changed.connect(lambda name: self.send_event("theme_changed", theme=name))
         widget.settings_changed.connect(
             lambda keys: self.send_event("settings_changed", keys=list(keys)))
@@ -1120,6 +1120,9 @@ class ControlBridge(QObject):
         self._count += 1
         return f"s{self._count}"
 
+    def _by_ids(self, facts: dict) -> dict:
+        return dict(facts, session=self._ids.get(facts["session"])) if "session" in facts else facts
+
     def _session(self, sid) -> EmbeddedSession:
         session = self._by_id.get(sid)
         if session is None:
@@ -1258,6 +1261,48 @@ class ControlBridge(QObject):
         except (TypeError, ValueError) as exc:   # an option that kind has not, a name in use
             raise ProtocolError(f"save_session: {exc}".replace(
                 f"_{kind}_description()", kind)) from exc
+
+    def cmd_devices(self, rid, follow=True):
+        """The answer has the devices as known now; followed from now on, each change comes as an event."""
+        if _flag("follow", follow) and self.widget._followed is None:
+            self._later(self._follow_devices)
+        return self.widget.devices()
+
+    def _follow_devices(self) -> None:
+        try:
+            self.widget.follow_devices()
+        except RuntimeError as exc:
+            self.send_event("error", text=f"devices: {exc}")
+
+    def cmd_pages(self, rid, session):
+        target = self._session(session)
+        return {"pages": target.pages(), "page": target.current_page()}
+
+    def cmd_show_page(self, rid, session, page):
+        target = self._session(session)
+        if not any(name.lower() == str(page).strip().lower() for name in target.pages()):
+            raise ProtocolError(f"no page {_shown(page)}; there is {', '.join(target.pages()) or 'none'}")
+        self._later(target.show_page, page)
+        return {}
+
+    def cmd_screen(self, rid, session, action, display=None):
+        target = self._session(session)
+        if target.kind != "adb":
+            raise ProtocolError(f"session {session!r} is no device")
+        if action not in ("start", "stop"):
+            raise ProtocolError(f'action must be "start" or "stop", not {_shown(action)}')
+        if display is not None:
+            display = _number("display", display, 0, 2 ** 31, whole=True)
+        if getattr(target.widget, "mirror_tab", None) is None:
+            raise ProtocolError("the device has not connected yet")
+        self._later(*((target.start_screen, display) if action == "start" else (target.stop_screen,)))
+        return {}
+
+    def cmd_screens(self, rid):
+        return [self._by_ids(facts) for facts in self.widget.screens()]
+
+    def cmd_busy(self, rid):
+        return self.widget.busy()
 
     def cmd_send(self, rid, session, text=None, data_base64=None):
         if (text is None) == (data_base64 is None):

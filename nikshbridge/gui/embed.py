@@ -80,10 +80,10 @@ def _settings_listener(widget: "NikShBridgeWidget"):
     """Emits *widget*'s ``settings_changed`` with the schema's keys among those
     that changed; holds the widget weakly (the settings module outlives it)."""
     ref = weakref.ref(widget)
-    known = set(settings_api._fields())
 
     def changed(keys):
         target = ref()
+        known = settings_api._fields()           # (a part may have been switched on since)
         keys = [key for key in keys if key in known]
         if target is not None and keys:
             try:
@@ -197,6 +197,41 @@ class EmbeddedSession(QObject):
         """Bring this tab to the front and give it the keyboard."""
         if self.state != "closed":
             self._owner.main_window.activate_session_widget(self._page)
+
+    def pages(self) -> List[str]:
+        """The names of this session's pages, in the order they stand in; [] for one without."""
+        strip = getattr(self._page, "inner", None) if self.state != "closed" else None
+        return [strip.tabText(i) for i in range(strip.count())] if strip is not None else []
+
+    def current_page(self) -> Optional[str]:
+        """The page that shows, None for a session without pages."""
+        strip = getattr(self._page, "inner", None) if self.state != "closed" else None
+        return strip.tabText(strip.currentIndex()) if strip is not None and strip.currentIndex() >= 0 else None
+
+    def show_page(self, name: str) -> None:
+        """This session in front with its page *name* ("Files", "Logs" ...)."""
+        if self.state == "closed":
+            raise RuntimeError(f"session {self.name!r} is closed")
+        own = next((page for page in self.pages() if page.lower() == str(name).strip().lower()), None)
+        if own is None:
+            raise ValueError(f"no page {name!r}; there is {', '.join(self.pages()) or 'none'}")
+        self._owner.main_window.activate_session_widget(self._page)
+        self._owner.main_window._show_inner(own)
+
+    def start_screen(self, display: Optional[int] = None) -> None:
+        """A device's session: show its Remote page with its screen (that *display* of it). ``screen_started`` follows."""
+        self._device_screen(True, display)
+
+    def stop_screen(self) -> None:
+        self._device_screen(False)
+
+    def _device_screen(self, start, display=None) -> None:
+        if self.kind != "adb":
+            raise TypeError(f"session {self.name!r} is no device")
+        if self.state == "closed":
+            raise RuntimeError(f"session {self.name!r} is closed")
+        from ..adb.gui.host import show_screen
+        show_screen(self._page, start, display)
 
     def rename(self, name: str) -> None:
         """Another name on the tab. A saved session keeps the one it is saved
@@ -361,6 +396,7 @@ class NikShBridgeWidget(QWidget):
             raise ValueError(f"unknown layout {layout!r}; expected None or one of "
                              f"{list(LAYOUTS)}")
         self._sessions: Dict[QWidget, EmbeddedSession] = {}
+        self._news = self._followed = None       # of the devices' screens; the list of devices that is followed
         self._is_shut_down = False
         self._win = MainWindow(self, WindowOptions(
             embedded=True, menu_bar=menu_bar, ribbon=ribbon, sidebar=sidebar,
@@ -597,6 +633,62 @@ class NikShBridgeWidget(QWidget):
         self._require_running()
         return tidings.press(key, action)
 
+    # ---- phones and head units ----
+    def follow_devices(self, on: bool = True) -> None:
+        """Follow the devices adb lists: ``told("devices", ...)`` says each change, the Sessions panel shows them, and the Device menu is
+        there. It starts adb's server where none runs. On by itself from the first device that is opened. RuntimeError while the ADB part
+        is off."""
+        self._require_running()
+        from .. import kinds
+        if on and "adb" not in kinds.parts_on():
+            raise RuntimeError("the ADB part is switched off")
+        self._win.watch_devices(bool(on))
+        watch = getattr(self._win, "_devices", None)
+        if watch is not None and watch is not self._followed:
+            from ..adb.gui.host import device_rows
+            watch.changed.connect(lambda _found: self._tell("devices", {"devices": device_rows(watch)}))
+        self._followed = watch
+
+    def devices(self) -> List[dict]:
+        """The devices adb lists now, ``[{"serial", "name", "state", "connection", "ready", "hint"}]``; [] until they are followed."""
+        if getattr(self._win, "_devices", None) is None:
+            return []
+        from ..adb.gui.host import device_rows
+        return device_rows(self._win._devices)
+
+    def screens(self) -> List[dict]:
+        """The devices' screens that run now, each with ``"session"``: its :class:`EmbeddedSession`, None in the Screens tab."""
+        if not self._device_pages() and self._news is None:
+            return []
+        from ..adb.gui.host import screens
+        return [dict(facts, session=self._sessions.get(page)) for facts, page in screens(self._device_pages())]
+
+    def busy(self) -> List[dict]:
+        """What would be lost if NikShBridge ended now: ``[{"kind", "serial", "since", "detail"}]``, kind "recording", "transfer",
+        "install" or "save" of a device."""
+        if self._news is None:
+            return []
+        from ..adb.gui import busy
+        return busy.current()
+
+    def _device_pages(self) -> list:
+        return [page for page, session in self._sessions.items() if session.kind == "adb"]
+
+    def _hear_of_devices(self) -> None:
+        """A device is open: its screens and what they do are told from now on."""
+        if self._news is None:
+            from ..adb.gui.host import DeviceNews
+            self._news = DeviceNews(self._device_pages, self)
+            self._news.told.connect(lambda event, facts, page: self._tell(
+                event, dict(facts, session=self._sessions.get(page)) if event.startswith("screen") else facts))
+        self._news.start()
+        if self._followed is None:
+            self.follow_devices()
+
+    def _tell(self, event: str, facts: dict) -> None:
+        if not self._is_shut_down:
+            self.told.emit(event, facts)
+
     def _on_tidings(self, event: str, facts: dict) -> None:
         if self._is_shut_down:
             return
@@ -682,6 +774,8 @@ class NikShBridgeWidget(QWidget):
             _LIVE.pop(id(self), None)
             settings_mod.remove_listener(self._settings_listener)
             tidings.forget(self._on_tidings)
+            if self._news is not None:
+                self._news.stop()
             try:
                 self._win.shut_down()
             except RuntimeError:         # the host already deleted the Qt side
@@ -723,6 +817,12 @@ class NikShBridgeWidget(QWidget):
         session = EmbeddedSession(self, page, name)
         self._sessions[page] = session
         self.session_opened.emit(session)
+        strip = getattr(page, "inner", None)
+        if strip is not None:
+            strip.currentChanged.connect(lambda _i, s=session: self._tell("page", {"session": s, "page": s.current_page()})
+                                         if s.state != "closed" else None)
+        if session.kind == "adb":
+            qtutil.single_shot(0, self, lambda: None if self._is_shut_down else self._hear_of_devices())
 
     def _on_closed(self, page: QWidget) -> None:
         session = self._sessions.pop(page, None)

@@ -2904,6 +2904,7 @@ class MainWindow(QMainWindow):
     def stop_background_work(self):
         """Workers this window started must not be destroyed while running, and
         its polling timer must not outlive the window."""
+        self.watch_devices(False)
         for thread in list(getattr(self, "_remote_installs", ())) + [
                 getattr(self, "_update_thread", None)]:
             qtutil.park_thread(thread)
@@ -2949,7 +2950,6 @@ class MainWindow(QMainWindow):
                     w.close_session()
             except Exception:
                 pass
-        self.stop_background_work()
         self.watch_devices(False)
         if "nikshbridge.adb.gui.session" in sys.modules:
             from ..adb.gui.session import finish

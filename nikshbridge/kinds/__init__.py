@@ -86,6 +86,14 @@ def console_environment(session: dict):
     return made(session.get("for_device") or {})
 
 
+def settings_fields():
+    """The settings of the parts in use beside the window's own, for a host's settings page: nikshbridge.adb.gui.settings_fields, or None."""
+    if "adb" not in parts_on():
+        return None
+    from ..adb.gui import settings_fields as fields
+    return fields
+
+
 def settings_pages() -> list:
     """The Settings pages of the parts in use that have one of their own: [(title, widget)], each with ``save()``."""
     pages = []

@@ -167,11 +167,19 @@ def _sections():
                     "Keep the Desktop and Start-menu shortcuts", "bool",
                     "", applies="next_start", scope="host"),
          ]},
-    ]
+    ] + _of_the_parts()
+
+
+def _of_the_parts():
+    from .. import kinds
+    parts = kinds.settings_fields()
+    return parts.sections(_field) if parts is not None else []
 
 
 def _actions():
-    return [{"key": "test_jump_host", "label": "Test the jump host",
+    from .. import kinds
+    parts = kinds.settings_fields()
+    return (list(parts.ACTIONS) if parts is not None else []) + [{"key": "test_jump_host", "label": "Test the jump host",
              "help": "Logs in to the jump host with the saved host, user and "
                      "password, then logs out. Takes up to about 15 s.",
              "section": "jump_host"}]
@@ -197,9 +205,13 @@ def values() -> dict:
     NikShBridge process saved too). The jump password only as ``{"set": bool}``."""
     cfg = settings_mod.refresh()
     jump = settings_mod.shared_jump()
-    out = {}
+    from .. import kinds
+    parts = kinds.settings_fields()
+    out, theirs = {}, parts.values() if parts is not None else {}
     for key, field in _fields().items():
-        if field["type"] == "secret":
+        if key in theirs:
+            out[key] = theirs[key]
+        elif field["type"] == "secret":
             out[key] = {"set": bool(jump["password"])}
         elif key in ("jump_host", "jump_user", "jump_domain"):
             out[key] = jump[key[len("jump_"):]]
@@ -271,6 +283,13 @@ def _check(field: dict, value):
                 return f"entry {number} has no field {', '.join(unknown)}", None
             if any(not isinstance(v, str) for v in item.values()):
                 return f"entry {number}: every field must be text", None
+            if field["key"] != "machines":
+                from .. import kinds
+                problem, clean = kinds.settings_fields().clean_item(field["key"], item)
+                if problem is not None:
+                    return f"entry {number} {problem}", None
+                items.append(clean)
+                continue
             clean = _machine(item)
             if not clean["host"]:
                 return f"entry {number} needs a host", None
@@ -325,6 +344,10 @@ def apply(changes: dict, persist: bool = True, *, window=None) -> dict:
             for key in jump:
                 result["errors"][key] = f"not changed: {problem}"
             return result
+    from .. import kinds
+    parts, before = kinds.settings_fields(), {}
+    if parts is not None:
+        before = parts.values()
     if plain:
         if persist:
             problem = settings_mod.save(plain, force=tuple(plain))
@@ -338,6 +361,9 @@ def apply(changes: dict, persist: bool = True, *, window=None) -> dict:
         else:
             settings_mod.set_for_this_run(plain)
     if window is not None:
+        if any(key in before for key in plain):
+            from ..adb.gui.host import take_effect
+            take_effect(window, before, {k for k in plain if k in before and plain[k] != before[k]})
         if host_theme is not None:
             window.set_theme(host_theme)
         if "theme" in plain:
@@ -396,6 +422,11 @@ def run_action(key: str) -> dict:
     and touches no widget: a host may run it on a worker thread."""
     if key == "test_jump_host":
         return _test_jump_host()
+    from .. import kinds
+    parts = kinds.settings_fields()
+    answer = parts.run_action(key) if parts is not None else None
+    if answer is not None:
+        return answer
     known = ", ".join(a["key"] for a in _actions())
     return {"ok": False, "message": f"no settings action {key!r}; there is {known}",
             "values": {}}

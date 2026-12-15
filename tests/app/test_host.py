@@ -31,6 +31,8 @@ def widget(gui):
     yield made
     made.shutdown()
     made.deleteLater()
+    from nikshbridge.gui import qtutil
+    assert qtutil.wait_parked(15)                # (a host's end waits for them, too: embed._shutdown_all)
 
 
 def test_a_device_over_adb(widget, device, gui):
@@ -85,5 +87,99 @@ def test_the_copies_of_a_device_reach_the_host(widget, device, gui, tmp_path):
     widget.set_chrome(toasts=True)
     from nikshbridge.adb.gui import busy
     busy.tell("recording_started", serial=SERIAL, display=0, file="a.mp4")
-    assert told == [("recording_started", {"serial": SERIAL, "display": 0, "file": "a.mp4"})]
+    assert [t for t in told if t[0].startswith("recording")] == [("recording_started", {"serial": SERIAL, "display": 0, "file": "a.mp4"})]
     assert window._toasts is not None
+
+
+def test_a_host_follows_the_devices_their_pages_and_screens(widget, device, gui):
+    from fakedevice import SERIAL
+    told = []
+    widget.told.connect(lambda event, facts: told.append((event, facts)))
+    assert widget.devices() == [] and widget.screens() == [] and widget.busy() == []
+    session = widget.open_device(SERIAL)
+    assert gui(lambda: session.state == "connected", 30)
+    assert gui(lambda: [d["serial"] for d in widget.devices()] == [SERIAL], 20)          # (nobody had to ask)
+    assert gui(lambda: any(e == "devices" and f["devices"] and f["devices"][0]["ready"] for e, f in told), 10)
+    assert session.pages()[:2] == ["Terminal", session.pages()[1]] and session.current_page() == "Terminal"
+    session.show_page("logs")
+    assert gui(lambda: session.current_page() == "Logs") and ("page", {"session": session, "page": "Logs"}) in told
+    with pytest.raises(ValueError):
+        session.show_page("Nothing")
+    widget.open_local_terminal()
+    local = widget.sessions()[-1]
+    with pytest.raises(TypeError):
+        local.start_screen()
+
+
+def test_a_host_hears_of_screens_and_of_what_would_be_lost(gui, monkeypatch):
+    from types import SimpleNamespace
+
+    from nikshbridge.adb.gui import busy, host
+    gui(lambda: True)
+    running, told = [], []
+    monkeypatch.setattr(host, "_screens", lambda pages: list(running))
+    news = host.DeviceNews(lambda: [])
+    news.told.connect(lambda event, facts, page: told.append((event, facts)))
+    scrcpy = SimpleNamespace(running=True, outcome=lambda: {"exit_code": 2, "error": "device disconnected"})
+    running.append(({"serial": "A", "display": 0, "pid": 7, "window": 5}, 1, scrcpy, None))
+    news.look()
+    news.look()
+    assert told == [("screen_started", {"serial": "A", "display": 0, "pid": 7, "window": 5})]
+    running.clear()
+    scrcpy.running = False
+    news.look()
+    assert told[-1][0] == "screen_ended" and told[-1][1]["reason"] == "device disconnected" and told[-1][1]["exit_code"] == 2
+    with busy.during("transfer", "A", "a.bin"):
+        assert gui(lambda: told[-1][0] == "busy" and told[-1][1]["busy"][0]["detail"] == "a.bin")
+    assert gui(lambda: told[-1] == ("busy", {"busy": []}))
+    news.stop()
+
+
+def test_the_adb_settings_are_on_a_hosts_page(widget):
+    from nikshbridge.adb.gui import settings, settings_fields
+    fields = {f["key"]: f for section in widget.settings_schema()["sections"] for f in section["fields"]}
+    missing = set(settings.DEFAULTS) - set(fields) - set(settings_fields.NOT_SETTINGS)
+    assert not missing and set(widget.settings()) >= set(settings.DEFAULTS) - set(settings_fields.NOT_SETTINGS)
+    changed = []
+    widget.settings_changed.connect(changed.extend)
+    before = widget.settings()
+    good = widget.apply_settings({"max_live_screens": 6, "terminal_quick_commands": [{"name": "", "command": " df "}], "logcat_format": "brief"})
+    assert good["ok"] and settings.get("max_live_screens") == 6 and settings.get("terminal_quick_commands") == [{"name": "", "command": "df"}]
+    assert {"max_live_screens", "logcat_format"} <= set(changed)
+    bad = widget.apply_settings({"max_live_screens": 99, "screen_backend": "magic", "terminal_quick_commands": [{"name": "x", "command": ""}]})
+    assert not bad["ok"] and set(bad["errors"]) == {"max_live_screens", "screen_backend", "terminal_quick_commands"}
+    widget.apply_settings({k: before[k] for k in ("max_live_screens", "terminal_quick_commands", "logcat_format")})
+    assert {"detect_adb", "detect_scrcpy", "test_jump_host"} == {a["key"] for a in widget.settings_schema()["actions"]}
+    assert set(widget.run_settings_action("detect_adb")) == {"ok", "message", "values"}
+
+
+def test_the_requests_for_devices_over_the_wire(widget, device, gui):
+    import io
+    import json
+
+    from fakedevice import SERIAL
+    from nikshbridge.gui.control import ControlBridge
+    out = io.BytesIO()
+    bridge = ControlBridge(widget, out)
+
+    def ask(cmd, **args):
+        bridge._on_line(json.dumps({"id": ask.n, "cmd": cmd, "args": args}).encode())
+        ask.n += 1
+        mine = ask.n - 1
+        assert gui(lambda: any(line.get("id") == mine for line in lines()))
+        return next(line for line in lines() if line.get("id") == mine)
+    ask.n = 1
+
+    def lines():
+        return [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+    assert ask("devices")["result"] == []
+    assert gui(lambda: any(line.get("event") == "devices" and line["devices"] for line in lines()), 20)
+    assert ask("devices")["result"][0]["serial"] == SERIAL
+    sid = ask("open_device", serial=SERIAL)["result"]["session"]
+    assert not ask("screen", session=sid, action="start")["ok"]                  # (not connected yet)
+    assert gui(lambda: any(line.get("event") == "session_connected" for line in lines()), 30)
+    assert ask("pages", session=sid)["result"]["page"] == "Terminal"
+    assert ask("show_page", session=sid, page="Apps")["ok"] and not ask("show_page", session=sid, page="Nope")["ok"]
+    assert gui(lambda: any(line.get("event") == "page" and line["session"] == sid and line["page"] == "Apps" for line in lines()))
+    assert ask("screens")["result"] == [] and ask("busy")["result"] == [] and not ask("screen", session=sid, action="jump")["ok"]
+    bridge.finish(0)
