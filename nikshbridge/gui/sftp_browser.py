@@ -30,14 +30,15 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QTreeWidget, QTreeWidgetItem, QFileDialog, QInputDialog, QMessageBox,
                                QLabel, QProgressBar, QAbstractItemView, QHeaderView, QMenu,
-                               QApplication, QSizePolicy)
+                               QApplication, QFrame, QSizePolicy, QToolButton)
 from PySide6.QtGui import QShortcut
 
 from ..ssh import far, transfer as _transfer
+from ..ssh.engine import _folder_copy, _refused
 from ..ssh.far import Cancelled as _Cancelled
 from ..worker import beside
 from ..results import TransferResult
-from . import transfer_log as tl
+from . import glyphs, transfer_log as tl
 from .qtutil import run_job, close_jobs, owner_window, park_thread, run_teardown
 
 import shiboken6
@@ -408,8 +409,11 @@ def _mkdir_p(sftp, folder) -> None:
                 sftp.mkdir(current)
             except socket.timeout:
                 raise
-            except IOError:
-                pass                     # made meanwhile; a real problem shows next
+            except IOError:              # made meanwhile; a real problem shows next
+                if _transfer.shared_memory(sftp, posixpath.dirname(current)):
+                    raise IOError(f"{current} cannot be made: shared memory on the "
+                                  f"target has no folders. Upload the files "
+                                  f"themselves.") from None
 
 
 def _open_sftp(handler):
@@ -524,6 +528,64 @@ def _job_name(job) -> str:
     return posixpath.basename(job.remote.rstrip("/")) or job.remote
 
 
+def _target_shell(handler):
+    """``ask(command)`` for :mod:`shellcentral._refused`: the target's shell, by a
+    plain exec session, or by a login where those start no programs (QNX head
+    units). It blocks: for a worker thread."""
+    def ask(command):
+        result = handler.run(command, timeout=15, safe=False)
+        text = f"{result.stdout}\n{result.stderr}"
+        if result.exit_code in (126, 127) or "cannot execute" in text:
+            result = handler.run_login(command, timeout=20, safe=False)
+            text = f"{result.stdout}\n{result.stderr}"
+        return text
+    return ask
+
+
+class _RefusedBar(QFrame):
+    """Under the list after an upload a read-only mount refused: says so and
+    offers to make that mount writable and upload again."""
+    asked = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("sshSetupBar")
+        self.setFrameShape(QFrame.StyledPanel)
+        # two rows: a pane is narrow, and the list above needs the height
+        column = QVBoxLayout(self)
+        column.setContentsMargins(10, 5, 6, 6)
+        column.setSpacing(4)
+        row = QHBoxLayout()
+        column.addLayout(row)
+        self.text = QLabel()
+        self.text.setTextFormat(Qt.PlainText)
+        self.text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(self.text, 1)
+        self.button = QPushButton()
+        self.button.setProperty("role", "ok")
+        self.button.clicked.connect(self.asked)
+        column.addWidget(self.button, 0, Qt.AlignLeft)
+        self.close_button = QToolButton()
+        self.close_button.setObjectName("innerTabClose")
+        self.close_button.setIcon(glyphs.close_icon())
+        self.close_button.setAutoRaise(True)
+        self.close_button.setToolTip("Dismiss")
+        self.close_button.setAccessibleName("Dismiss")
+        self.close_button.clicked.connect(self.hide)
+        row.addWidget(self.close_button, 0, Qt.AlignVCenter)
+        self.hide()
+
+    def offer(self, why) -> None:
+        self.text.setText(why.text)
+        self.text.setToolTip(why.text)
+        mount = why.mount if len(why.mount) <= 18 else "it"
+        self.button.setText(f"Make {mount} writable and upload again")
+        self.button.setToolTip(f"Runs on the target: {why.remount}\nIt stays writable until "
+                               f"the target's next restart.")
+        self.button.setEnabled(True)
+        self.show()
+
+
 class _TransferThread(QThread):
     """Move ONE queued item — a file, or a folder with its contents — on the
     transfer client. Every file goes through :func:`get_atomic` /
@@ -546,6 +608,13 @@ class _TransferThread(QThread):
         self._reader = None              # a copy's own client for reading the source
         self.notes = []                  # names changed, entries skipped
         self.in_place = []               # uploads written in place, and why
+        self.refusal = None              # why the target refused the upload (_refused)
+        self._writing, self._replacing = "", False   # the remote file being written
+        self._weight = 0                 # and its size
+        self._folder = None              # a folder's _folder_copy.FolderCopy
+        self._total = None               # its bytes in all, where they are known
+        self.partly = None               # a folder that was copied in part (Partly)
+        self.eject = ""                  # the drive to eject after a download ("F:")
         self._file, self._last = "", 0.0
         self._before = 0                 # bytes of the files already finished
         self._here = self._size = 0      # bytes done / size of the current file
@@ -594,12 +663,34 @@ class _TransferThread(QThread):
         started = time.monotonic()
         try:
             size, files = self._link.run(self._move)
+            if self.job.kind == "download":      # written to the drive before it is done
+                self.eject = _folder_copy.keep(
+                    self._folder.files if self._folder is not None
+                    else {self.job.local: size})
+            if self._folder is not None:
+                self._folder.check()
+        except _folder_copy.Partly as exc:
+            if self.cancelled:
+                self.stopped.emit()
+                return
+            self.partly = exc
+            self._writing, self._replacing = exc.first_path, True
+            first = f"{type(exc.first).__name__}: {exc.first}"
+            self._why(first)
+            if self.refusal is not None:         # the one reason behind all of them
+                said = _folder_copy.reason(exc.first, "push")
+                exc.refused = {name: self.refusal.text if why == said else why
+                               for name, why in exc.refused.items()}
+            self.failed.emit(exc.line())
         except Exception as exc:        # noqa: BLE001 - reported to the GUI
             # whatever a cancelled transfer died of, the user asked for it
             if self.cancelled or isinstance(exc, _Cancelled):
                 self.stopped.emit()
             else:
-                self.failed.emit(f"{type(exc).__name__}: {exc}")
+                said, half = self._why(f"{type(exc).__name__}: {exc}"), \
+                    _transfer.left_half(exc)
+                self.failed.emit(f"{said}. {half} may be there cut off: upload it again "
+                                 f"or delete it" if half else said)
         else:
             job = self.job
             seconds = time.monotonic() - started
@@ -614,7 +705,22 @@ class _TransferThread(QThread):
                                     job.local if down else job.remote,
                                     "pull" if down else "push", "sftp", size,
                                     seconds, files)
-            self.done.emit(str(result), size, files)
+            self.done.emit(f"{result}" + (f". {_folder_copy.eject_text(self.eject)}"
+                                          if self.eject else ""), size, files)
+
+    def _why(self, error: str) -> str:
+        """*error* in plain words where the target can say more (see _refused)."""
+        if self.job.kind == "download" or not _refused.worth_asking(error):
+            return error
+        # (inside a folder: the file it was at)
+        path = self._writing or self.job.remote
+        try:
+            ask = _target_shell(self._link._handler)
+            self.refusal = _refused.explain(ask, path, self._weight, self._replacing)
+        except Exception:                    # noqa: BLE001 - the error itself is told
+            self.refusal = None
+        said = error.split(": ", 1)[-1]          # (without "OSError: ")
+        return f"{self.refusal.text} (the server said: {said})" if self.refusal else error
 
     def _move(self, sftp):
         job = self.job
@@ -654,6 +760,7 @@ class _TransferThread(QThread):
                                    posixpath.basename(dst))
             if _inside_remote(self._real(reader, src), there):
                 raise IOError(f"cannot copy the folder {src} into itself")
+            self._folder = _folder_copy.FolderCopy("copy", sftp, src)
             return self._copy_dir(reader, sftp, src, dst, set(), 0)
         problem = kind_problem(_attr_type(attr))
         if problem:
@@ -721,6 +828,10 @@ class _TransferThread(QThread):
                 except _transfer.NotInPlace as exc:
                     self.notes.append(f"skipped {spath}: {exc.strerror or exc}")
                     continue
+                except OSError as exc:
+                    self._folder.refuse(exc, spath, target=dpath)
+                    continue
+                self._folder.files[dpath] = size
             total += size
             count += files
         return total, count
@@ -735,7 +846,8 @@ class _TransferThread(QThread):
             raise IOError(f"cannot read {remote}: {exc}") from None
         ftype = _attr_type(attr)
         if ftype == stat.S_IFDIR:
-            return self._get_dir(sftp, remote, local)
+            self._folder = _folder_copy.FolderCopy("pull", sftp, remote)
+            return self._get_dir(sftp, remote, _folder_copy.long_path(local))
         problem = kind_problem(ftype)
         if problem:
             raise IOError(f"{remote} {problem}, not a file that can be copied")
@@ -778,8 +890,14 @@ class _TransferThread(QThread):
         if real in seen:                 # a link loop, or copied already
             return 0, 0
         seen.add(real)
-        os.makedirs(local_dir, exist_ok=True)
-        attrs = sorted(sftp.listdir_attr(remote_dir), key=lambda a: a.filename)
+        try:
+            os.makedirs(local_dir, exist_ok=True)
+            attrs = sorted(sftp.listdir_attr(remote_dir), key=lambda a: a.filename)
+        except OSError as exc:
+            if len(seen) == 1:               # the folder itself: there is nothing else
+                raise
+            self._folder.refuse(exc, remote_dir, folder=True)
+            return 0, 0
         links_here = [a.filename for a in attrs if _attr_type(a) == stat.S_IFLNK]
         targets = dict(zip(links_here, _stat_many(
             sftp, [posixpath.join(remote_dir, n) for n in links_here])))
@@ -810,7 +928,12 @@ class _TransferThread(QThread):
                 self.notes.append(f"skipped {rpath}: it {kind_problem(ftype)}")
                 continue
             else:
-                size, files = self._get_file(sftp, rpath, lpath), 1
+                try:
+                    size, files = self._get_file(sftp, rpath, lpath), 1
+                except OSError as exc:
+                    self._folder.refuse(exc, rpath)
+                    continue
+                self._folder.files[lpath] = size
             total += size
             count += files
         return total, count
@@ -820,6 +943,9 @@ class _TransferThread(QThread):
         if not os.path.exists(local):
             raise IOError(f"Local path does not exist: {local}")
         if os.path.isdir(local):
+            local = _folder_copy.long_path(local)
+            self._folder = _folder_copy.FolderCopy("push", sftp, local)
+            self._total = self._measure(local, set())
             return self._put_dir(sftp, local, remote, set())
         if not os.path.isfile(local):    # a FIFO or a device: a read never ends
             raise IOError(f"{local} is not a file or a folder")
@@ -828,16 +954,43 @@ class _TransferThread(QThread):
 
     def _put_file(self, sftp, local, remote, existing=_UNKNOWN) -> int:
         self._on_file(remote)
+        self._writing, self._replacing = remote, existing is not None
+        self._weight = os.path.getsize(local)
         how = put_atomic(sftp, local, remote, self._on_bytes, existing)
         if how:
             self.in_place.append(f"{remote} was written {how}")
         return os.path.getsize(local)
+
+    def _measure(self, folder, seen) -> int:
+        """The bytes of all files in the local *folder*, for the percentage."""
+        self._check()
+        real = os.path.realpath(folder)
+        if real in seen:
+            return 0
+        seen.add(real)
+        total = 0
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    try:
+                        total += (self._measure(entry.path, seen) if entry.is_dir()
+                                  else entry.stat().st_size)
+                    except OSError:
+                        pass                 # (said when its turn comes)
+        except OSError:
+            pass
+        return total
 
     def _put_dir(self, sftp, local_dir, remote_dir, seen):
         real = os.path.realpath(local_dir)
         if real in seen:                 # a link back up the tree
             return 0, 0
         seen.add(real)
+        try:
+            names = sorted(os.listdir(local_dir))
+        except OSError as exc:
+            self._folder.refuse(exc, local_dir, folder=True, target=remote_dir)
+            return 0, 0
         _mkdir_p(sftp, remote_dir)
         try:
             # what is there already, in one listing: one lstat per file before
@@ -848,16 +1001,21 @@ class _TransferThread(QThread):
         except IOError:
             there = None
         total = count = 0
-        for name in sorted(os.listdir(local_dir)):
+        for name in names:
             self._check()
             lpath, rpath = os.path.join(local_dir, name), posixpath.join(remote_dir, name)
             if os.path.isdir(lpath):
                 size, files = self._put_dir(sftp, lpath, rpath, seen)
             elif os.path.isfile(lpath):
                 existing = _UNKNOWN if there is None else there.get(name)
-                size, files = self._put_file(sftp, lpath, rpath, existing), 1
+                try:
+                    size, files = self._put_file(sftp, lpath, rpath, existing), 1
+                except OSError as exc:
+                    self._folder.refuse(exc, lpath, target=rpath)
+                    continue
+                self._folder.files[lpath] = size
             else:
-                self.notes.append(f"skipped {lpath}: not a file or a folder")
+                self.notes.append(f"skipped {_folder_copy.shown(lpath)}: not a file or a folder")
                 continue
             total += size
             count += files
@@ -876,14 +1034,32 @@ class _TransferThread(QThread):
             self._files += 1
         self._here = self._size = 0
         self._file = posixpath.basename(remote)
-        self._report(0, force=True)
+        self._report(self._percent(), force=True)
+
+    def _percent(self) -> int:
+        """How far the transfer is, 0-100; UNKNOWN where nobody can tell (a file whose
+        size the server tells as 0, a folder that is listed while it is copied)."""
+        if self._folder is None and self.job.kind != "copy":
+            moved, total = self._here, self._size
+            if not moved:
+                return 0
+        elif self.job.kind == "copy":
+            moved, total = self._here, self._size
+            if not moved:
+                return 0
+        else:
+            moved, total = self._before + self._here, self._total
+        if not total:
+            return _folder_copy.UNKNOWN
+        return min(100, int(moved * 100 / total))
 
     def _on_bytes(self, done, total):
         # before the check: the block a cancel lands on shows the link is alive
         self._alive(self._before + done)
         self._check()
         self._here, self._size = done, total
-        self._report(int(done * 100 / total) if total else 0)
+        # (a small file is over before the next report is due: its end is told)
+        self._report(self._percent(), force=self._folder is None and done >= total > 0)
 
     def _alive(self, moved, block=True):
         """A sign of life (*moved*: bytes in all so far): note when, and the
@@ -1333,7 +1509,8 @@ class SftpBrowser(QWidget):
     :class:`~shellcentral.gui.file_browser.FileBrowser` it shares a transfer log with
     the Transfers panel and exchanges drags with the local pane."""
     log = Signal(str)
-    notify = Signal(str, str)        # text, kind (ok / warn / error): toasts
+    # text (a second line: the detail), kind (ok / warn / error): toasts
+    notify = Signal(str, str)
     transfer_ended = Signal(str, str)    # kind, local path: done, failed or not
     # kind, remote, local, and how it ended (transfer_log DONE / FAILED /
     # CANCELLED; QUEUED: it starts again on a new connection)
@@ -1389,6 +1566,7 @@ class SftpBrowser(QWidget):
         # for the activity toast's progress of the whole batch
         self._batch = [0, 0]
         self._toast_host = None          # the window's toasts, once a transfer showed
+        self._outcome = "done"           # how the last transfer ended (for end_progress)
         self._saved_as = set()           # downloads named in Save as (normcased)
         self._build_ui()
         self._list((start or "").strip() or ".")
@@ -1510,7 +1688,13 @@ class SftpBrowser(QWidget):
         # locked while the list is busy
         self._controls = [self.path, up, ref, self.tree, *buttons]
 
-        lay.addWidget(self.head); lay.addWidget(self.tree, 1); lay.addWidget(self.xfer_row)
+        self.refused_bar = _RefusedBar()
+        self.refused_bar.asked.connect(self._make_writable)
+        self._refused_job = None         # the upload it is about: (job, why, remote file)
+        self._shell_jobs = set()
+        self._told_shared_memory = False
+        lay.addWidget(self.head); lay.addWidget(self.tree, 1); lay.addWidget(self.refused_bar)
+        lay.addWidget(self.xfer_row)
         lay.addWidget(self.status)
 
     def add_folders(self, places):
@@ -2146,13 +2330,20 @@ class SftpBrowser(QWidget):
             what = name if self._file in ("", name) else f"{name}: {self._file}"
             verb = {"download": "Downloading", "copy": "Copying"}.get(t.job.kind,
                                                                      "Uploading")
-            text = f"{verb} {what} — {self._percent}%"
+            text = f"{verb} {what} — " + (
+                f"{self._percent}%" if self._percent >= 0 else self._amount())
         if self._queue:
             text += f"  ·  {len(self._queue)} queued"
         self.xfer_label.setText(text)
         self.xfer_label.setToolTip(text)
-        self.bar.setValue(0 if t.cancelled else self._percent)
+        self.bar.setRange(0, 0 if self._percent < 0 and not t.cancelled else 100)
+        self.bar.setValue(0 if t.cancelled else max(0, self._percent))
         self._toast_transfer()
+
+    def _amount(self) -> str:
+        """What was copied so far, where the size in all is not known."""
+        item = self.transfers.get(self._transfer.job.log_id)
+        return item.progress_text() if item is not None else "size not known"
 
     def _toast_transfer(self):
         """The window's activity toast follows the transfers: what moves now
@@ -2175,6 +2366,8 @@ class SftpBrowser(QWidget):
             parts.append("Cancelling…")
         elif self._file not in ("", name):
             parts.append(self._file)
+        if self._percent < 0:
+            parts.append(self._amount())
         if self._queue:
             parts.append(f"{len(self._queue)} more queued")
         stoppable = t.restart or not t.cancelled
@@ -2187,6 +2380,8 @@ class SftpBrowser(QWidget):
         moving by its percent."""
         ended, total = self._batch
         total = max(total, ended + 1 + len(self._queue), 1)
+        if self._percent < 0:            # nobody knows: the ended ones are what is sure
+            return int(round(ended * 100 / total)) if ended else _folder_copy.UNKNOWN
         return int(round((ended + self._percent / 100.0) * 100 / total))
 
     def _cancel_from_toast(self):
@@ -2199,7 +2394,7 @@ class SftpBrowser(QWidget):
         activity toast, if it still shows there."""
         host = self._toast_host
         if host is not None and shiboken6.isValid(host):
-            host.end_progress(self)
+            host.end_progress(self, self._outcome)
 
     def _on_progress(self, name, percent, figures):
         if self._closing or self._transfer is None or self._transfer.cancelled:
@@ -2213,9 +2408,15 @@ class SftpBrowser(QWidget):
     def _on_transfer_done(self, summary, size, files):
         if self._closing:
             return
+        self._outcome = "done"
         notes = ""
         if self._transfer is not None:
             for note in getattr(self._transfer, "in_place", ()):
+                if _transfer.SHARED_MEMORY in note:      # said once, where it is seen
+                    if self._told_shared_memory:
+                        continue
+                    self._told_shared_memory = True
+                    summary += f" — {_transfer.SHARED_MEMORY}"
                 self.log.emit(f"[INFO] {note}")
             for note in self._transfer.notes:
                 self.log.emit(f"[WARN] {note}")
@@ -2234,6 +2435,8 @@ class SftpBrowser(QWidget):
             from . import toast
             self._end_transfer_toast()
             if toast.saved_toast(self, job.local, "file") is not None:
+                if self._transfer.eject:
+                    self.notify.emit(_folder_copy.eject_text(self._transfer.eject), "info")
                 self._relist_if_here()
                 return
         self.notify.emit(summary, "warn" if notes else "ok")
@@ -2253,17 +2456,62 @@ class SftpBrowser(QWidget):
     def _on_transfer_failed(self, msg):
         if self._closing or self._restarting():
             return
+        self._outcome = "failed"
         if self._transfer is not None:
-            job = self._transfer.job
-            self.transfers.finish(job.log_id, tl.FAILED, error=msg)
-            self.notify.emit(f"{job.kind.capitalize()} of {_job_name(job)} failed: "
-                             f"{msg}", "error")
+            job, partly = self._transfer.job, self._transfer.partly
+            for note in self._transfer.notes:
+                self.log.emit(f"[WARN] {note}")
+            if partly is not None:           # what arrived stays, what did not is named
+                for name, reason in partly.refused.items():
+                    self.log.emit(f"[WARN] not copied: {name}: {reason}")
+                if self._transfer.eject:
+                    msg += f". {_folder_copy.eject_text(self._transfer.eject)}"
+            self.transfers.finish(job.log_id, tl.FAILED, error=msg,
+                                  size=partly.size if partly else None,
+                                  files=partly.copied if partly else None)
+            if partly is not None and partly.copied:     # most of it may be there
+                eject = _folder_copy.eject_text(self._transfer.eject)
+                self.notify.emit(f"{partly.head()}\n{_job_name(job)}: {partly.named()}"
+                                 + (f". {eject}" if eject else ""), "warn")
+            else:
+                self.notify.emit(f"{job.kind.capitalize()} of {_job_name(job)} failed: "
+                                 f"{msg}", "error")
+            why = self._transfer.refusal
+            if why is not None and why.remount:
+                self._refused_job = (job, why, self._transfer._writing or job.remote)
+                self.refused_bar.offer(why)
         self._error(msg)
         self._relist_if_here()
+
+    def _make_writable(self):
+        """The bar's button: the one mount that refused, on the user's click."""
+        if self._refused_job is None or self._closing:
+            return
+        job, why, path = self._refused_job
+        self.refused_bar.button.setEnabled(False)
+        self.log.emit(f"[INFO] on the target: {why.remount}")
+        handler = self.handler
+        run_job(self._shell_jobs,
+                lambda: _refused.make_writable(_target_shell(handler), why, path),
+                on_done=self._writable_now, on_fail=self._writable_now)
+
+    def _writable_now(self, said):
+        if self._closing or self._refused_job is None:
+            return
+        job, why, _path = self._refused_job
+        if said:
+            self.refused_bar.button.setEnabled(True)
+            self.notify.emit(f"{why.mount} could not be made writable: {said}", "error")
+            return
+        self._refused_job = None
+        self.refused_bar.hide()
+        self.log.emit(f"[OK] {why.mount} is writable until the target's next restart")
+        self._enqueue(job._replace(log_id=0))
 
     def _on_transfer_stopped(self):
         if self._closing or self._transfer is None or self._restarting():
             return
+        self._outcome = "cancelled"
         job = self._transfer.job
         self.transfers.finish(job.log_id, tl.CANCELLED)
         text = f"Cancelled the {job.kind} of {_job_name(job)}"
@@ -2480,8 +2728,10 @@ class SftpBrowser(QWidget):
         saved to a local file; the others close. Safe to call twice."""
         if self._closing:
             return
+        self._outcome = "cancelled"
         self._end_transfer_toast()       # its Cancel would do nothing now
         self._closing = True
+        close_jobs(self._shell_jobs)
         self._fill_timer.stop()
         self._stop_timer.stop()
         self._icon_wait = {}

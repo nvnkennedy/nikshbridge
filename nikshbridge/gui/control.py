@@ -64,7 +64,8 @@ _MINIMUM_MS = 50                # a changed minimum size is told once the layout
 # what this version has on top of protocol 1's first one (in `ready` and `ping`)
 FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessions",
             "rename_session", "ui", "min_size", "menus", "waiting_for_user",
-            "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port")
+            "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
+            "toasts")
 _END_LIMIT = 15.0               # s the way out may take on top of the host's wait
 _EXIT_STUCK = 70                # the exit code when it took longer
 # what a host may still ask once NikShBridge has shut down; the rest is refused (it
@@ -940,6 +941,8 @@ class ControlBridge(QObject):
             lambda s: self.send_event("current_session_changed", session=self._ids.get(s)))
         widget.log_message.connect(lambda text: self.send_event("log", text=text))
         widget.sessions_panel_shown.connect(lambda shown: self.send_event("sidebar", shown=shown))
+        widget.toast.connect(lambda told: self.send_event("toast", **told))
+        widget.progress.connect(lambda work: self.send_event("progress", **work))
         widget.theme_changed.connect(lambda name: self.send_event("theme_changed", theme=name))
         widget.settings_changed.connect(
             lambda keys: self.send_event("settings_changed", keys=list(keys)))
@@ -1425,6 +1428,11 @@ class ControlBridge(QObject):
         # null leaves a part as it is (the Python API's None)
         parts = {k: _flag(k, v) for k, v in parts.items() if v is not None}
         self._later(lambda: self.widget.set_chrome(**parts))
+        return {}
+
+    def cmd_cancel_progress(self, rid, progress):
+        if not self.widget.cancel_progress(progress):
+            raise ProtocolError(f"there is no progress {_shown(progress)} to cancel")
         return {}
 
     def cmd_action_names(self, rid):

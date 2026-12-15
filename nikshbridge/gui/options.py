@@ -16,7 +16,7 @@ from typing import List, Optional, Sequence
 
 # what --hide accepts: the parts around the tabs (NikShBridgeWidget's options)
 PARTS = ("menu_bar", "ribbon", "sidebar", "log_dock", "status_bar", "home",
-         "settings_entry")
+         "settings_entry", "toasts")
 CONTROLS = ("stdio",)
 # how the window lives in the host's: a child window of it, or a window of its own
 # that the host's top-level window owns, kept over it (control.py)

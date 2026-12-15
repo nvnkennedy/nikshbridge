@@ -171,7 +171,7 @@ python -m nikshbridge --embed <handle> --control stdio …        (with PySide6 
 `--hide` takes a comma-separated list of `menu_bar`, `ribbon` (the tab row's tools:
 New, Quick connect, the work area button), `sidebar` (the Sessions panel
 and its handle), `log_dock` (the log and its chip), `status_bar`, `home` (the start page),
-`settings_entry` (File › Settings…, for a host that shows NikShBridge's settings on a
+`toasts` (the cards in the corner, see [Toasts](#toasts)), `settings_entry` (File › Settings…, for a host that shows NikShBridge's settings on a
 page of its own: see [Settings](#settings)). `--theme` takes a theme name or `inherit`.
 `--layout` is View › Layout, `--font-family` and `--font-size` (8 to 12 points, 10.5
 without it) the font of NikShBridge's own text: your program's, so the two look like
@@ -207,7 +207,7 @@ What a version has beyond the first one of that protocol is listed in `features`
 `ready` and the answer to `ping`: `hosting`, `frameless`, `start_hints`,
 `save_session`, `saved_sessions`, `rename_session`, `ui`, `min_size`, `menus`,
 `waiting_for_user`, `confirm_close_detail`, `closing`, `crash_log`, `focus_keep`,
-`release_port`.
+`release_port`, `toasts`.
 
 A request is `{"id": <number>, "cmd": "<command>", "args": {…}}`; `args` may be
 left out when there are none. Every request gets exactly one response with the
@@ -281,14 +281,15 @@ events rather than wait for you; answers and the other events are never dropped.
 | `reopen_port` | `session` | `{}` — open a released port again: `session_connected` follows, or `session_failed` while another program has it. Ask again then; NikShBridge asks the user nothing |
 | `close_session` | `session` | `{}` |
 | `focus` | optional `keep` (default false) | `{}` — give NikShBridge the keyboard: the terminal in front, or with `keep` whatever had it there last |
-| `ui` | — | `{"menu_bar", "ribbon", "sidebar", "log_dock", "status_bar", "settings_entry"` (shown or not)`, "layout", "theme", "min_width", "min_height", "min_width_px", "min_height_px", "pixel_ratio"}` — the smallest size NikShBridge fits in, in its logical pixels and in device pixels. In less room it is cut off at the right and the bottom |
+| `ui` | — | `{"menu_bar", "ribbon", "sidebar", "log_dock", "status_bar", "settings_entry", "toasts"` (shown or not)`, "layout", "theme", "min_width", "min_height", "min_width_px", "min_height_px", "pixel_ratio"}` — the smallest size NikShBridge fits in, in its logical pixels and in device pixels. In less room it is cut off at the right and the bottom |
 | `set_geometry` | `x`, `y`, `width`, `height` | `{}` — sit at this rectangle of your window (physical pixels, client coordinates) instead of filling it; with `--frameless`, of the screen. Needs one of the two |
 | `fill_parent` | — | `{}` — fill your window again |
 | `set_visible` | `visible` | `{}` |
 | `window` | — | `{"window", "embedded_in", "hosting", "geometry", "device_pixel_ratio", "follows_parent", "parent_client_size"}` — for chasing a layout problem |
 | `current_theme` | — | the theme name, or `"inherit"` |
 | `set_theme` | `name` | `{}` |
-| `set_chrome` | any of `menu_bar`, `ribbon`, `sidebar`, `log_dock`, `status_bar`, `settings_entry` (true / false; `null` leaves it as it is) | `{}` |
+| `set_chrome` | any of `menu_bar`, `ribbon`, `sidebar`, `log_dock`, `status_bar`, `settings_entry`, `toasts` (true / false; `null` leaves it as it is) | `{}` |
+| `cancel_progress` | `progress` | `{}` — cancel the transfer whose `progress` event has that key (`"p13"`), as the Cancel button would; an error when there is none |
 | `action_names` | — | `["session", "local", …]` (see [Action names](#joining-the-hosts-menus-and-toolbars)) |
 | `menus` | — | NikShBridge's menus as they are now, for a host that shows them in its own: `[{"text", "visible", "items"}, …]`, an item an action `{"name", "text", "enabled", "checkable", "checked", "visible", "shortcut", "tip"}`, a menu, or `{"separator": true}`. `actions_changed` says when to ask again |
 | `trigger_action` | `name` | `{}` — as if its menu item was chosen. A name from `action_names` or from `menus` (`"menu:Edit/Copy"` for an action without a name of its own) |
@@ -318,6 +319,8 @@ answered with a `ProtocolError`.
 | `current_session_changed` | `session` (or `null`) | another tab came to the front: the user switched tabs (to the Split or the Pinned tab: the session working there) or went to another session in one of those, or a new one opened (then right after its `session_opened`). Pinned sessions moving between the grid and tabs send none: the same session stays in front |
 | `log` | `text` | every line of NikShBridge's log |
 | `sidebar` | `shown` | the Sessions panel beside the page was opened or closed |
+| `toast` | `toast`, `kind`, `text`, `detail`, `path` | a message for the user (see [Toasts](#toasts)) |
+| `progress` | `progress`, `text`, `detail`, `percent`, `state`, `can_cancel` | a transfer under way, and its end (see [Toasts](#toasts)) |
 | `theme_changed` | `theme` | |
 | `min_size` | `min_width`, `min_height`, `min_width_px`, `min_height_px`, `pixel_ratio` | the smallest size NikShBridge fits in changed (`ui` tells the one before the first event). It jumps while NikShBridge starts: let it rest for 300 ms before you follow it |
 | `actions_changed` | — | an action in the menus changed (enabled, checked, text …) since you last asked with `menus`; not sent before you did |
@@ -514,7 +517,7 @@ the desktop app.
 
 ```python
 NikShBridgeWidget(parent=None, *, menu_bar=True, ribbon=True, sidebar=True,
-               log_dock=True, status_bar=True, home=True, settings_entry=True,
+               log_dock=True, status_bar=True, home=True, settings_entry=True, toasts=True,
                theme=None, layout=None)
 ```
 
@@ -540,6 +543,7 @@ An unknown theme or layout raises `ValueError` straight away.
 | `current_session_changed` | `EmbeddedSession` or `None` | another tab came to the front: the user switched tabs (`None`: no session tab, e.g. the start page; the Split or the Pinned tab: the session working there), or a new one opened (then right after its `session_opened`) |
 | `log_message` | `str` | every line written to NikShBridge's log, also with the log dock hidden |
 | `sessions_panel_shown` | `bool` | the Sessions panel beside the page was opened or closed |
+| `toast`, `progress` | `dict` | a message for the user; a transfer under way and its end (see [Toasts](#toasts)) |
 | `theme_changed` | `str` | the theme changed |
 | `settings_changed` | `list` of keys | settings in the schema changed (see [Settings](#settings)) |
 
@@ -577,7 +581,7 @@ Each returns an [`EmbeddedSession`](#embeddedsession) and shows the new tab.
 | `ui()` | The parts shown, `layout`, `theme`, and the smallest size it fits in (as the `ui` command of Part 1). |
 | `current_theme()` | The theme in force, or `"inherit"`. |
 | `set_theme(name)` | Switch theme at once (a theme name, or `"inherit"`). Saved as the user's choice unless the host passed `theme=`, in which case it lasts for this run. |
-| `set_chrome(*, menu_bar=None, ribbon=None, sidebar=None, log_dock=None, status_bar=None, settings_entry=None)` | Show or hide the parts around the tabs; `None` leaves one as it is. |
+| `set_chrome(*, menu_bar=None, ribbon=None, sidebar=None, log_dock=None, status_bar=None, settings_entry=None, toasts=None)` | Show or hide the parts around the tabs; `None` leaves one as it is. |
 
 ### Joining the host's menus and toolbars
 
@@ -721,6 +725,27 @@ One open tab. It stays valid after the tab closes (its `state` is then
 | `release_port(note="", done=None)` | A serial session of this PC: close its port for another program and keep the tab with its text. `done()` is called once the port is free; `note` (why) shows in the terminal. `state` is `"disconnected"` meanwhile. |
 | `reopen_port()` | Open a released port again: `connected` follows, or `failed` while another program has it; then call it again. |
 | `close()` | Close the tab and its connection. |
+
+## Toasts
+
+NikShBridge says what happened on cards at the bottom of its window: a file saved, a
+connection that failed, how far an upload is. A host with toasts of its own gets all of
+it as events, whether the cards show or not, and can leave the cards out: `toasts=False`
+for `NikShBridgeWidget`, `--hide toasts` for the process, or `set_chrome(toasts=False)`.
+Questions that need an answer stay NikShBridge's own windows.
+
+`toast` is one message: `{"toast": "t12", "kind": "ok", "text": "Log saved", "detail":
+"slog2info.txt", "path": "C:\\logs\\slog2info.txt"}`. `kind` is `info`, `ok`, `warn` or
+`error`. `path` is the file that was saved or downloaded, so a host can offer Open and Show
+in folder; else it is `null`.
+
+`progress` is a work under way: `{"progress": "p13", "text": "Uploading a.bin", "detail": "2
+more queued", "percent": 40, "state": "running", "can_cancel": true}`. The key `progress`
+stays the same from the first event to the last. There are at most five a second; the last one
+always comes, its `state` is `done`, `failed` or `cancelled`. What it came to is said by a
+`toast` as well; a folder that was copied in part ends as `failed`, with a `warn` toast
+("2 of 3 files copied", the refused files in `detail`). `cancel_progress` with that key (the widget's `cancel_progress(key)`)
+cancels it while `can_cancel` is true.
 
 ## Good to know
 

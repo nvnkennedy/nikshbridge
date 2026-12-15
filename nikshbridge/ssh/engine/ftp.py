@@ -15,7 +15,7 @@ import logging
 from ftplib import FTP, FTP_TLS, error_perm, all_errors
 from typing import Callable, Optional
 
-from . import _logging
+from . import _folder_copy, _logging, _transfer
 from ._jsonstore import _replace_with_retry
 from .config import FTPConfig
 from .credentials import Secret, mask
@@ -241,6 +241,60 @@ class FTPHandler:
                     return False
         return self._guard("exists", _do, safe=safe)
 
+    def _store(self, local: str, remote: str, callback) -> None:
+        """STOR empties the file before the data comes: the new one is written under
+        a temporary name and renamed once it is whole, so one that is refused or cut
+        off leaves the old file as it was."""
+        ftp = self._require()
+        tmp = _transfer.remote_temp(remote, slot=uuid.uuid4().hex[:6])
+        try:
+            with open(local, "rb") as fh:
+                ftp.storbinary(f"STOR {tmp}", fh, callback=callback)
+            there = self._size_or_none(ftp, tmp)
+            size = os.path.getsize(local)
+            if there is not None and there < size:
+                raise FTPError(f"only {there} of {size} bytes reached {remote}")
+            self._take_place(ftp, tmp, remote)
+        except BaseException as exc:
+            try:
+                ftp.delete(tmp)
+            except Exception:
+                pass
+            if not isinstance(exc, error_perm) or str(exc)[:3] != "553":
+                raise
+        else:
+            return
+        self._emit(logging.WARNING, f"{remote} is written in place: the server does not "
+                                    f"allow a temporary name beside it")
+        with open(local, "rb") as fh:
+            ftp.storbinary(f"STOR {remote}", fh, callback=callback)
+
+    @staticmethod
+    def _size_or_none(ftp, path: str):
+        try:
+            return ftp.size(path)
+        except (error_perm, AttributeError):
+            return None
+
+    def _take_place(self, ftp, tmp: str, remote: str) -> None:
+        try:
+            ftp.rename(tmp, remote)
+            return
+        except error_perm:               # some servers never rename over a file
+            if self._size_or_none(ftp, remote) is None:
+                raise                    # (not a plain file: never moved away)
+        aside = _transfer.remote_temp(remote, _transfer.ASIDE_SUFFIX, uuid.uuid4().hex[:6])
+        ftp.rename(remote, aside)
+        try:
+            ftp.rename(tmp, remote)
+        except BaseException:
+            ftp.rename(aside, remote)
+            raise
+        try:
+            ftp.delete(aside)
+        except all_errors:
+            self._emit(logging.WARNING, f"the old file stays as {aside}")
+
     def push(self, local_path: str, remote_path: str, *, callback=None, safe=None):
         """Upload a single file (STOR)."""
         def _do():
@@ -250,9 +304,7 @@ class FTPHandler:
             start = time.time()
             self._emit(logging.INFO, f"PUSH {lp} -> {remote_path}")
             try:
-                with open(lp, "rb") as fh:
-                    self._require().storbinary(f"STOR {remote_path}", fh,
-                                               callback=callback)
+                self._store(lp, remote_path, callback)
             except all_errors as exc:
                 raise FTPError(f"FTP upload failed: {exc}") from exc
             return TransferResult(lp, remote_path, "push", "ftp",
@@ -308,8 +360,13 @@ class FTPHandler:
             # the download is complete: from here on it is never thrown away
             if not in_place:
                 _put_in_place(tmp, dest)
-            return TransferResult(remote_path, lp, "pull", "ftp",
-                                  os.path.getsize(dest), time.time() - start)
+            size = os.path.getsize(dest)
+            try:
+                eject = _folder_copy.keep({dest: size})
+            except OSError as exc:
+                raise FTPError(f"FTP download failed: {exc}") from exc
+            return TransferResult(remote_path, lp, "pull", "ftp", size,
+                                  time.time() - start, eject=eject)
         return self._guard("pull", _do, safe=safe)
 
     def __enter__(self):

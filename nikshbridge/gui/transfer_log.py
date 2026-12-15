@@ -82,7 +82,7 @@ class TransferItem:
         self.moved = 0                    # bytes moved so far
         self.files = 0                    # files completed (folders)
         self.current = ""                 # file being moved right now
-        self.percent = 0                  # of the current file
+        self.percent = 0                  # -1: nobody knows the size
         self.added_at = now
         self.started_at: Optional[float] = None
         self.finished_at: Optional[float] = None
@@ -123,6 +123,8 @@ class TransferItem:
             return f"{files}, {human_size(self.moved)}"
         if self.status == DONE:
             return "100%"
+        if self.percent < 0:
+            return f"{human_size(self.moved) or '0 B'} copied, size not known"
         return f"{self.percent}%"
 
 
@@ -236,8 +238,8 @@ class TransferLog:
         delta = max(0, int(moved) - item.moved)
         item.moved = max(item.moved, int(moved))
         item.current = current or item.current
-        item.percent = max(0, min(100, int(percent)))
-        if total is not None and not item.is_dir:
+        item.percent = max(-1, min(100, int(percent)))
+        if total and not item.is_dir:    # (0: the server tells no size)
             item.total = int(total)
         if files is not None:
             item.files = int(files)

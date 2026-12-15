@@ -82,6 +82,7 @@ class WindowOptions:
     status_bar: bool = True
     home: bool = True               # the start page while no session is open
     settings_entry: bool = True     # File › Settings… (a host may show them itself)
+    toasts: bool = True             # the cards in the corner (a host may show them itself)
     theme: Optional[str] = None     # None: the saved theme; a name; INHERIT_THEME
     layout: Optional[str] = None    # None: the saved layout; "standard" / "compact"
 
@@ -229,7 +230,8 @@ class MainWindow(QMainWindow):
         if self.embedded:
             o = self.options
             self.set_chrome(menu_bar=o.menu_bar, ribbon=o.ribbon, sidebar=o.sidebar,
-                            status_bar=o.status_bar, settings_entry=o.settings_entry)
+                            status_bar=o.status_bar, settings_entry=o.settings_entry,
+                            toasts=o.toasts)
             # the log is one click away (its chip) unless the host does not want it
             self._log_chip.setVisible(bool(o.log_dock))
             if not o.log_dock:
@@ -306,15 +308,18 @@ class MainWindow(QMainWindow):
                     self.addAction(action)
 
     def set_chrome(self, *, menu_bar=None, ribbon=None, sidebar=None, log_dock=None,
-                   status_bar=None, settings_entry=None):
+                   status_bar=None, settings_entry=None, toasts=None):
         """Show or hide the parts around the tabs; ``None`` leaves one as it is.
 
         ``ribbon``: the tab row's tools (New, Quick connect, the work area
         button). ``sidebar``: the Sessions panel and its handle (shown: open
         or closed, as the user left it). ``log_dock``: the log and its chip.
-        ``settings_entry``: File › Settings… (a host that shows NikShBridge's
+        ``toasts``: the cards in the corner (a host
+        that gets them as events shows its own). ``settings_entry``: File › Settings… (a host that shows NikShBridge's
         settings on a page of its own hides it; show_settings() still opens
         the dialog)."""
+        if toasts is not None:
+            self._toasts.silent = not toasts
         if settings_entry is not None:
             self.named_actions["settings"].setVisible(bool(settings_entry))
         if sidebar is not None:
@@ -341,7 +346,8 @@ class MainWindow(QMainWindow):
                 "sidebar": not self._sidebar_by_host,
                 "log_dock": not (self._log_dock.isHidden() and self._log_chip.isHidden()),
                 "status_bar": not self.statusBar().isHidden(),
-                "settings_entry": self.named_actions["settings"].isVisible()}
+                "settings_entry": self.named_actions["settings"].isVisible(),
+                "toasts": not self._toasts.silent}
 
     def _report_store_problems(self):
         """Say so when sessions.json / settings.json could not be read. Staying
@@ -2228,7 +2234,7 @@ class MainWindow(QMainWindow):
         if log:
             tag = {"ok": "[OK]", "warn": "[WARN]", "error": "[ERROR]"}.get(kind, "[i]")
             self.log_panel.append(f"{tag} {text}")
-        self.statusBar().showMessage(text, 15000 if kind in ("warn", "error") else 6000)
+        self.statusBar().showMessage(" · ".join(text.splitlines()), 15000 if kind in ("warn", "error") else 6000)
         self._toasts.show(text, kind)
 
     def _update_summary(self):

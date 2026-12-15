@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..worker import beside
 from .engine import _transfer
-from .engine._transfer import S_IFLNK, TEMP_SUFFIX, UNKNOWN, NotInPlace, temp_name    # noqa: F401
+from .engine._transfer import S_IFLNK, SHARED_MEMORY, TEMP_SUFFIX, UNKNOWN, NotInPlace, left_half, temp_name    # noqa: F401
 
 
 def _there(name):
@@ -16,5 +16,5 @@ def _there(name):
     return call
 
 
-put_file, get_file, put_stream, put_data, resolve, rename_over, stat_or_none = map(
-    _there, ("put_file", "get_file", "put_stream", "put_data", "resolve", "rename_over", "stat_or_none"))
+put_file, get_file, put_stream, put_data, resolve, rename_over, stat_or_none, shared_memory = map(
+    _there, ("put_file", "get_file", "put_stream", "put_data", "resolve", "rename_over", "stat_or_none", "shared_memory"))

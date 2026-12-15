@@ -467,6 +467,8 @@ class TransferResult:
     size_bytes: int
     duration: float
     files: int = 1
+    eject: str = ""          # a removable drive it was downloaded to ("F:"): to be
+                             # ejected before it is unplugged
 
     @property
     def speed_bps(self) -> float:
@@ -490,7 +492,8 @@ class TransferResult:
         files = f"{self.files} files, " if self.files != 1 else ""
         return (f"{verb} {self.source} -> {self.dest}  "
                 f"({files}{self.human_size} in {self.duration:.2f}s, "
-                f"{self.human_speed})")
+                f"{self.human_speed})"
+                + (f". Eject {self.eject} before you unplug it" if self.eject else ""))
 
 
 @dataclass

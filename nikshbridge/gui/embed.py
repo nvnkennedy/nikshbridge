@@ -341,13 +341,16 @@ class NikShBridgeWidget(QWidget):
     current_session_changed = Signal(object)    # EmbeddedSession or None
     log_message = Signal(str)                   # every line of the log dock
     sessions_panel_shown = Signal(bool)
+    toast = Signal(dict)             # what a card says: see EMBEDDING.md, Toasts
+    progress = Signal(dict)          # a transfer under way, and its end
     theme_changed = Signal(str)
     settings_changed = Signal(list)             # keys of settings_schema() that changed
 
     def __init__(self, parent: Optional[QWidget] = None, *, menu_bar: bool = True,
                  ribbon: bool = True, sidebar: bool = True, log_dock: bool = True,
                  status_bar: bool = True, home: bool = True,
-                 settings_entry: bool = True, theme: Optional[str] = None,
+                 settings_entry: bool = True, toasts: bool = True,
+                 theme: Optional[str] = None,
                  layout: Optional[str] = None):
         super().__init__(parent)
         if theme not in (None, INHERIT_THEME) and theme_mod.resolve_name(theme, None) is None:
@@ -361,7 +364,7 @@ class NikShBridgeWidget(QWidget):
         self._win = MainWindow(self, WindowOptions(
             embedded=True, menu_bar=menu_bar, ribbon=ribbon, sidebar=sidebar,
             log_dock=log_dock, status_bar=status_bar, home=home,
-            settings_entry=settings_entry, theme=theme, layout=layout))
+            settings_entry=settings_entry, toasts=toasts, theme=theme, layout=layout))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._win)
@@ -372,6 +375,8 @@ class NikShBridgeWidget(QWidget):
         self._win.log_panel.appended.connect(self.log_message)
         self._win.theme_changed.connect(self.theme_changed)
         self._win.sessions_panel_shown.connect(self.sessions_panel_shown)
+        self._win._toasts.told.connect(self.toast)
+        self._win._toasts.moved.connect(self.progress)
 
         self._register()
 
@@ -571,12 +576,19 @@ class NikShBridgeWidget(QWidget):
                    ribbon: Optional[bool] = None, sidebar: Optional[bool] = None,
                    log_dock: Optional[bool] = None,
                    status_bar: Optional[bool] = None,
-                   settings_entry: Optional[bool] = None) -> None:
+                   settings_entry: Optional[bool] = None,
+                   toasts: Optional[bool] = None) -> None:
         """Show or hide the parts around the tabs; ``None`` leaves one as it is."""
         self._require_running()
         self._win.set_chrome(menu_bar=menu_bar, ribbon=ribbon, sidebar=sidebar,
                              log_dock=log_dock, status_bar=status_bar,
-                             settings_entry=settings_entry)
+                             settings_entry=settings_entry, toasts=toasts)
+
+    def cancel_progress(self, key: str) -> bool:
+        """Cancel the transfer whose :attr:`progress` has that key ("p13"); False
+        when there is none under way."""
+        self._require_running()
+        return self._win._toasts.cancel(key)
 
     # ---- settings, for a host that shows them on a page of its own ----
     def settings_schema(self) -> dict:

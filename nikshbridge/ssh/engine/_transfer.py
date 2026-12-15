@@ -20,6 +20,12 @@ Uploads (:func:`put_file`, :func:`put_data`):
   why (the return value). A new file that would not fit fails, and the old
   file is kept.
 
+* Straight to its own name in a folder that cannot rename: QNX's shared memory
+  (/dev/shmem, where /tmp often points), known by its real path, or any folder that
+  refuses the rename of a new file. The size is compared at the end, and a file that
+  was cut off is removed, an old one it was written over too (its content is gone).
+  Only a dropped link can leave one; :func:`left_half` names it then.
+
 The temporary copy gets the old file's mode before any data is written to it
 (a 0600 secret was world-readable while it uploaded).
 
@@ -55,6 +61,8 @@ import weakref
 from typing import Optional
 
 import paramiko
+
+from ._folder_copy import long_path, shown
 
 TEMP_SUFFIX = ".tsp"             # a file still being written
 ASIDE_SUFFIX = ".shellcentral-old"   # the old file, moved aside for a moment (servers
@@ -196,6 +204,9 @@ _CACHE_LOCK = threading.Lock()
 _LINKS = weakref.WeakKeyDictionary()     # client -> {folder: (when, {name: links})}
 _OWNERS = weakref.WeakKeyDictionary()    # client -> {folder: (uid, gid, perm)}
 _NO_POSIX_RENAME = weakref.WeakKeyDictionary()   # client -> True
+_DIRECT = weakref.WeakKeyDictionary()    # client -> {folder: why it cannot rename, or ""}
+SHARED_MEMORY = "this folder is shared memory: files there are gone after a restart"
+_SHMEM = "/dev/shmem"
 
 
 def _per_client(table, sftp) -> dict:
@@ -334,6 +345,36 @@ class _InPlace(IOError):
     def __init__(self, why: str):
         super().__init__(why)
         self.why = why
+
+
+class _NoRename(IOError):
+    """A new file could not be made under another name and renamed here."""
+
+
+def shared_memory(sftp, folder: str) -> bool:
+    """Is *folder* in QNX's shared memory (which knows no rename and no folders)?"""
+    return _direct(sftp, folder) == SHARED_MEMORY
+
+
+def _direct(sftp, folder: str) -> str:
+    """Why files in *folder* are written straight to their names, "" when they are
+    not: one realpath per folder and client."""
+    per = _per_client(_DIRECT, sftp)
+    if folder not in per:
+        try:
+            real = str(sftp.normalize(folder or "."))
+        except socket.timeout:
+            raise
+        except (IOError, AttributeError, paramiko.SFTPError):
+            real = ""
+        per[folder] = (SHARED_MEMORY if real == _SHMEM or real.startswith(_SHMEM + "/")
+                       else "")
+    return per[folder]
+
+
+def left_half(exc) -> str:
+    """The remote file a failed upload may have left cut off ("": none)."""
+    return getattr(exc, "shellcentral_left_half", "")
 
 
 def _remove_stale(sftp, path: str) -> None:
@@ -553,8 +594,22 @@ def _send(fh, fl, size: int, callback):
 
 def _confirm(sftp, path: str, done: int) -> None:
     size = getattr(sftp.stat(path), "st_size", None)
+    if size == 0 and done and _reaches(sftp, path, done):
+        return                           # (a place that tells 0 for every file)
     if size is not None and size != done:
         raise IOError(f"only {size} of {done} bytes reached {path}")
+
+
+def _reaches(sftp, path: str, size: int) -> bool:
+    """Does the file at *path* end after *size* bytes? Asked by reading its end."""
+    try:
+        with sftp.open(path, "rb") as fh:
+            fh.seek(size - 1)
+            return len(fh.read(2)) == 1
+    except socket.timeout:
+        raise
+    except (IOError, AttributeError):
+        return False
 
 
 def _temp_owner(sftp, fh, folder: str):
@@ -696,8 +751,16 @@ def _size_or_zero(sftp, path: str) -> int:
 
 
 def _create(sftp, fl, size, path, callback, mode) -> None:
-    """Nothing at *path*: write a temporary file and rename it into place."""
-    fh, tmp, _slot = _open_temp(sftp, path)
+    """Nothing at *path*: write a temporary file and rename it into place;
+    :class:`_NoRename` where the folder does not let us (nothing is left then)."""
+    try:
+        fh, tmp, _slot = _open_temp(sftp, path)
+    except socket.timeout:
+        raise
+    except IOError as exc:
+        if exc.errno is None:            # a plain "Failure"
+            raise _NoRename(f"a temporary copy could not be created: {exc}") from None
+        raise
     try:
         perm = _perm(mode)
         if perm is not None:                 # before the data (see _early_mode)
@@ -709,7 +772,14 @@ def _create(sftp, fl, size, path, callback, mode) -> None:
             _confirm(sftp, tmp, done)
         if perm is not None:
             _late_mode(sftp, tmp, perm, _early_mode(perm))
-        rename_over(sftp, tmp, path, existed=False)
+        try:
+            rename_over(sftp, tmp, path, existed=False)
+        except socket.timeout:
+            raise
+        except IOError as exc:
+            if _lstat_or_none(sftp, path) is not None:
+                raise                    # somebody else's file came there meanwhile
+            raise _NoRename(f"files cannot be renamed in this folder: {exc}") from None
     except BaseException as exc:
         if not isinstance(exc, socket.timeout):
             _close_quietly(fh)
@@ -800,6 +870,36 @@ def _write_in_place(sftp, fl, size, path, callback, regular: bool) -> None:
         _confirm(sftp, path, done)
 
 
+def _write_direct(sftp, fl, size, path, callback, mode=None, new=True) -> None:
+    """Write *path* under its own name in a folder that cannot rename. What is cut
+    off does not stay: it would look like the whole file."""
+    fh = sftp.open(path, "wbx" if new else "wb")
+    try:
+        perm = _perm(mode) if new else None
+        if perm is not None:
+            _chmod(sftp, path, _early_mode(perm))
+        done, err, _acknowledged = _send(fh, fl, size, callback)
+        if err is not None:
+            raise err
+        _confirm(sftp, path, done)
+        if perm is not None:
+            _late_mode(sftp, path, perm, _early_mode(perm))
+    except BaseException as exc:
+        gone = False
+        if not isinstance(exc, socket.timeout):     # (else: out of step)
+            _close_quietly(fh)
+            try:
+                sftp.remove(path)
+                gone = True
+            except FileNotFoundError:
+                gone = True
+            except Exception:
+                pass
+        if not gone:
+            exc.shellcentral_left_half = path
+        raise
+
+
 def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
                existing=UNKNOWN, mode=None, in_place=True,
                hard_links_in_place=True) -> str:
@@ -808,8 +908,9 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
     *existing* is what is at *remote* when the caller knows it — a listing entry
     (it carries the hard-link count) or None for nothing — else it is looked up.
     *mode* is the mode for a file that did not exist yet. ``callback(done,
-    total)`` reports progress; raising from it aborts. Returns ``""``, or
-    ``"in place (why)"`` when the file was written in place. For *fl* read
+    total)`` reports progress; raising from it aborts. Returns ``""``,
+    ``"in place (why)"`` when the file was written in place, or ``"straight to its
+    name (why)"`` for a new file in a folder that cannot rename. For *fl* read
     from the same server — which may be the very file, that writing in place
     would empty before it is read — :class:`NotInPlace` is raised instead of
     writing in place when *in_place* is False (it is the same file), or
@@ -818,9 +919,20 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
     if existing is UNKNOWN or (existing is not None and file_type(
             getattr(existing, "st_mode", None)) == _S_IFLNK):
         remote, existing = resolve(sftp, remote)
+    folder = posixpath.dirname(remote)
     if existing is None:
-        _create(sftp, fl, size, remote, callback, mode)
-        return ""
+        why = _direct(sftp, folder)
+        if not why:
+            start = fl.tell()
+            try:
+                _create(sftp, fl, size, remote, callback, mode)
+                return ""
+            except _NoRename as fallback:
+                why = str(fallback)
+            fl.seek(start)
+        _write_direct(sftp, fl, size, remote, callback, mode)
+        _per_client(_DIRECT, sftp)[folder] = why    # (the next file is not sent twice)
+        return f"straight to its name ({why})"
     kind = file_type(getattr(existing, "st_mode", None))
     if kind == _S_IFDIR:
         raise IOError(errno.EISDIR, f"{remote} is a folder")
@@ -837,6 +949,12 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
         if why and not hard_links_in_place:
             raise NotInPlace(errno.EPERM, f"{remote} was not replaced: {why}, and "
                                           f"one of them may be the file copied")
+    if why is None:
+        direct = _direct(sftp, folder)
+        if direct and in_place:
+            _write_direct(sftp, fl, size, remote, callback, new=False)
+            return f"in place ({direct})"
+        why = direct or None
     if why is None:
         start = fl.tell()
         try:
@@ -855,6 +973,7 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
 def put_file(sftp, local: str, remote: str, *, callback=None, existing=UNKNOWN,
              mode=None) -> str:
     """Upload the local file *local* to *remote* (see :func:`put_stream`)."""
+    local = long_path(local)
     size = os.stat(local).st_size
     with open(local, "rb") as fl:
         return put_stream(sftp, fl, size, remote, callback=callback,
@@ -887,11 +1006,16 @@ def remove_local(path: str) -> None:
         pass
 
 
+class NotPlaced(IOError):
+    """A complete download could not take its place; it is kept under another name."""
+
+
 def move_into_place(tmp: str, target: str) -> str:
     """Move the finished download *tmp* over *target*, keeping *target*'s mode.
     Windows refuses the rename while another program holds *target* open without
     delete sharing (a log viewer): the complete copy is then written over it in
-    place. Returns ``""`` or ``"in place (why)"``."""
+    place (should that fail, the copy is kept and :class:`NotPlaced` names it).
+    Returns ``""`` or ``"in place (why)"``."""
     try:
         mode = os.stat(target).st_mode
     except OSError:
@@ -901,7 +1025,14 @@ def move_into_place(tmp: str, target: str) -> str:
     except PermissionError:
         if not os.path.isfile(target):
             raise
-        shutil.copyfile(tmp, target)
+        with open(target, "r+b"):
+            pass                         # (read-only, or held: refused, and as it was)
+        try:
+            shutil.copyfile(tmp, target)
+        except OSError as exc:           # it is open and cut off: the copy is all there is
+            raise NotPlaced(f"{shown(target)} is held open by another program and could "
+                            f"not be written ({exc.strerror or exc}); the download is "
+                            f"kept as {shown(tmp)}") from exc
         remove_local(tmp)
         return "in place (another program holds it open)"
     if mode is not None:
@@ -1000,6 +1131,26 @@ class _ReadAhead:
                     fr._prefetch_done = True
 
 
+def _real_size(sftp, remote: str, known: int) -> int:
+    """The size of a file whose server tells 0 although it has *known* bytes and
+    more (shared memory, /proc): where its end is, found with a few short reads. 0
+    when it has none to be found."""
+    with sftp.open(remote, "rb") as fr:
+        def there(offset):
+            fr.seek(offset)
+            return bool(fr.read(1))
+        low, high = known - 1, known * 2     # low is there, high is looked for
+        while there(high):
+            low, high = high, high * 2
+            if high > 1 << 40:
+                return 0
+        while high - low > _CHUNK:
+            middle = (low + high) // 2
+            low, high = (middle, high) if there(middle) else (low, middle)
+        fr.seek(low)
+        return low + len(fr.read(high - low))
+
+
 def _get_stoppable(sftp, remote: str, local: str, callback) -> None:
     """SFTPClient.get (Paramiko 3.3+), with at most :data:`PREFETCH` reads in
     flight and the read-ahead stopped when the download ends early."""
@@ -1026,6 +1177,18 @@ def _get_stoppable(sftp, remote: str, local: str, callback) -> None:
                         # off Paramiko's table; it is asked directly from here on
                         ahead.stop()
                         ahead, fr._prefetching = None, False
+                    if not file_size and size == _CHUNK:     # (only once)
+                        # one block to a round trip would stand for minutes
+                        try:
+                            file_size = _real_size(sftp, remote, size)
+                        except socket.timeout:
+                            raise
+                        except IOError:
+                            pass             # (it cannot be searched: read on)
+                        if file_size > size:
+                            ahead = _ReadAhead(size, file_size, getattr(
+                                fr, "MAX_REQUEST_SIZE", _CHUNK), fr)
+                            fr._start_prefetch(ahead, PREFETCH)
                     if callback is not None:
                         callback(size, file_size)
             finally:
@@ -1089,12 +1252,15 @@ def get_file(sftp, remote: str, local: str, callback=None):
     existing *local* untouched and no partial file behind. Through a local
     symlink, the file it points at is replaced. Returns ``(size, how)`` (see
     :func:`move_into_place`)."""
+    local = long_path(local)
     target = os.path.realpath(local) if os.path.islink(local) else local
     tmp = _reserve_local_temp(target)
     try:
         sftp_get(sftp, remote, tmp, callback)
         size = os.path.getsize(tmp)
         how = move_into_place(tmp, target)
+    except NotPlaced:
+        raise
     except BaseException:
         remove_local(tmp)
         raise

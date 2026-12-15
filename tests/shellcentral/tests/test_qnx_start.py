@@ -151,7 +151,8 @@ def test_the_start_line_ends_in_print_and_nothing_of_it_is_shown(ssh_server, qnx
     for hidden in ("KSH_VERSION", "7719", "printf", "Could not chdir", "cannot execute"):
         assert hidden not in text, text
     log = "\n".join(tab.logged)
-    assert "the server said: Could not chdir to home directory /root" in log
+    assert "the user has no home folder there (/root)" in log
+    assert "Could not chdir" not in log and "[WARN" not in log
     assert "open in" in log and "sign-in" in log and "first prompt" in log
 
 

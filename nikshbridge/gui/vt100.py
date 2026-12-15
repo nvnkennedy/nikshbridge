@@ -333,6 +333,8 @@ class Vt100Terminal(QWidget):
     def __init__(self, send_fn, cols=120, rows=34, parent=None):
         super().__init__(parent)
         self._send = send_fn
+        from .prompt_line import PromptLine
+        self._prompt_line = PromptLine(lambda: self.screen)
         self.on_interrupt = None        # optional hook called on Ctrl-C (flush)
         # optional filter(data, feed) for the program's output (not our own
         # notices): it calls feed(bytes) with what is shown (see tab_completion)
@@ -606,7 +608,18 @@ class Vt100Terminal(QWidget):
             pass
 
     # ---- feeding ------------------------------------------------------------
+    def user_sent(self, data: bytes) -> None:
+        """What the user typed goes to the shell (see prompt_line)."""
+        if self._prompt_line is not None:
+            self._prompt_line.user_sent(data)
+
     def _feed(self, data: bytes):
+        if self._prompt_line is None:
+            self._show_bytes(data)
+        else:
+            self._prompt_line.feed(data, self._show_bytes)
+
+    def _show_bytes(self, data: bytes):
         # if we're tailing, keep the view pinned to the live bottom
         if self._following:
             self._view_offset = 0

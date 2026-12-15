@@ -125,7 +125,7 @@ def test_an_upload_written_in_place_is_logged(qapp, monkeypatch, tmp_path):
     local.write_bytes(b"x=1\n")
     monkeypatch.setattr(sb, "put_atomic",
                         lambda *a, **kw: "in place (it has 2 hard links)")
-    thread = sb._TransferThread(None, types.SimpleNamespace(log_id=None))
+    thread = sb._TransferThread(None, types.SimpleNamespace(log_id=None, kind="upload"))
     assert thread._put_file(None, str(local), "/etc/app/config.ini") == 4
     assert thread.in_place == ["/etc/app/config.ini was written in place "
                                "(it has 2 hard links)"]

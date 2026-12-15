@@ -15,7 +15,9 @@ import errno
 import hashlib
 import os
 import shlex
+import shutil
 import socket
+import tempfile
 import time
 import logging
 import posixpath
@@ -26,7 +28,7 @@ from typing import Callable, Optional, Sequence, Union
 
 import paramiko
 
-from . import _logging, _transfer
+from . import _folder_copy, _logging, _transfer
 from .config import SSHConfig
 from .credentials import Secret, mask
 from .results import CommandResult, TransferResult, ShellResult, OperationResult
@@ -2280,7 +2282,8 @@ class SSHHandler:
         if self._remote_os:
             return self._remote_os
         self._ensure_connected()
-        probe = self._run("uname -s", timeout=10, check=False,
+        # (126 / 127: a shell that starts no programs here, or has no uname)
+        probe = self._run("uname -s", timeout=10, check=False, expected=(126, 127),
                           get_pty=False, environment=None, encoding="utf-8")
         out = (probe.stdout or "").strip().lower()
         unixy = ("linux", "darwin", "bsd", "qnx", "sunos", "aix", "hp-ux",
@@ -4107,7 +4110,10 @@ class SSHHandler:
         next call opens a fresh one)."""
         if shared and sftp is not None and isinstance(exc, socket.timeout):
             self._drop_shared_sftp(only=sftp)
-        return SSHTransferError(f"Failed to {what}: {exc or type(exc).__name__}")
+        error = SSHTransferError(f"Failed to {what}: {exc or type(exc).__name__}")
+        if isinstance(exc, _folder_copy.Partly):
+            error.copied, error.refused = exc.copied, exc.refused
+        return error
 
     def _push(self, local_path, remote_path, *, recursive, make_dirs, callback,
               sftp=None, cancel=None):
@@ -4171,7 +4177,10 @@ class SSHHandler:
                 if not recursive:
                     raise SSHTransferError(f"{local_path} is a directory; "
                                            f"pass recursive=True.")
-                size, count = self._push_dir(sftp, local_path, remote_path, callback)
+                copy = _folder_copy.FolderCopy("push", sftp, local_path)
+                size, count = self._push_dir(sftp, _folder_copy.long_path(local_path),
+                                             remote_path, callback, copy=copy)
+                copy.check()
             else:
                 existing = _transfer.UNKNOWN
                 if make_dirs:
@@ -4207,31 +4216,39 @@ class SSHHandler:
             return None
 
     def _push_dir(self, sftp, local_dir, remote_dir, callback, there=_transfer.UNKNOWN,
-                  _inside=None, _links=0):
+                  _inside=None, _links=0, copy=None):
         """Upload a folder. *there* is the listing of *remote_dir* ({} for a
         folder made by this push), looked up when not known. A symlinked folder
         is copied, as ``scp -r`` does, but not a link back into a folder being
         uploaded (a loop: it recursed until the path was too long), nor past
         ``_MAX_LINK_HOPS`` of them nested. (*_inside*: the real paths of the
-        folders being uploaded.)"""
+        folders being uploaded.) *copy* (a FolderCopy) notes the files that
+        are refused; the others go on."""
+        if copy is None:
+            copy = _folder_copy.FolderCopy("push", sftp, local_dir)
         inside = {os.path.realpath(local_dir)} if _inside is None else _inside
         if there is _transfer.UNKNOWN:
             there = {} if self._mkdir_p(sftp, remote_dir) else \
                 self._remote_listing(sftp, remote_dir)
         total, count = 0, 0
-        for entry in os.listdir(local_dir):
+        try:
+            names = os.listdir(local_dir)
+        except OSError as exc:
+            copy.refuse(exc, local_dir, folder=True, target=remote_dir)
+            return 0, 0
+        for entry in names:
             lpath = os.path.join(local_dir, entry)
             rpath = posixpath.join(remote_dir, entry)
             known = there.get(entry) if there is not None else _transfer.UNKNOWN
             if os.path.isdir(lpath):
                 real = os.path.realpath(lpath)
                 if real in inside:                   # before the remote folder is made
-                    self._emit(logging.WARNING, f"Skipping {lpath}: a link back into a "
+                    self._emit(logging.WARNING, f"Skipping {_folder_copy.shown(lpath)}: a link back into a "
                                                 f"folder being uploaded (a loop)")
                     continue
                 hops = _links + (1 if _transfer.local_link(lpath) else 0)
                 if hops > self._MAX_LINK_HOPS:
-                    self._emit(logging.WARNING, f"Skipping {lpath}: too many nested "
+                    self._emit(logging.WARNING, f"Skipping {_folder_copy.shown(lpath)}: too many nested "
                                                 f"symlinked folders")
                     continue
                 sub = _transfer.UNKNOWN
@@ -4241,22 +4258,31 @@ class SSHHandler:
                         sub = {}
                     except socket.timeout:
                         raise
-                    except IOError:
-                        pass
+                    except IOError as exc:
+                        if _transfer.stat_or_none(sftp, rpath) is None:
+                            copy.refuse(exc, lpath, folder=True, target=rpath)
+                            continue
                 elif (known is not _transfer.UNKNOWN
                       and _file_type(known.st_mode) == _S_IFDIR):
                     sub = self._remote_listing(sftp, rpath)
                 inside.add(real)
                 try:
-                    s, c = self._push_dir(sftp, lpath, rpath, callback, sub, inside, hops)
+                    s, c = self._push_dir(sftp, lpath, rpath, callback, sub, inside, hops,
+                                          copy)
                 finally:
                     inside.discard(real)
                 total += s
                 count += c
             else:
-                self._emit(logging.INFO, f"PUSH {lpath} -> {rpath}")
-                self._put_file(sftp, lpath, rpath, callback, known)
-                total += os.path.getsize(lpath)
+                self._emit(logging.INFO, f"PUSH {_folder_copy.shown(lpath)} -> {rpath}")
+                try:
+                    self._put_file(sftp, lpath, rpath, callback, known)
+                    size = os.path.getsize(lpath)
+                except OSError as exc:
+                    copy.refuse(exc, lpath, target=rpath)
+                    continue
+                copy.files[lpath] = size
+                total += size
                 count += 1
         return total, count
 
@@ -4267,7 +4293,10 @@ class SSHHandler:
             check()                      # cancelled: not the next file
         how = _transfer.put_file(sftp, local, remote, callback=callback,
                                  existing=existing)
-        if how:
+        shared = _transfer.SHARED_MEMORY in how
+        if how and not (shared and getattr(self, "_told_shared_memory", False)):
+            if shared:
+                self._told_shared_memory = True          # said once
             self._emit(logging.INFO, f"{remote} was written {how}.")
 
     def pull(self, remote_path: str, local_path: str, *, recursive: bool = False,
@@ -4329,15 +4358,22 @@ class SSHHandler:
                 if not recursive:
                     raise SSHTransferError(f"{remote_path} is a directory; "
                                            f"pass recursive=True.")
-                size, count = self._pull_dir(sftp, remote_path, local_path, callback)
+                copy = _folder_copy.FolderCopy("pull", sftp, remote_path)
+                size, count = self._pull_dir(sftp, remote_path, local_path, callback, copy)
+                eject = _folder_copy.keep(copy.files)
+                copy.check(eject)
             else:
+                if os.path.isdir(local_path):    # into it (a drive's root, say)
+                    local_path = os.path.join(
+                        local_path, _safe_local_name(posixpath.basename(remote_path)))
                 if make_dirs:
                     parent = os.path.dirname(local_path)
                     if parent and not os.path.exists(parent):
                         os.makedirs(parent, exist_ok=True)
                 self._emit(logging.INFO, f"PULL {remote_path} -> {local_path}")
                 self._get_file(sftp, remote_path, local_path, callback)
-                size, count = os.path.getsize(local_path), 1
+                size, count = os.path.getsize(_folder_copy.long_path(local_path)), 1
+                eject = _folder_copy.keep({local_path: size})
         except _Cancelled as exc:
             raise self._transfer_cancelled(watch, sftp, shared, what) from exc
         except SSHError:
@@ -4349,7 +4385,7 @@ class SSHHandler:
                 raise self._transfer_cancelled(watch, sftp, shared, what) from exc
             raise self._transfer_failed(exc, sftp, shared, what) from exc
         return TransferResult(remote_path, local_path, "pull", "sftp", size,
-                              time.time() - start, count)
+                              time.time() - start, count, eject)
 
     @staticmethod
     def _inside(root: str, path: str) -> bool:
@@ -4362,30 +4398,37 @@ class SSHHandler:
     def _local_names(self, entries, remote_dir: str) -> dict:
         """{remote name: local name} for one folder listing. A name that isn't
         valid here gets a safe one (see _safe_local_name) that collides with no
-        other name in the folder."""
-        taken = {os.path.normcase(e.filename) for e in entries}
-        out = {}
+        other name in the folder; so does, on Windows, a name that differs from
+        another only in upper and lower case."""
+        fold = str.casefold if os.name == "nt" else os.path.normcase
+        taken = {fold(e.filename) for e in entries}
+        out, used = {}, set()
         for e in entries:
             name = _safe_local_name(e.filename)
-            if name != e.filename:
+            if name != e.filename or fold(name) in used:
                 base, n = name, 1
-                while os.path.normcase(name) in taken:
+                while fold(name) in taken:
                     name, n = f"{base}~{n}", n + 1
-                taken.add(os.path.normcase(name))
+                taken.add(fold(name))
                 self._emit(logging.WARNING,
                            f"Saving {posixpath.join(remote_dir, e.filename)!r} as "
                            f"{name!r}: that name is not valid on this machine.")
+            used.add(fold(name))
             out[e.filename] = name
         return out
 
-    def _pull_dir(self, sftp, remote_dir, local_dir, callback):
-        """Download a folder: each real folder once, in rounds (see walk)."""
-        root = os.path.abspath(local_dir)
+    def _pull_dir(self, sftp, remote_dir, local_dir, callback, copy=None):
+        """Download a folder: each real folder once, in rounds (see walk). *copy* (a
+        FolderCopy) notes the files that are refused; the others go on."""
+        if copy is None:
+            copy = _folder_copy.FolderCopy("pull", sftp, remote_dir)
+        root = local_dir = _folder_copy.long_path(os.path.abspath(local_dir))
         todo, seen, total, count = [(remote_dir, local_dir)], set(), 0, 0
         for _ in range(self._MAX_LINK_HOPS + 1):
             links = []
             for rdir, ldir in todo:
-                s, c = self._pull_tree(sftp, rdir, ldir, callback, seen, root, links)
+                s, c = self._pull_tree(sftp, rdir, ldir, callback, seen, root, links,
+                                       copy)
                 total += s
                 count += c
             if not links:
@@ -4396,22 +4439,30 @@ class SSHHandler:
                                         f"folders (a link loop?)")
         return total, count
 
-    def _pull_tree(self, sftp, remote_dir, local_dir, callback, seen, root, links):
+    def _pull_tree(self, sftp, remote_dir, local_dir, callback, seen, root, links,
+                   copy):
         """One round of :meth:`_pull_dir` below *remote_dir*."""
         real = self._real_dir(sftp, remote_dir)
         if real in seen:                    # a link loop, or copied already
             return 0, 0
         seen.add(real)
-        os.makedirs(local_dir, exist_ok=True)
         total, count = 0, 0
-        entries = sorted(sftp.listdir_attr(remote_dir), key=lambda e: e.filename)
+        try:
+            os.makedirs(local_dir, exist_ok=True)
+            entries = sorted(sftp.listdir_attr(remote_dir), key=lambda e: e.filename)
+        except OSError as exc:
+            if local_dir == root:            # the folder itself: there is nothing else
+                raise
+            copy.refuse(exc, remote_dir, folder=True)
+            return 0, 0
         names = self._local_names(entries, remote_dir)
         for entry in entries:
             rpath = posixpath.join(remote_dir, entry.filename)
             lpath = os.path.join(local_dir, names[entry.filename])
             if not self._inside(root, lpath):     # never write outside the target
                 self._emit(logging.WARNING,
-                           f"Skipping {rpath!r}: it would be written outside {root}")
+                           f"Skipping {rpath!r}: it would be written outside "
+                           f"{_folder_copy.shown(root)}")
                 continue
             kind, is_link = self._entry_kind(sftp, entry, rpath)
             if kind is None:
@@ -4419,13 +4470,20 @@ class SSHHandler:
             elif kind == "dir" and is_link:
                 links.append((rpath, lpath))      # the next round
             elif kind == "dir":
-                s, c = self._pull_tree(sftp, rpath, lpath, callback, seen, root, links)
+                s, c = self._pull_tree(sftp, rpath, lpath, callback, seen, root, links,
+                                       copy)
                 total += s
                 count += c
             else:
-                self._emit(logging.INFO, f"PULL {rpath} -> {lpath}")
-                self._get_file(sftp, rpath, lpath, callback)
-                total += os.path.getsize(lpath)
+                self._emit(logging.INFO, f"PULL {rpath} -> {_folder_copy.shown(lpath)}")
+                try:
+                    self._get_file(sftp, rpath, lpath, callback)
+                    size = os.path.getsize(lpath)
+                except OSError as exc:
+                    copy.refuse(exc, rpath)
+                    continue
+                copy.files[lpath] = size
+                total += size
                 count += 1
         return total, count
 
@@ -4447,7 +4505,11 @@ class SSHHandler:
 
     def scp_push(self, local_path: str, remote_path: str, *, recursive: bool = False,
                  callback=None, safe: Optional[bool] = None):
-        """Upload via the SCP protocol (alternative to SFTP push)."""
+        """Upload via the SCP protocol (alternative to SFTP push).
+
+        The target's own scp writes straight into the file: one that is cut off
+        there stays cut off, and an older file of that name is lost. :meth:`push`
+        replaces a file only once the new one is whole."""
         def _do():
             start = time.time()
             try:
@@ -4470,19 +4532,45 @@ class SSHHandler:
         """Download via the SCP protocol (alternative to SFTP pull)."""
         def _do():
             start = time.time()
+            local = os.path.abspath(os.path.expanduser(local_path))
+            name = _safe_local_name(posixpath.basename(remote_path.rstrip("/")) or "_")
+            into = os.path.join(local, name) if os.path.isdir(local) else local
+            # scp writes straight to the place it is given: it gets a folder beside
+            # it, and what is whole is moved. A refused or cut one changes nothing.
+            stage = ""
+            files = {}
             try:
+                os.makedirs(os.path.dirname(into), exist_ok=True)
+                stage = tempfile.mkdtemp(prefix=".shellcentral-scp-", dir=os.path.dirname(into))
+                got = os.path.join(stage, name)
                 with self._scp_client(callback) as scp:
-                    scp.get(remote_path, os.path.expanduser(local_path),
-                            recursive=recursive)
+                    scp.get(remote_path, got, recursive=recursive)
+                for path in ([got] if os.path.isfile(got) else
+                             [os.path.join(folder, n) for folder, _dirs, names in os.walk(got)
+                              for n in names]):
+                    there = into if path == got else os.path.join(
+                        into, os.path.relpath(path, got))
+                    os.makedirs(os.path.dirname(there), exist_ok=True)
+                    _transfer.move_into_place(path, there)
+                    files[there] = os.path.getsize(there)
+                if os.path.isdir(got):
+                    os.makedirs(into, exist_ok=True)         # (an empty folder too)
+                eject = _folder_copy.keep(files)
+            except _transfer.NotPlaced as exc:
+                stage = ""                                   # (the download is kept there)
+                raise SSHTransferError(f"SCP pull {remote_path} -> {local_path} "
+                                       f"failed: {exc}") from exc
             except SSHTransferError:
                 raise
             except Exception as exc:
                 raise SSHTransferError(f"SCP pull {remote_path} -> {local_path} "
                                        f"failed: {exc}") from exc
-            lp = os.path.expanduser(local_path)
-            size = os.path.getsize(lp) if os.path.isfile(lp) else 0
-            return TransferResult(remote_path, local_path, "pull", "scp", size,
-                                  time.time() - start)
+            finally:
+                if stage:
+                    shutil.rmtree(stage, ignore_errors=True)
+            return TransferResult(remote_path, local_path, "pull", "scp",
+                                  sum(files.values()), time.time() - start,
+                                  len(files), eject)
         return self._guard("scp_pull", _do, safe=safe)
 
     # ------------------------------------------------------------------ #

@@ -33,7 +33,7 @@ import threading
 import time
 
 from PySide6.QtCore import (QAbstractAnimation, QEvent, QObject, QPointF, QRect, QRectF,
-                            QSize, Qt, QTimer, QUrl, QVariantAnimation)
+                            QSize, Qt, Signal, QTimer, QUrl, QVariantAnimation)
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar,
                                QPushButton, QToolButton, QVBoxLayout, QWidget)
@@ -492,10 +492,22 @@ class _Card(QFrame):
 class ToastHost(QObject):
     """Owns the toasts of one window; create it once (``MainWindow._toasts``).
 
-    *show_log*: what the cards' "Show log" button does (none without it)."""
+    *show_log*: what the cards' "Show log" button does (none without it).
+
+    A host program hears of everything the cards say: ``told`` (a message:
+    ``toast``: its key, ``kind``, ``text``, ``detail``, ``path``) and ``moved`` (a work under
+    way: ``progress``: its key, ``text``, ``detail``, ``percent``, ``state``, ``can_cancel``). With
+    ``silent`` on, no card shows and the host does it all."""
+
+    told = Signal(dict)
+    moved = Signal(dict)
+    _MOVED_EVERY = 0.2               # s between two ``moved`` of one work
 
     def __init__(self, window, show_log=None):
         super().__init__(window)
+        self._silent = False
+        self._works = {}                 # owner (or message) -> what ``moved`` said last
+        self._said = 0                   # for the ids
         self.window = window
         self.show_log = show_log
         self._activity = None            # the activity card, made on first use
@@ -511,6 +523,54 @@ class ToastHost(QObject):
         self._order = [t for t in self._order if _alive(t)]
         return [t for t in self._order if not t.isHidden()]
 
+    # ---- for a host program ----
+    @property
+    def silent(self) -> bool:
+        return self._silent
+
+    @silent.setter
+    def silent(self, on: bool) -> None:
+        self._silent = bool(on)
+        if self._silent:
+            for card in list(self.toasts):
+                self.dismiss(card, by_user=False)
+
+    def _next_id(self, letter: str) -> str:
+        self._said += 1
+        return f"{letter}{self._said}"
+
+    def _tell(self, kind: str, text: str, detail: str = "", path=None) -> None:
+        self.told.emit({"toast": self._next_id("t"), "kind": _kind(kind), "text": text,
+                        "detail": detail or "", "path": path})
+
+    def _tell_progress(self, key, text, detail, percent, on_cancel) -> None:
+        """``moved`` for the work *key*: its first words at once, then at most one
+        in _MOVED_EVERY s (end_progress always tells the last)."""
+        work, now = self._works.get(key), time.monotonic()
+        fresh = work is None
+        if fresh:
+            work = self._works[key] = {"id": self._next_id("p"), "at": 0.0}
+        work.update(text=text, detail=detail or "", on_cancel=on_cancel,
+                    percent=None if percent is not None and percent < 0 else percent)
+        if fresh or now - work["at"] >= self._MOVED_EVERY:
+            work["at"] = now
+            self._emit_work(work, "running")
+
+    def _emit_work(self, work, state: str) -> None:
+        self.moved.emit({"progress": work["id"], "text": work["text"],
+                         "detail": work["detail"],
+                         "percent": work["percent"], "state": state,
+                         "can_cancel": state == "running" and work["on_cancel"] is not None})
+
+    def cancel(self, work_id: str) -> bool:
+        """Cancel the work with that ``moved`` key, as its Cancel button would."""
+        for work in list(self._works.values()):
+            if work["id"] == work_id and work["on_cancel"] is not None:
+                on_cancel, work["on_cancel"] = work["on_cancel"], None
+                on_cancel()
+                return True
+        return False
+
     def _raise(self, card) -> None:
         if card in self._order:
             self._order.remove(card)
@@ -519,14 +579,17 @@ class ToastHost(QObject):
     # ---- MainWindow.notify ----
     def show(self, text: str, kind: str = "info"):
         """A message for the user: an error in the error card, anything else
-        in the activity card (a warning with Show log)."""
+        in the activity card (a warning with Show log), the lines after the
+        first as its detail."""
         if not text:
             return None
         kind = _kind(kind)
         if kind == "error":
             return self.error(text)
         warn = kind == "warn" and self.show_log is not None
-        return self.activity(text, level=kind, action_text="Show log" if warn else "",
+        text, _, detail = text.partition("\n")
+        return self.activity(text, level=kind, detail=detail,
+                             action_text="Show log" if warn else "",
                              action=self.show_log if warn else None)
 
     # ---- the activity card ----
@@ -598,7 +661,7 @@ class ToastHost(QObject):
         def show_pending():
             pending, card.pending = card.pending, None
             if pending is not None and _alive(self.window):
-                self.activity(**pending)
+                self._show_activity(**pending)
 
         card.hold.timeout.connect(show_pending)
         self._activity = card
@@ -616,7 +679,8 @@ class ToastHost(QObject):
         if progress is None or isinstance(progress, bool):
             return None
         try:
-            return max(0, min(100, int(round(float(progress)))))
+            # (-1: the work goes on, nobody knows how far it is)
+            return max(-1, min(100, int(round(float(progress)))))
         except (TypeError, ValueError, OverflowError):
             return None
 
@@ -636,7 +700,8 @@ class ToastHost(QObject):
         *level*: ``info``, ``ok``, ``warn`` (the badge). *detail*: a muted line
         under it. *progress* (0-100): a thin bar with the percent — called
         again with the same message, only the bar moves (as with
-        :meth:`progress`); under 100 the card stays while updates come.
+        :meth:`progress`); under 100 the card stays while updates come, -1 is
+        a work nobody knows the size of.
         *on_cancel*: a Cancel button that calls it once. *action_text* and
         *action*: a button of the caller's. *owner*: who shows the progress
         (see :meth:`end_progress`). Dismissed (×) while it shows a progress,
@@ -646,6 +711,22 @@ class ToastHost(QObject):
         OK message: that one follows once the hold is over."""
         if not message or not _alive(self.window):
             return None
+        percent = self._percent(progress)
+        if percent is None:
+            self._tell(level, message, detail)
+        else:
+            self._tell_progress(owner if owner is not None else message, message, detail,
+                                percent, on_cancel)
+        if self._silent:
+            return self              # (None: there is no window)
+        return self._show_activity(message, level=level, detail=detail, progress=progress,
+                                   on_cancel=on_cancel, action_text=action_text,
+                                   action=action, duration_ms=duration_ms, owner=owner)
+
+    def _show_activity(self, message: str, *, level: str = "info", detail: str = "",
+                       progress=None, on_cancel=None, action_text: str = "", action=None,
+                       duration_ms=None, owner=None):
+        """:meth:`activity`'s card."""
         level = _kind(level)
         card = self._activity if _alive(self._activity) else self._build_activity()
         now = time.monotonic()
@@ -711,9 +792,11 @@ class ToastHost(QObject):
 
     @staticmethod
     def _set_percent(card, percent: int) -> None:
-        if card.bar.value() != percent:
+        if card.bar.maximum() != (0 if percent < 0 else 100):
+            card.bar.setRange(0, 0 if percent < 0 else 100)
+        if percent >= 0 and card.bar.value() != percent:
             card.bar.setValue(percent)
-        card.percent.setText(f"{percent}%")
+        card.percent.setText(f"{percent}%" if percent >= 0 else "")
 
     def progress(self, percent, *, detail=None, owner=None):
         """Move the activity card's bar to *percent* (and its detail line to
@@ -721,7 +804,12 @@ class ToastHost(QObject):
         shows no progress (none yet, replaced, dismissed) or another *owner*'s."""
         card = self._activity
         percent = self._percent(percent)
-        if not _alive(card) or percent is None:
+        for key, work in self._works.items():
+            if percent is not None and (owner is None or key is owner):
+                self._tell_progress(key, work["text"],
+                                    work["detail"] if detail is None else detail,
+                                    percent, work["on_cancel"])
+        if not _alive(card) or percent is None or self._silent:
             return None
         pending = card.pending
         if pending is not None and pending.get("progress") is not None:
@@ -736,16 +824,20 @@ class ToastHost(QObject):
         if card.isHidden() or card.bar.isHidden():
             return None
         if detail is not None and detail != card.detail_text:
-            return self.activity(**dict(card.kwargs, progress=percent, detail=detail))
+            return self._show_activity(**dict(card.kwargs, progress=percent, detail=detail))
         card.kwargs["progress"] = percent
         self._set_percent(card, percent)
         card.start_countdown(self._timeout(card.level, card.kwargs.get("duration_ms"),
                                            percent))
         return card
 
-    def end_progress(self, owner) -> None:
-        """*owner*'s work is over: its progress (if the activity card still
-        shows it, or holds it for later) goes."""
+    def end_progress(self, owner, state: str = "done") -> None:
+        """*owner*'s work is over (*state*: ``done``, ``failed`` or ``cancelled``):
+        its progress (if the activity card still shows it, or holds it for later)
+        goes."""
+        work = self._works.pop(owner, None)
+        if work is not None:
+            self._emit_work(work, state)
         card = self._activity
         if not _alive(card):
             return
@@ -817,6 +909,9 @@ class ToastHost(QObject):
         if not path or not _alive(self.window):
             return None
         what = (what or "file").strip()
+        self._tell("ok", f"{what[:1].upper()}{what[1:]} saved", os.path.basename(path), path)
+        if self._silent:
+            return self
         card = _Card(self, "savedToast", "ok")
         card.show_line = True
         card.path = path
@@ -903,6 +998,9 @@ class ToastHost(QObject):
         Errors arriving while it is up update it and count."""
         if not message or not _alive(self.window):
             return None
+        self._tell("error", message)
+        if self._silent:
+            return self
         card = self._error if _alive(self._error) else self._build_error()
         appearing = card.isHidden()
         card.count = 1 if appearing else card.count + 1
@@ -1128,11 +1226,11 @@ def activity_progress(widget, percent, *, detail=None, owner=None):
     return host.progress(percent, detail=detail, owner=owner) if host is not None else None
 
 
-def end_progress(widget, owner) -> None:
+def end_progress(widget, owner, state: str = "done") -> None:
     """:meth:`ToastHost.end_progress` in *widget*'s window."""
     host = host_of(widget)
     if host is not None:
-        host.end_progress(owner)
+        host.end_progress(owner, state)
 
 
 def error_toast(widget, message: str, **options):

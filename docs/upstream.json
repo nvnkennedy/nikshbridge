@@ -88,6 +88,7 @@
       ["adbcentral/gui/report_dialog.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/quick_commands.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/busy.py", "nikshbridge/adb/gui/"],
+      ["adbcentral/gui/notices.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/qtutil.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/flowlayout.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/adb_path.py", "nikshbridge/adb/gui/"],
@@ -191,7 +192,7 @@
   },
   "shellcentral": {
     "repo": "nvnkennedy/shellcentral",
-    "commit": "ea4724dab5d255751fd1de30509011996d099033",
+    "commit": "2e59f4a887067428590e932f9292f3ab411b55f7",
     "version": "v1.3.0",
     "words": [
       ["Shell Central", "NikShBridge"],

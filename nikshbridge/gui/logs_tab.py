@@ -266,7 +266,7 @@ class _LogThread(QThread):
 
 class LogsTab(QWidget):
     title = "Logs"
-    _save_done = Signal(str)            # status text, from the save worker
+    _save_done = Signal(str, str)       # status text, the file ("": not saved); from the worker
     _find_done = Signal(int, int)       # search id, matches: from the find worker
     _target_known = Signal(object)      # a LogTarget that has its answer
 
@@ -326,7 +326,7 @@ class LogsTab(QWidget):
 
         self.statusrow = QLabel("○ stopped")
         self._count = 0
-        self._save_done.connect(self._show_note)
+        self._save_done.connect(self._on_saved)
         self._save_gate = qtutil.SignalGate(self._save_done)
         # while a note (a Save result) is up, the automatic status updates wait
         self._note_timer = QTimer(self); self._note_timer.setSingleShot(True)
@@ -844,13 +844,23 @@ class LogsTab(QWidget):
                     log_export.export(path, fmt, items(),
                                       log_export.Page("#cfe3f7", "#000000", "Consolas", 10))
                     count = len(counted)
-                gate.emit(f"saved {count} lines to {path}")
+                gate.emit(f"saved {count} lines to {path}", path)
             except OSError as exc:
-                gate.emit(f"⚠ could not save: {exc}")
+                gate.emit(f"⚠ could not save: {exc}", "")
 
         worker = threading.Thread(target=work, name="logs-save", daemon=True)
         worker.start()
         return worker
+
+    def _on_saved(self, note: str, path: str) -> None:
+        """The save is over: the card with Open and Show in folder (as the
+        terminal's Save output), or the error; the status row has it too."""
+        from . import toast
+        self._show_note(note)
+        if path:
+            toast.saved_toast(self, path, "Log")
+        else:
+            toast.error_toast(self, note.lstrip("⚠ "), title="Save log", action_text="")
 
     def end_stream(self) -> list:
         """Stop what runs on this connection. Returns an Event for each worker

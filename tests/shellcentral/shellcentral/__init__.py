@@ -6,7 +6,7 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 import alias  # noqa: E402
 
-_ENGINE = {"_logging", "_transfer", "config", "core", "credentials", "exceptions", "ftp", "pool", "serial_handler", "tunnel",
+_ENGINE = {"_folder_copy", "_logging", "_refused", "_transfer", "config", "core", "credentials", "exceptions", "ftp", "pool", "serial_handler", "tunnel",
            "winrm_bootstrap"}
 _KIND = {"session_widgets", "ssh_setup", "log_sources", "tab_completion"}
 

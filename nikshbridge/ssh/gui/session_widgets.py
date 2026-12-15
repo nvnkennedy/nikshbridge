@@ -432,6 +432,7 @@ class SshSessionWidget(StripPage):
         self._ls_linux = False             # the target's kernel is Linux (a long line fits)
         self._line_echo = b""              # how the start line's echo begins
         self._ls_input_seen = False        # typed or sent since this connection opened
+        self._home_said = False            # the missing home folder is in the log
         self._start_noise = 0              # bytes of the first output still looked at
         self._late_echo = None             # (echo, until, dropping, budget): _drop_late_echo
         self._line_len = 0                 # the start line's length
@@ -578,8 +579,12 @@ class SshSessionWidget(StripPage):
         if found is None:
             return data
         self._start_noise = 0            # (once per connection)
-        said = found.group().decode("utf-8", "replace").strip()
-        self.log.emit(f"[INFO] {self.session.get('name', '')}: the server said: {said}")
+        if not self._home_said:          # (once per session: it comes at every connect)
+            self._home_said = True
+            said = found.group().decode("utf-8", "replace").strip()
+            home = said[len("Could not chdir to home directory "):].split(":")[0]
+            self.log.emit(f"[INFO] {self.session.get('name', '')}: the user has no home "
+                          f"folder there ({home}); normal on many embedded targets")
         return data[:found.start()] + data[found.end():]
 
     def _show_held_output(self):
@@ -955,6 +960,7 @@ class SshSessionWidget(StripPage):
             return
         if not _TERMINAL_REPLY.fullmatch(data):
             self._ls_input_seen = True       # typed: the start line is not typed now
+            self.term.user_sent(data)
         if self._tabs is not None:
             self._tabs.sent(data)
         if data == b"\x03":
@@ -1483,6 +1489,8 @@ class SerialSessionWidget(StripPage):
         writer = self._writer
         if writer is None:
             return
+        if not _TERMINAL_REPLY.fullmatch(data):
+            self.term.user_sent(data)
         if data == b"\x03":
             writer.interrupt(data)
         else:

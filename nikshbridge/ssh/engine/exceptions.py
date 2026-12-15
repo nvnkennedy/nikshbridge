@@ -63,7 +63,13 @@ class SSHCommandError(SSHError):
 
 
 class SSHTransferError(SSHError):
-    """An SFTP/SCP upload or download failed."""
+    """An SFTP/SCP upload or download failed.
+
+    After a folder that was copied in part, ``copied`` is the number of files that
+    arrived and ``refused`` ``{file in the folder: why}``."""
+
+    copied = 0
+    refused: dict = {}
 
 
 class SSHNotConnectedError(SSHError):

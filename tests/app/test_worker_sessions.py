@@ -62,6 +62,53 @@ def test_the_files_page_lists_and_sends(session, gui, ssh_server, tmp_path):
     assert gui(lambda: (ssh_server.root / "sent.bin").exists() and (ssh_server.root / "sent.bin").stat().st_size == 100_000)
 
 
+def test_a_folder_goes_on_after_a_refused_file_both_ways(session, gui, ssh_server, tmp_path, monkeypatch):
+    """The copy runs in the window's process, what reads and writes on the target in the worker's: reasons, sizes and long paths pass."""
+    import sshserver
+    was = sshserver.StubSFTP.open
+    monkeypatch.setattr(sshserver.StubSFTP, "open", lambda self, path, flags, attr: sshserver.paramiko.SFTP_PERMISSION_DENIED
+                        if "secret" in path else was(self, path, flags, attr))
+    inside = {"a.txt": b"a" * 70_000, "secret.txt": b"s", "sub/z.txt": b"z"}
+    for top in (ssh_server.root / "log", tmp_path / "mine"):
+        for name, data in inside.items():
+            (top / name).parent.mkdir(parents=True, exist_ok=True)
+            (top / name).write_bytes(data)
+    widget = session()
+    assert gui(lambda: hasattr(widget.sftp_page, "remote")), session.log
+    widget.inner.setCurrentWidget(widget.sftp_page)
+    remote, said = widget.sftp_page.remote, []
+    remote.notify.connect(lambda text, kind: said.append((text, kind)))
+    assert gui(lambda: "log" in names(remote))
+    here = tmp_path
+    while len(str(here)) < 280:                     # (longer than Windows' old limit)
+        here = here / ("a_long_folder_name_" + "x" * 30)
+    assert remote.queue_download("/log", str(here), True)
+    assert gui(lambda: said), session.log
+    assert said[0] == ("2 of 3 files copied\nlog: not secret.txt: the target does not allow reading it", "warn")
+    found = "\\\\?\\" + str(here) if os.name == "nt" else str(here)
+    assert open(os.path.join(found, "a.txt"), "rb").read() == inside["a.txt"] and os.path.isfile(os.path.join(found, "sub", "z.txt"))
+    remote.queue_upload(str(tmp_path / "mine"), "/back")
+    assert gui(lambda: len(said) > 1), session.log
+    assert said[1][0].startswith("2 of 3 files copied\nback: not secret.txt: ") and said[1][1] == "warn", said
+    assert (ssh_server.root / "back" / "a.txt").read_bytes() == inside["a.txt"] and not (ssh_server.root / "back" / "secret.txt").exists()
+    import shutil
+    shutil.rmtree("\\\\?\\" + str(tmp_path) if os.name == "nt" else str(tmp_path), ignore_errors=True)
+
+
+def test_shared_memory_is_written_in_place_and_said(session, gui, ssh_server, tmp_path, monkeypatch):
+    import sshserver
+    (ssh_server.root / "shm").mkdir()
+    monkeypatch.setattr(sshserver.StubSFTP, "canonicalize", lambda self, path: "/dev/shmem" + path[4:] if path.startswith("/shm") else path)
+    widget = session()
+    assert gui(lambda: hasattr(widget.sftp_page, "remote")), session.log
+    widget.inner.setCurrentWidget(widget.sftp_page)
+    (tmp_path / "x.bin").write_bytes(b"x" * 5000)
+    widget.sftp_page.remote.queue_upload(str(tmp_path / "x.bin"), "/shm/x.bin")
+    there = ssh_server.root / "shm" / "x.bin"
+    assert gui(lambda: there.exists() and there.stat().st_size == 5000), session.log
+    assert "posix_rename" not in ssh_server.server.rename_calls and "rename" not in ssh_server.server.rename_calls
+
+
 def names(pane):
     tree = next(getattr(pane, n) for n in ("tree", "table", "view") if hasattr(pane, n))
     model = tree.model()
