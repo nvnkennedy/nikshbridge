@@ -296,6 +296,19 @@ def _arrow_image(name: str) -> str:
 _PNGS_WRITTEN: set = set()
 
 
+def _step_image(name: str, up: bool) -> str:
+    """The arrow of a number field's step button, up or down, in the theme's text colour (see _png)."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPolygonF
+
+    def draw(painter, side):
+        unit = side / 16
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(THEMES[name]["text"]))
+        painter.drawPolygon(QPolygonF([QPointF(x * unit, (16 - y if up else y) * unit) for x, y in ((2.5, 5), (13.5, 5), (8, 11.5))]))
+    return _png(f"step-{'up' if up else 'down'}-{name}.png", draw)
+
+
 def _mix(a: str, b: str, amount: float) -> str:
     """Colour *a* moved *amount* (0..1) of the way to colour *b*."""
     from PySide6.QtGui import QColor
@@ -697,6 +710,14 @@ def stylesheet(name: str = "dark") -> str:
         width: 24px; border-left: 1px solid {c['border']};
         border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
     QComboBox::drop-down:hover {{ background: {c['raised']}; }}
+    QSpinBox {{ padding-right: 28px; }}
+    QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 23px;
+        border: none; border-left: 1px solid {c['border']}; background: transparent; }}
+    QSpinBox::up-button {{ subcontrol-position: top right; margin: 1px 1px 0 0; border-top-right-radius: 6px; }}
+    QSpinBox::down-button {{ subcontrol-position: bottom right; margin: 0 1px 1px 0; border-bottom-right-radius: 6px; }}
+    QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {c['raised']}; }}
+    QSpinBox::up-arrow {{ {_image_rule(_step_image(name, True))} width: 10px; height: 10px; }}
+    QSpinBox::down-arrow {{ {_image_rule(_step_image(name, False))} width: 10px; height: 10px; }}
     QComboBox::down-arrow {{ {_image_rule(arrow)} width: 13px; height: 13px; }}
     QComboBox QAbstractItemView, QListView {{
         background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']};

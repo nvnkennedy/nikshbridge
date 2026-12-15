@@ -100,7 +100,7 @@ class SettingsPage(QWidget):
         form.addRow("Output kept", history)
         self._fields["history_limit_mb"] = history.value
         tick(form, "phone_page_on_head_units", "Phone page for head units, too")
-        column.addWidget(_hint("They apply to screens, logs and terminals opened from now on."))
+        column.addWidget(_hint("Renderer and sound reach a screen that runs; the rest applies to pages opened from now on."))
         self._before = {key: read() for key, read in self._fields.items()}
 
     def _browse(self, field, tool):
