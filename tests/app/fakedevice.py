@@ -279,8 +279,13 @@ class FakeDevice:
     def calls(self, verb=None) -> list:
         found = []
         for path in sorted(glob.glob(os.path.join(self.folder, "calls", "*.json"))):
-            with open(path, encoding="utf-8") as fh:
-                found.append(json.load(fh))
+            for _ in range(100):
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        found.append(json.load(fh))
+                    break
+                except (PermissionError, ValueError):    # (its adb writes it this moment)
+                    time.sleep(0.02)
         return [c for c in found if verb is None or (c["args"] and c["args"][0] == verb)]
 
     def shells(self) -> list:
