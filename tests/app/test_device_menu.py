@@ -498,3 +498,91 @@ def test_the_devices_of_another_pc_can_be_chosen(qapp, monkeypatch):  # noqa: F8
     wait(qapp, lambda: "does not answer" in form.hint.text(), form.hint.text())
     form.end()
     form.deleteLater()
+
+
+def test_stop_never_ends_what_was_started_after_it(window, qapp, monkeypatch):  # noqa: F811
+    page = window.open_device(SERIAL).term_page
+    wait(qapp, page.at_prompt, "no prompt")
+    monkeypatch.setattr(type(page), "STOPS_WITHIN_MS", 300)
+    page._folder = "/data"
+    shell = page.shell
+    page.interrupt()
+    page._send(b"sleep 2")                    # (typed after Stop: the cursor is not at the prompt any more)
+    spin(qapp, seconds=0.8)
+    assert page.shell is shell
+
+
+def test_a_devices_address_stays_when_another_device_shows_up():
+    from nikshbridge.kinds.forms import AdbForm
+    usb = [("USB1", "Phone", "device", "USB")]
+    saved, pairing = AdbForm(), AdbForm()
+    saved.load({"type": "adb", "serial": "", "host": "192.168.1.9", "port": 41000})
+    saved.show_devices(usb)
+    assert (saved.values()["serial"], saved.values()["host"], saved.values()["port"]) == ("", "192.168.1.9", 41000)
+    pairing.ask_to_pair("192.168.1.9:37001")
+    pairing.show_devices([])
+    pairing.show_devices(usb)
+    assert pairing.device.currentData()[0] == pairing._PAIR
+    for made in (saved, pairing):
+        made.deleteLater()
+
+
+def test_enter_runs_the_line_after_copy_and_paste(window, qapp, monkeypatch):  # noqa: F811
+    from PySide6.QtTest import QTest
+    term = window.open_device(SERIAL).term
+    sent = []
+    monkeypatch.setattr(term, "_send", sent.append)
+    term._sel = ((0, 0), (0, 3))
+    term.copy_selection()                     # (the test's own clipboard: there is no real window)
+    assert term._sel is None
+    term._sel = ((0, 0), (0, 3))
+    term.paste_text("ls")
+    QTest.keyClick(term, Qt.Key_Return)
+    assert sent[-1] == b"\r"
+
+
+def test_each_old_port_is_tried_once(window, qapp, monkeypatch):  # noqa: F811
+    from nikshbridge.adb.gui import devices
+    opened = []
+    page = type("Page", (), {"session": {"name": "x", "type": "adb", "host": "192.168.1.9", "port": 1}})()
+    monkeypatch.setattr(devices, "discover", lambda: [{"service": "connect", "host": "192.168.1.9", "port": p} for p in (1, 2)])
+    with monkeypatch.context() as here:
+        here.setattr(window, "_all_sessions", lambda: [page])
+        here.setattr(window, "_close_session_widget", lambda w: None)
+        here.setattr(window, "open_session_config", lambda s: opened.append(s["port"]) or page.session.update(port=s["port"]))
+        for _ in range(3):
+            window.device_actions().look_for_new_port(page)
+            spin(qapp, seconds=0.3)
+    assert opened == [2]
+
+
+def test_a_saved_device_added_again_keeps_its_pin_and_commands(window, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from nikshbridge.gui import main_window
+    window.store.save({"name": "Car", "type": "adb", "serial": SERIAL, "quick_cmds": "df", "pinned": True, "first_page": "Remote"})
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: QDialog.Accepted)
+    monkeypatch.setattr(main_window.SessionDialog, "result_session", lambda dlg: {
+        "name": "Other", "type": "adb", "serial": SERIAL, "host": "", "quick_cmds": "", "pinned": False, "first_page": "Terminal"})
+    window.new_session(connect=False)
+    assert window.store.names() == ["Car"]
+    assert {k: window.store.get("Car")[k] for k in ("quick_cmds", "pinned", "first_page")} == {"quick_cmds": "df", "pinned": True, "first_page": "Remote"}
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+
+
+def test_an_ipv6_device_is_known_again():
+    from nikshbridge.gui.main_window import _is_device
+    assert _is_device({"type": "adb", "host": "fe80::1", "port": 5555}, "[fe80::1]:5555")
+
+
+def test_the_windows_workers_are_kept_until_they_end(window, qapp):  # noqa: F811
+    import threading
+
+    from nikshbridge.gui import qtutil
+    go_on, done = threading.Event(), []
+    qtutil.run_job(window._jobs, lambda: go_on.wait(10), on_done=done.append)
+    window.close()
+    assert not qtutil.wait_parked(0.1)
+    go_on.set()
+    assert qtutil.wait_parked(10) and not done

@@ -372,6 +372,9 @@ def apply(changes: dict, persist: bool = True, *, window=None) -> dict:
             window.set_compact_layout(host_layout, save=False)
         if "compact_ribbon" in plain:
             window.set_compact_layout(plain["compact_ribbon"], save=False)
+        if "parts" in plain:
+            window._follow_parts()
+            window.refresh_sessions()
         if "sessions_layout" in plain:
             window.apply_sessions_layout()
         if "sessions_shown" in plain:

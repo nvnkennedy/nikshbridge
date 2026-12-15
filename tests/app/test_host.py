@@ -194,3 +194,32 @@ def test_the_window_in_a_host_is_kept_free_of_it(widget, monkeypatch):
     started = []
     monkeypatch.setattr(window_ties, "start", lambda window: started.append((window, embedding.active().parent, embedding.hosting())) or "ties")
     assert control._keep_free(widget, 4711, "child") == "ties" and started == [(widget, 4711, "child")]
+
+
+def test_a_part_switched_off_by_the_host_is_gone_from_the_window(widget, device, gui):
+    from fakedevice import SERIAL
+    before = widget.settings()["parts"]
+    widget.follow_devices()
+    try:
+        assert widget.apply_settings({"parts": ["ssh"]}, persist=False)["ok"]
+        assert widget._win._devices is None and not widget._win._act_kinds["adb"].isVisible()
+        with pytest.raises(RuntimeError):
+            widget.open_device(SERIAL)
+    finally:
+        widget.apply_settings({"parts": before}, persist=False)
+    assert widget._win._act_kinds["adb"].isVisible()
+
+
+def test_a_recording_is_saved_before_the_process_is_ended_for_sure(monkeypatch):
+    import time
+
+    from nikshbridge.gui import control
+    ended = []
+    monkeypatch.setattr(control.qtutil, "end_now", ended.append)
+    control._saving.set()
+    control._end_for_sure(0.05)
+    time.sleep(0.7)
+    assert not ended
+    control._saving.clear()
+    time.sleep(0.8)
+    assert ended == [control._EXIT_STUCK]

@@ -7,8 +7,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
 
 from . import host, looks, settings
 from .scrollback import Scrollback
+from .settings_fields import LOG_FORMATS
 
-_LOG_FORMATS = ("threadtime", "time", "brief", "tag", "process", "long", "raw")
 
 
 def _hint(text):
@@ -86,7 +86,7 @@ class SettingsPage(QWidget):
 
         form = group("Logs and terminal")
         logs = QComboBox()
-        logs.addItems(_LOG_FORMATS)
+        logs.addItems(LOG_FORMATS)
         logs.setCurrentText(now["logcat_format"])
         form.addRow("Logcat format", logs)
         self._fields["logcat_format"] = logs.currentText

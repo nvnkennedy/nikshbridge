@@ -160,6 +160,7 @@ class DeviceActions(QObject):
         self._screens = None
         self._cancel = threading.Event()
         self._running = self._searching = False
+        self._ports_tried = {}
         self.said.connect(self._line)
         self._updates = QTimer(self)             # adb and scrcpy at their newest releases: asked every hour, done once a day
         self._updates.setInterval(3600_000)
@@ -258,9 +259,11 @@ class DeviceActions(QObject):
     def look_for_new_port(self, page) -> None:
         """*page*'s device does not answer at its address: Wireless debugging may be on another port now. Looked for once, then opened there."""
         host, port, window = page.session.get("host"), int(page.session.get("port") or 5555), self._window
+        tried = self._ports_tried.setdefault(host, set())        # (adb can list old ports: each is tried once, until one works)
+        tried.add(port)
 
         def found(entries):
-            new = next((e for e in entries if e.get("service") == "connect" and e.get("host") == host and int(e["port"]) != port), None)
+            new = next((e for e in entries if e.get("service") == "connect" and e.get("host") == host and int(e["port"]) not in tried), None)
             if new is None or page not in window._all_sessions():
                 return
             name = window.device_has_new_port(host, new["port"])
@@ -268,6 +271,9 @@ class DeviceActions(QObject):
             window._close_session_widget(page)
             window.open_session_config(session)
         qtutil.run_job(window._jobs, devices.discover, on_done=found)
+
+    def port_works(self, host: str) -> None:
+        self._ports_tried.pop(host, None)
 
     def pair(self, address: str = "") -> None:
         self._window.new_session(prefer_type="adb", prefill_pairing=address if isinstance(address, str) else "")

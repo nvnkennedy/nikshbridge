@@ -422,11 +422,15 @@ class ShellPage(QWidget):
             signalled = not shell.write_ready() and shell.signal_interrupt()
             writer.interrupt(lambda: shell.send_interrupt(signalled))
         else:
+            self._typed_since_stop = True
             writer.send(data)
+
+    _typed_since_stop = True
 
     def interrupt(self) -> None:
         """Stop: Ctrl+C, and what is not on the screen yet of a flood is dropped."""
         self._send(b"\x03")
+        self._typed_since_stop = False
         if self.reader is not None:
             self.reader.flush()
         self.term.setFocus()
@@ -437,7 +441,10 @@ class ShellPage(QWidget):
     STOPS_WITHIN_MS = 4000
 
     def _stop_for_sure(self, shell) -> None:
-        """What ran did not take the Ctrl+C: a fresh shell, in the folder the last prompt named."""
+        """What ran did not take the Ctrl+C: a fresh shell, in the folder the last prompt named. Not once something was typed (whatever runs
+        now is new), nor in a shell whose prompt nobody here knows."""
+        if self._typed_since_stop or not self._folder:
+            return
         if shell is not self.shell or self._paused or not self.live or self.at_prompt() or self.term.screen.in_alt_screen:
             return
         self._say("it did not end on Ctrl+C: a fresh shell opens", "33")

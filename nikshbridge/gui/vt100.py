@@ -1265,6 +1265,8 @@ class Vt100Terminal(QWidget):
             text = "\n".join(self.screen.row_text(first + y).rstrip()
                              for y in range(self.rows)).rstrip("\n")
         QApplication.clipboard().setText(text)
+        if self.enter_copies:
+            self.clear_selection()       # (Enter is the line's again)
 
     def paste_clipboard(self):
         self.paste_text(QApplication.clipboard().text())
@@ -1279,6 +1281,8 @@ class Vt100Terminal(QWidget):
             # without bracketed paste the shell runs each line as it arrives
             if not self._confirm_multiline(text):
                 return
+        if self.enter_copies:
+            self.clear_selection()
         payload = text.replace("\n", "\r")
         if bracketed:
             # the program asked for pasted text to be marked, so it is inserted

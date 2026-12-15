@@ -677,9 +677,11 @@ class MainWindow(QMainWindow):
         """An opened device that answers joins the saved ones (Settings › ADB): there when it is unplugged, too."""
         from ..adb.gui import settings as adb_settings
         session = page.session
+        if session.get("host"):
+            self.device_actions().port_works(session["host"])
         if self.embedded or not session.get("unsaved") or not adb_settings.get("auto_save_targets"):
             return
-        serial = session.get("serial") or (f"{session['host']}:{session.get('port') or 5555}" if session.get("host") else "")
+        serial = session.get("serial") or (_address(session) if session.get("host") else "")
         if not serial or any(_is_device(s, serial) for s in self.store.sessions):
             return
         saved = {k: v for k, v in session.items() if k != "unsaved"}
@@ -736,7 +738,7 @@ class MainWindow(QMainWindow):
         """Connected: adb's devices without an open session. Recent: opened lately, not saved, not open."""
         from . import carry
         sessions = [getattr(w, "session", None) or {} for w in self._all_sessions()]
-        busy = {s.get("serial") or (f"{s['host']}:{s.get('port') or 5555}" if s.get("host") else "") for s in sessions if s.get("type") == "adb"}
+        busy = {s.get("serial") or (_address(s) if s.get("host") else "") for s in sessions if s.get("type") == "adb"}
         watch = getattr(self, "_devices", None)
         # (one that is saved says it in its saved row)
         found = [d for d in watch.devices() if d.serial not in busy
@@ -814,6 +816,8 @@ class MainWindow(QMainWindow):
         self._act_ssh_server.setVisible("ssh" in shown)
         if self._follows_devices:
             self.watch_devices("adb" in shown)
+        elif "adb" not in shown:
+            self.watch_devices(False)        # (a host's window follows them from the first device on)
 
     _follows_devices = False         # the program's window does (gui.app); one in a host, or in a test, when it is told to
 
@@ -2175,6 +2179,9 @@ class MainWindow(QMainWindow):
                     s["name"] = self.store.same_device(s)["name"]
                 else:
                     s["name"] = there["name"]
+            if there is not None:                # what the dialog left as it comes keeps what the saved one has: its pin, icon, commands
+                kept = {k: v for k, v in s.items() if v not in ("", None, False, [], {}) and (k, v) != ("first_page", "Terminal")}
+                s = dict(there, **kept)
             elif self.store.exists(s["name"]):
                 # saving used to replace the existing session without a word
                 # (the auto-derived name user@host collides easily)
@@ -2905,6 +2912,7 @@ class MainWindow(QMainWindow):
         """Workers this window started must not be destroyed while running, and
         its polling timer must not outlive the window."""
         self.watch_devices(False)
+        qtutil.close_jobs(self._jobs)
         for thread in list(getattr(self, "_remote_installs", ())) + [
                 getattr(self, "_update_thread", None)]:
             qtutil.park_thread(thread)
@@ -2950,7 +2958,7 @@ class MainWindow(QMainWindow):
                     w.close_session()
             except Exception:
                 pass
-        self.watch_devices(False)
+        self.stop_background_work()
         if "nikshbridge.adb.gui.session" in sys.modules:
             from ..adb.gui.session import finish
             finish(self)                    # recordings on their way here, and adb's server if the settings say so
@@ -2970,12 +2978,18 @@ class MainWindow(QMainWindow):
             pass
 
 
+def _address(session) -> str:
+    """A network device's address as adb lists it."""
+    host, port = session["host"], session.get("port") or 5555
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
 def _is_device(session, serial) -> bool:
     """Whether the ADB session *session* is the device adb lists here as *serial* (its serial number, or its address)."""
     if session.get("type") != "adb" or session.get("server_host") or not serial:
         return False
     if session.get("host"):
-        return serial == f"{session['host']}:{session.get('port') or 5555}"
+        return serial == _address(session)
     return session.get("serial") == serial
 
 

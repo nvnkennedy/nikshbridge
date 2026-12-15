@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import sys
+import time
 import traceback
 import weakref
 from typing import Dict, List, Optional, Sequence, Union
@@ -55,11 +56,30 @@ _hooked_app = None
 _teardowns_waited = False
 
 
+def _finish_devices(windows, limit: float = 20.0) -> None:
+    """A host that quits with a widget in it: recordings on their way to this PC are saved (*limit* seconds at most, no dialog: the
+    host's own windows are gone), and adb's server ends if the settings say so."""
+    panels = sys.modules.get("nikshbridge.adb.gui.mirror_panel")
+    if panels is None or not windows:
+        return
+    deadline = time.monotonic() + limit
+    for window in windows:
+        try:
+            while panels._recordings_being_saved(window) and time.monotonic() < deadline:
+                QCoreApplication.processEvents()
+                time.sleep(0.02)
+        except RuntimeError:             # (the host has deleted it)
+            pass
+    from ..adb.gui import devices
+    devices.finish()
+
+
 def _shutdown_all() -> None:
     """The application is quitting (a child widget never gets a closeEvent)."""
     live = list(_LIVE.values())
     for widget in live:
         widget.shutdown()
+    _finish_devices([widget._win for widget in live])
     if live or not _teardowns_waited:
         qtutil.wait_for_teardowns(_QUIT_WAIT)
     # The host's process ends after this, and PySide6's teardown then destroys
@@ -480,7 +500,11 @@ class NikShBridgeWidget(QWidget):
                     server_port: int = 5037, first_page: str = "Terminal", name: Optional[str] = None,
                     quick_commands: Sequence[str] = ()) -> EmbeddedSession:
         """Open a phone or head unit over ADB (not saved): by its *serial*, or by *host* and *port* over the network; with neither, the only
-        device there is. *server_host*: another PC that shares its devices. *first_page*: "Terminal", or "Remote" for its screen."""
+        device there is. *server_host*: another PC that shares its devices. *first_page*: "Terminal", or "Remote" for its screen.
+        RuntimeError while the ADB part is switched off."""
+        from .. import kinds
+        if "adb" not in kinds.parts_on():
+            raise RuntimeError("the ADB part is switched off (the setting \"parts\")")
         return self._open(_device_description(serial, host=host, port=port, server_host=server_host, server_port=server_port,
                                               first_page=first_page, name=name, quick_commands=quick_commands))
 
@@ -682,7 +706,8 @@ class NikShBridgeWidget(QWidget):
             self._news.told.connect(lambda event, facts, page: self._tell(
                 event, dict(facts, session=self._sessions.get(page)) if event.startswith("screen") else facts))
         self._news.start()
-        if self._followed is None:
+        from .. import kinds
+        if self._followed is None and "adb" in kinds.parts_on():
             self.follow_devices()
 
     def _tell(self, event: str, facts: dict) -> None:

@@ -36,6 +36,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import traceback
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
@@ -67,6 +68,8 @@ FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessio
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
             "toasts", "devices", "pages", "screens", "busy")
 _END_LIMIT = 15.0               # s the way out may take on top of the host's wait
+_SAVE_LIMIT = 600.0             # s a recording may take to be saved on top of that
+_saving = threading.Event()      # ... while one is
 _EXIT_STUCK = 70                # the exit code when it took longer
 # what a host may still ask once NikShBridge has shut down; the rest is refused (it
 # used to be answered ok, then silently dropped)
@@ -856,10 +859,13 @@ def end_process(widget: NikShBridgeWidget, wait: float = _QUIT_WAIT) -> None:
     widget.shutdown(wait=wait)
     if window is not None and "nikshbridge.adb.gui.session" in sys.modules:
         from ..adb.gui.session import finish
+        _saving.set()
         try:
             finish(window)           # recordings on their way to this PC, and adb's server if the settings say so
         except RuntimeError:         # (the host has deleted the window)
             pass
+        finally:
+            _saving.clear()
     embed_mod._quit_wait_done()
     if isinstance(native, NativeParent):
         QApplication.exit(0)         # (quit() closes every window first: see put_away)
@@ -871,7 +877,12 @@ def _end_for_sure(after: float, unless=lambda: False) -> None:
     """End this process in *after* seconds, if it has not ended by then (or *unless*
     says that something else sees to it): nothing a stuck thread or a host that
     does not answer does leaves it behind."""
-    timer = threading.Timer(after, lambda: unless() or qtutil.end_now(_EXIT_STUCK))
+    def end():
+        limit = time.monotonic() + _SAVE_LIMIT
+        while _saving.is_set() and time.monotonic() < limit:     # (a recording on its way to this PC, which has limits of its own)
+            time.sleep(0.5)
+        unless() or qtutil.end_now(_EXIT_STUCK)
+    timer = threading.Timer(after, end)
     timer.daemon = True
     timer.start()
 

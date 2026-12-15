@@ -153,7 +153,10 @@ class AdbForm(QGroupBox):
         for field, key in self._RECENT:
             text = getattr(self, field).text().strip()
             if text and getattr(self, field).isVisibleTo(self):
-                settings.update({key: [text, *[x for x in settings.get(key) or [] if x != text]][:10]})
+                try:
+                    settings.update({key: [text, *[x for x in settings.get(key) or [] if x != text]][:10]})
+                except OSError:
+                    pass                         # (settings that cannot be written: only not offered the next time)
 
     # ---- the devices on this PC ----
     def watch(self):
@@ -221,7 +224,8 @@ class AdbForm(QGroupBox):
                 keep = None
                 while self.device.count() > self._FIXED:
                     self.device.removeItem(0)
-        chosen = keep and keep[0] == "device" or self.device.count() > self._FIXED
+        # the address row is where the form starts: a device takes its place until somebody chose it, or typed or brought an address
+        chosen = keep is not None and (keep[0] != self._ADDRESS or bool(self.address.text().strip()) or self.device.count() > self._FIXED)
         devices = list(devices)
         if keep and keep[0] == "device" and keep[1] not in [d[0] for d in devices]:
             # the one chosen stays chosen while it is not there: never another device in its place
@@ -234,7 +238,7 @@ class AdbForm(QGroupBox):
             words = f"{name or serial} · {how}" if state == "device" else f"{name or serial} · {state}"
             self.device.insertItem(at, words, ("device", serial))
         index = next((i for i in range(self.device.count()) if self.device.itemData(i) == keep), 0)
-        self.device.setCurrentIndex(index if chosen or keep == (self._ANY, "") else 0 if devices else 1)
+        self.device.setCurrentIndex(index if chosen else 0 if devices else 1)
         self.device.blockSignals(False)
         self._sync()
 

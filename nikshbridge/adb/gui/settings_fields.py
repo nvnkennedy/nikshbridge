@@ -8,6 +8,7 @@ from . import settings
 NOT_SETTINGS = ("recent_network_hosts", "recent_remote_hosts", "deploy_user", "deploy_remember")
 _PIN = "This copy runs even while a newer release is on the PC."
 HISTORY_MB = 1024
+LOG_FORMATS = ("threadtime", "time", "brief", "tag", "process", "long", "raw")
 
 
 def sections(field) -> list:
@@ -40,7 +41,7 @@ def sections(field) -> list:
             f("max_live_screens", "Screens at once", "int", "One more pauses a screen nobody sees.", minimum=1, maximum=12, step=1),
             f("lighter_screens", "Lighter video from the third screen on", "bool")]},
         {"key": "adb_pages", "title": "Pages of a device", "help": "They apply to pages opened from now on.", "fields": [
-            f("logcat_format", "Logcat format", "choice", choices=choices(*((n, n) for n in ("threadtime", "time", "brief", "long", "tag")))),
+            f("logcat_format", "Logcat format", "choice", choices=choices(*((n, n) for n in LOG_FORMATS))),
             f("terminal_quick_row", "One-click commands above the terminal", "bool"),
             f("terminal_quick_commands", "One-click commands", "list", "The buttons, in their order.", list_fields=quick),
             f("history_limit_mb", "Output kept per terminal", "int", "For Save and Copy all. 0: no limit.", minimum=0, maximum=1_048_576, step=64,
