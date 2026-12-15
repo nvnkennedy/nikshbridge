@@ -622,7 +622,8 @@ Action names:
 | Name | Command |
 |---|---|
 | `session` | New session dialog (SSH picked) |
-| `local` | Local terminal |
+| `local`, `local_cmd` | PowerShell, Command Prompt in a tab (`local` alone, your shell, elsewhere than on Windows) |
+| `local_admin`, `local_cmd_admin` | The same as administrator, in a window of their own; Windows asks first. Not there when the program has those rights already |
 | `sftp` | Switch the current session to its Files page (**Files** in the tab's strip; called SFTP before 1.1.0: page names given as "SFTP" or "SFTP 2" still find it) |
 | `logs` | Switch the current session to its Logs page |
 | `split` | Split view: a Split tab with every open session's terminal side by side; with one open, it closes and its pages go back to their tabs |

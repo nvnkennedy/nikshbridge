@@ -51,7 +51,7 @@ def typed(t, command):
     t.feed(b"\r\n")
 
 
-LAST = "VCPU_REVISION=1f90f31b"
+LAST = "BUILD_REVISION=12345678"
 
 
 @pytest.mark.parametrize("pieces", [
@@ -60,7 +60,7 @@ LAST = "VCPU_REVISION=1f90f31b"
     [b"A=1\r\n" + LAST.encode() + b"\r", b"# "]])
 def test_the_prompt_does_not_cover_a_last_line_without_an_end(term, pieces):
     """`cat` of a file without a line end: the shell writes carriage return and
-    its prompt over the first two characters ("# PU_REVISION")."""
+    its prompt over the first two characters ("# ILD_REVISION")."""
     typed(term, "cat f")
     for piece in pieces:
         term.feed(piece)

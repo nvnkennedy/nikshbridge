@@ -10,6 +10,14 @@ import pytest
 from adbcentral.gui import admin_shell
 
 windows = pytest.mark.skipif(os.name != "nt", reason="PowerShell and cmd")
+
+
+@pytest.fixture(autouse=True)
+def system(monkeypatch):
+    if os.name != "nt":
+        monkeypatch.setattr(admin_shell, "system_folder", lambda: r"C:\Windows\System32")
+
+
 ENV = {"ANDROID_SERIAL": "adb-R5CT (2)._adb-tls-connect._tcp", "ANDROID_ADB_SERVER_PORT": "5037",
        "SECRET": "not passed on"}
 
@@ -62,10 +70,29 @@ def test_cmd_never_gets_a_path_it_would_change():
     assert "%" not in told
 
 
-def test_the_programs_are_windows_own():
-    for shell, end in (("powershell", r"\\System32\\WindowsPowerShell\\v1.0\\powershell.exe$"),
-                       ("cmd", r"\\System32\\cmd.exe$")):
-        assert re.search(end, admin_shell.command(shell)[0])
+@windows
+@pytest.mark.parametrize("shell, inner", [("powershell", r"WindowsPowerShell\v1.0\powershell.exe"),
+                                          ("cmd", "cmd.exe")])
+def test_a_false_windows_folder_is_never_offered_for_administrator_rights(monkeypatch, tmp_path, shell, inner):
+    """Any program of the user can set these variables for NikShBridge."""
+    true = admin_shell.command(shell)[0]
+    assert os.path.isfile(true) and true.lower().endswith("\\system32\\" + inner.lower())
+    wrong = tmp_path / "System32" / inner
+    wrong.parent.mkdir(parents=True)
+    wrong.write_text("not Windows' own")
+    for name in ("SystemRoot", "windir", "SystemDrive", "ComSpec", "PATH"):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.chdir(wrong.parent)
+    assert admin_shell.command(shell)[0] == true
+
+
+@windows
+def test_without_an_answer_of_windows_nothing_is_offered(monkeypatch):
+    import ctypes
+
+    monkeypatch.setattr(ctypes.windll.kernel32, "GetSystemDirectoryW", lambda *_a: 0)
+    with pytest.raises(OSError):
+        admin_shell.command("cmd")
 
 
 # ---- the button ------------------------------------------------------------------------

@@ -556,6 +556,9 @@ class StartPage(QWidget):
             if tile.parentWidget() is not None:      # (else it is a window of its own for a moment; the page shows it with itself)
                 tile.show()
 
+    def _shown_tiles(self) -> tuple:
+        return tuple(self.tiles.values())
+
     def _place_tiles(self, columns):
         """The tiles in *columns* columns, in their order."""
         if columns == self._columns:

@@ -1,7 +1,7 @@
 {
   "adbcentral": {
     "repo": "nvnkennedy/adbcentral",
-    "commit": "82a6402472f5a8d25610be31015145e01d92205a",
+    "commit": "83aae8a672e8d80edfebf08b886f000b76ad7fae",
     "version": "v1.4.0",
     "words": [
       ["ADB Central", "NikShBridge"],
@@ -194,7 +194,7 @@
   },
   "shellcentral": {
     "repo": "nvnkennedy/shellcentral",
-    "commit": "00ab97c461bef626cc5f01af278653b75d44a6d6",
+    "commit": "2dc41368ca8364083d43e1d45f2164c549a93ffa",
     "version": "v1.3.0",
     "words": [
       ["Shell Central", "NikShBridge"],

@@ -1,8 +1,7 @@
 """The window's one tab row and the session tabs it holds.
 
-Left to right: the Sessions icon, the session tabs (each with its kind's icon
-and a state dot; the open tab has a stripe in its kind's colour), New ▾ right
-after the last tab, and on the right Quick connect and the work area button.
+Left to right: New session over the open session's strip, the session tabs (each with its kind's icon
+and a state dot; the open tab has a stripe in its kind's colour), and on the right Quick connect and the work area button.
 
 :class:`SessionTabs` keeps the open sessions' pages. It answers to the parts of
 the QTabWidget API the window and the embedding API use (count, widget,
@@ -24,6 +23,10 @@ from . import glyphs
 
 ROW_HEIGHT = 32
 COMPACT_ROW_HEIGHT = 28
+STRIP_WIDTH, STRIP_COMPACT = 124, 40     # a session's strip (page_bar), with none open
+NEW_TEXT = "New session"
+NEW_LEAST = 40                           # the place of New session as a "+" alone
+_NEW_GAP = 5                             # left and right of the button
 
 
 class SessionTabBar(QTabBar):
@@ -134,7 +137,7 @@ class SessionTabs(QWidget):
         self._stack.removeWidget(page)
         page.hide()
         if not self._pages:
-            self._bar.setVisible(False)  # (New moves up to the Sessions icon)
+            self._bar.setVisible(False)  # (New session stays)
             self.currentChanged.emit(-1)
         self.countChanged.emit(len(self._pages))
 
@@ -242,25 +245,35 @@ class TabRow(QWidget):
     def __init__(self, bar: QTabBar, parent=None):
         super().__init__(parent)
         self.setObjectName("tabRow")
-        self._inset = 0
+        self._own_look = True
+        self._named = None                   # what New session shows (see _fit_new)
         self.setAttribute(Qt.WA_StyledBackground, True)
         row = QHBoxLayout(self)
-        row.setContentsMargins(4, 0, 4, 0)
+        row.setContentsMargins(0, 0, 4, 0)
         row.setSpacing(2)
-
-        self.bar = bar
-        row.addWidget(bar, 0, Qt.AlignBottom)
-
+        # the place over the open session's strip: New session is always there, and the
+        # tabs begin after it, where the session's page does
+        self._compact = False
+        self._inset = STRIP_WIDTH
+        self.place = QWidget()
+        self.place.setObjectName("newPlace")
+        holder = QHBoxLayout(self.place)
+        holder.setContentsMargins(_NEW_GAP, 0, _NEW_GAP, 0)
         self.new_button = QToolButton()
-        self.new_button.setObjectName("newButton")
-        self.new_button.setText("New")
-        self.new_button.setIcon(glyphs.icon("plus", "accent"))
-        self.new_button.setIconSize(QSize(15, 15))
+        self.new_button.setObjectName("newButton")       # (hosts find it by this name)
+        self.new_button.setText(NEW_TEXT)
+        self.new_button.setAccessibleName(NEW_TEXT)
+        self.new_button.setIcon(glyphs.icon("plus", "on-danger"))
+        self.new_button.setIconSize(QSize(13, 13))
         self.new_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.new_button.setPopupMode(QToolButton.InstantPopup)
-        self.new_button.setToolTip("New: an SSH or serial session, a local terminal, …")
+        self.new_button.setToolTip("New session: SSH, serial, a shell of this PC, …")
         self.new_button.setFocusPolicy(Qt.TabFocus)
-        row.addWidget(self.new_button, 0, Qt.AlignVCenter)
+        self.new_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        holder.addWidget(self.new_button, 1, Qt.AlignVCenter)
+        row.addWidget(self.place)
+        self.bar = bar
+        row.addWidget(bar, 0, Qt.AlignBottom)
         row.addStretch(1)
 
         self.tools = QWidget()
@@ -294,27 +307,57 @@ class TabRow(QWidget):
         """The width the row cannot do without (Quick connect not counted)."""
         layout = self.layout()
         margins = layout.contentsMargins()
-        parts = [self.bar.minimumSizeHint().width(), self.new_button.sizeHint().width(),
-                 self.work_button.width()]
-        return sum(parts) + 4 + margins.right() + 3 * layout.spacing()
+        parts = [self.bar.minimumSizeHint().width(), NEW_LEAST, self.work_button.width()]
+        return sum(parts) + margins.right() + 3 * layout.spacing()
 
     def set_inset(self, width: int) -> None:
-        """Room left of the first tab (the open session's strip is under it)."""
+        """The room of New session, left of the first tab: the width of the open
+        session's strip under it (0: no session is open; it stays as it was)."""
+        width = width or self._inset
         if width != self._inset:
             self._inset = width
             self._fit_quick()
 
     def _fit_inset(self) -> int:
-        """The inset, as far as the tabs leave room for it: every tab shows, and Quick
-        connect, before there is any."""
+        """How much more than its least New session's place gets: as far as the tabs
+        leave room (every tab shows, and Quick connect, before it has its name)."""
         full = (self._needed() - self.bar.minimumSizeHint().width()
                 + self.bar.sizeHint().width() + self.QUICK_LEAST
                 + self.tools.layout().spacing())
-        inset = max(0, min(self._inset, self.width() - full))
-        margins = self.layout().contentsMargins()
-        if margins.left() != 4 + inset:
-            self.layout().setContentsMargins(4 + inset, 0, 4, 0)
-        return inset
+        more = max(0, min(self._inset - NEW_LEAST, self.width() - full))
+        if self.place.width() != NEW_LEAST + more or self._named is None:
+            self.place.setFixedWidth(NEW_LEAST + more)
+        self._fit_new(NEW_LEAST + more - 2 * _NEW_GAP)
+        return more
+
+    def set_own_look(self, own: bool) -> None:
+        """*own*: our stylesheet is on (the button is filled: a white "+"), else the
+        host's look draws it."""
+        self.new_button.setIcon(glyphs.icon("plus", "on-danger" if own else "accent"))
+        self._own_look, self._named = own, None
+        self._fit_quick()
+
+    def _fit_new(self, width: int) -> None:
+        """The button with its name, or the "+" alone where the name does not fit
+        whole in *width*."""
+        button = self.new_button
+        button.ensurePolished()
+        name = button.fontMetrics().horizontalAdvance(NEW_TEXT) + button.iconSize().width() + (14 if self._own_look else 22)
+        named = "name" if width >= name else "plus"
+        if named == self._named:
+            return
+        self._named = named
+        button.setToolButtonStyle(Qt.ToolButtonIconOnly if named == "plus"
+                                  else Qt.ToolButtonTextBesideIcon)
+        button.setProperty("named", named)
+        button.style().unpolish(button)
+        button.style().polish(button)
+
+    def changeEvent(self, event):  # noqa: N802 - Qt API
+        super().changeEvent(event)
+        if event.type() in (QEvent.StyleChange, QEvent.FontChange) and hasattr(self, "tools"):
+            self._named = None               # (another font: measured again)
+            self._fit_quick()
 
     def _fit_quick(self) -> None:
         room = self.width() - self._fit_inset() - self._needed() - self.tools.layout().spacing()
@@ -350,6 +393,9 @@ class TabRow(QWidget):
 
     def set_compact(self, compact: bool) -> None:
         height = COMPACT_ROW_HEIGHT if compact else ROW_HEIGHT
+        if compact != self._compact:             # (an open session says its own)
+            self._compact = compact
+            self._inset = STRIP_COMPACT if compact else STRIP_WIDTH
         self.setFixedHeight(height)
         self._fit_quick()
         self.quick.setFixedHeight(22 if compact else 24)

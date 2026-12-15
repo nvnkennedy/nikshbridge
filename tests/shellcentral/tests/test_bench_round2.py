@@ -103,11 +103,12 @@ def slot(qapp):
     host.deleteLater()
 
 
-def test_a_session_opened_from_the_side_bar_takes_the_typing(slot, ssh_server, qapp):
+def test_a_session_opened_from_the_side_bar_takes_the_typing(slot, ssh_server, qapp, request):
     win = slot.shell.main_window
     ssh_server.server.none_ok = True
     win.store.save({"name": "bench", "type": "ssh", "host": "127.0.0.1",
                     "port": ssh_server.port, "user": "u"})
+    request.addfinalizer(lambda: win.store.delete("bench"))
     win.refresh_sessions()
     win.show_sessions(True)
     QTest.qWait(50)
@@ -141,9 +142,11 @@ def test_the_tabs_begin_over_the_session(slot, panel):
     page = win.tabs.currentWidget()
     first = win.tabs.tabBar().mapTo(win, QPoint(0, 0)).x()
     assert abs(first - page.term.mapTo(win, QPoint(0, 0)).x()) <= 8
+    spot = win._new_button.mapTo(win._tab_row, QPoint(0, 0))
     win._close_session_widget(page)
     QTest.qWait(50)
-    assert win._new_button.mapTo(win._tab_row, QPoint(0, 0)).x() < 20     # nothing is open
+    assert win._new_button.isVisible()                            # nothing is open: there too
+    assert win._new_button.mapTo(win._tab_row, QPoint(0, 0)) == spot
 
 
 def test_a_narrow_window_gives_the_tabs_the_room(slot):
@@ -201,17 +204,16 @@ def test_what_can_be_checked_shows_its_box(slot):
     assert not [a.text() for a in checkable if not a.icon().isNull() and a.isIconVisibleInMenu()]
 
 
-def test_every_tab_shows_before_there_is_room_beside_them(slot):
+def test_every_tab_shows_before_the_button_has_its_name(slot):
     win = slot.shell.main_window
     for _ in range(3):
         slot.shell.open_local_terminal()
+    row, bar = win._tab_row, win.tabs.tabBar()
     for width in (1200, 900, 760, 640):
         slot.resize(width, 600)
-        QTest.qWait(150)
-        bar = win.tabs.tabBar()
-        if win._tab_row.layout().contentsMargins().left() > 4:
-            assert bar.width() >= bar.sizeHint().width()
-            assert win._tab_row.quick.isVisible()
+        QTest.qWait(100)
+        assert row._named == "plus" or wait_until(
+            lambda: row._named == "plus" or bar.width() >= bar.sizeHint().width(), 5), width
 
 
 @pytest.mark.parametrize("name", ["dark", "light"])

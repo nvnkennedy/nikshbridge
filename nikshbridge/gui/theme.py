@@ -485,7 +485,6 @@ def _layout_rules(c: dict, name: str) -> str:
     bar's chips and the split view's panes."""
     from .glyphs import tone_color
     atext = accent_text(name)
-    arrow = _image_rule(_arrow_image(name))
     tiles = []
     for tone in ("green", "blue", "teal", "amber", "orange"):
         hue = tone_color(tone, name)
@@ -516,13 +515,16 @@ def _layout_rules(c: dict, name: str) -> str:
         border-radius: 6px; padding: 0; }}
     QToolButton#rowIcon:hover {{ background: {c['raised']}; border-color: {c['border']}; }}
     QToolButton#rowIcon:checked {{ background: {c['sel']}; border-color: {atext}; }}
-    QToolButton#newButton {{ background: transparent; border: 1px solid transparent;
-        border-radius: 6px; padding: 0 18px 0 6px; margin-left: 4px; font-weight: 600;
-        color: {c['text']}; }}
-    QToolButton#newButton:hover, QToolButton#newButton:open {{ background: {c['raised']};
+    QWidget#newPlace {{ background: transparent; }}
+    QToolButton#newButton {{ background: {c['accent']}; border: 1px solid {c['accent']};
+        border-radius: 6px; padding: 0 3px; font-size: 10pt; font-weight: 600;
+        color: {c['on_accent']}; }}
+    QToolButton#newButton:hover, QToolButton#newButton:open {{
+        background: {c['accent_hover']}; border-color: {atext}; }}
+    QToolButton#newButton:focus {{ border-color: {c['text']}; }}
+    QToolButton#newButton:disabled {{ background: {c['raised']}; color: {disabled_text(c)};
         border-color: {c['border']}; }}
-    QToolButton#newButton::menu-indicator {{ {arrow} width: 10px; height: 10px;
-        subcontrol-origin: padding; subcontrol-position: right center; right: 5px; }}
+    QToolButton#newButton::menu-indicator {{ image: none; width: 0; }}
     QLineEdit#quickConnect {{ padding: 1px 6px; border-radius: 6px; }}
 
     /* ---- a session's page bar and its pages' rows (page_bar.py) ---- */

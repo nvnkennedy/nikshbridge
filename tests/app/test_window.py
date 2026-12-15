@@ -62,7 +62,9 @@ def test_the_menus_are_those_of_the_mock(window):
 
 
 def test_new_offers_the_kinds_with_the_start_page(window):
-    assert [row.source.text() for row in window._new_rows][:4] == ["Console", "ADB…", "SSH…", "Serial…"]
+    from nikshbridge.gui.localshell import available_shells
+    shells = available_shells()                  # (in the Console's place)
+    assert [row.source.text() for row in window._new_rows][:len(shells) + 3] == [*shells, "ADB…", "SSH…", "Serial…"]
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -158,7 +160,7 @@ def test_the_first_start_asks_and_then_shows_the_start_page(window, gui):
     assert window._content.currentWidget() is page
     page.tiles["ssh"].click()
     assert window._content.currentWidget() is window._home and list(window._home.tiles) == ["local", "ssh", "serial"]
-    assert [row.source.isVisible() for row in window._new_rows[:4]] == [True, False, True, True]
+    assert {key: act.isVisible() for key, act in window._act_kinds.items()} == {"local": True, "adb": False, "ssh": True, "serial": True}
     settings.save({"parts": None})
 
 

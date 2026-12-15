@@ -126,6 +126,7 @@ def test_open_now_and_saved(window):
         lst = window.session_list
         rows = [lst.item(i) for i in range(lst.count())]
         groups = [r for r in rows if r.data(ROLE_KIND) == "group"]
+        assert groups.pop(0).text() == "This PC"             # (its shells)
         assert [g.text() for g in groups] == ["Open now", "Saved"]
         assert groups[0].data(ROLE_COUNT) == 1
         assert groups[1].data(ROLE_COUNT) == len(window.store.sessions)
@@ -211,7 +212,7 @@ def test_the_start_page_shows_while_no_tab_is_open(window):
 def test_the_start_page_tiles_do_what_they_say(window, monkeypatch):
     calls = []
     monkeypatch.setattr(window, "new_session", lambda *a, **k: calls.append("new"))
-    monkeypatch.setattr(window, "open_local_terminal", lambda *a: calls.append("local"))
+    monkeypatch.setattr(window, "open_local_terminal", lambda *a, **k: calls.append("local"))
     from shellcentral.gui.start_page import StartPage
     page = StartPage(window)
     try:
@@ -225,8 +226,11 @@ def test_the_start_page_tiles_do_what_they_say(window, monkeypatch):
 def test_the_new_menu_has_a_row_for_each_way_in_and_no_camera(window):
     rows = [a.source for a in window._new_rows]
     texts = [a.text() for a in rows]
+    from shellcentral.gui.localshell import available_shells, is_admin
+    shells = available_shells()
+    admin = [f"{n} as administrator" for n in shells] if os.name == "nt" and not is_admin() else []
     assert texts == ["New SSH session…", "New serial session…",
-                     "Save a session (without connecting)…", "Local terminal",
+                     "Save a session (without connecting)…", *shells, *admin,
                      "Set up SSH server on this PC…"]
     assert rows[2].shortcut().toString() == "Ctrl+N"
     assert rows[3].shortcut().toString() == "Ctrl+Shift+L"

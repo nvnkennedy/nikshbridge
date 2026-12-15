@@ -98,7 +98,7 @@ def session_name(window, session) -> str:
         if index >= 0 and window.tabs.tabText(index).strip():
             return window.tabs.tabText(index).strip()
         if getattr(session, "session_kind", None) == "local":
-            return "Local"
+            return getattr(session, "shell_name", "") or "Terminal"
         return str((getattr(session, "session", None) or {}).get("name") or "session")
     except RuntimeError:
         return "session"

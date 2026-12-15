@@ -547,7 +547,7 @@ def test_closing_pinned_sessions(locals_):
     window.toggle_pin(c)
     window._close_session_widget(c)
     window._close_session_widget(a)                        # the last one: the tab goes too
-    assert window._grid is None and _visible_tabs(window) == ["Local"]
+    assert window._grid is None and len(_visible_tabs(window)) == 1
     assert window._current_session_widget() is d
     window.toggle_pin(d)
     window._close_all_tabs()

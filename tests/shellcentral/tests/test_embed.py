@@ -112,7 +112,7 @@ def test_the_start_page_shows_while_nothing_is_open(window):
     home = window._home
     assert window.tabs.count() == 0                         # it is not a tab
     assert window._content.currentWidget() is home
-    assert set(home.tiles) == {"ssh", "serial", "local", "server"}
+    assert set(home.tiles) >= {"ssh", "serial", "local", "server"}
 
 
 # ------------------------------------------------------------------ good guest

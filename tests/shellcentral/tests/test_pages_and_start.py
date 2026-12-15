@@ -5,6 +5,7 @@ none is saved, and the shortcuts shown as keys, read from the window's actions."
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -344,10 +345,12 @@ def test_a_copy_of_a_pinned_session_is_not_pinned(window):
 
 # ------------------------------------------------------------------ the saved ones in the panel
 def rows(win):
-    """What the Sessions panel lists: headers as text, sessions as (name, pinned)."""
-    from shellcentral.gui.sessions_panel import ROLE_KIND, ROLE_PINNED
+    """What the Sessions panel lists: headers as text, sessions as (name, pinned).
+    (Without this PC's shells, its first group: see test_pc_shells.)"""
+    from shellcentral.gui.sessions_panel import ROLE_GROUP, ROLE_KIND, ROLE_PINNED
     lst = win.session_list
-    items = [lst.item(i) for i in range(lst.count())]
+    items = [lst.item(i) for i in range(lst.count())
+             if lst.item(i).data(ROLE_GROUP) != "shells"]
     return [item.text() if item.data(ROLE_KIND) == "group"
             else (item.text(), bool(item.data(ROLE_PINNED))) for item in items]
 
@@ -443,17 +446,21 @@ def test_closed_is_closed_on_the_start_page_too(window):
         assert abs(left - (home.width() - left - card.width())) <= 1        # in the middle
 
 
-def test_the_four_tiles(window, monkeypatch):
+def test_the_tiles(window, monkeypatch):
     asked = []
     monkeypatch.setattr(window, "new_session", lambda *a, **k: asked.append(k.get("prefer_type")))
-    monkeypatch.setattr(window, "open_local_terminal", lambda *a: asked.append("local"))
+    monkeypatch.setattr(window, "open_local_terminal", lambda *a, shell="": asked.append(shell))
     monkeypatch.setattr(window, "setup_ssh_server", lambda *a: asked.append("server"))
+    from shellcentral.gui.localshell import available_shells, is_admin
+    shells = available_shells()
+    admin = ["As admin"] if os.name == "nt" and not is_admin() else []
     tiles = window._home.tiles
     assert [t.accessibleName() for t in tiles.values()] == [
-        "New SSH session", "New serial session", "Local terminal", "Set up SSH server"]
-    for tile in tiles.values():
-        tile.click()
-    assert asked == ["ssh", "serial", "local", "server"]
+        "New SSH session", "New serial session", *shells, *admin, "Set up SSH server"]
+    for key, tile in tiles.items():
+        if key != "admin":                   # (it opens a menu)
+            tile.click()
+    assert asked == ["ssh", "serial", *shells, "server"]
 
 
 # ------------------------------------------------------------------ the keys

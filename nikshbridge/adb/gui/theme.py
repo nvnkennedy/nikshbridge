@@ -1240,10 +1240,14 @@ def stylesheet(name: str = "dark") -> str:
         border: 1px solid {c["border"]}; border-width: 0 1px; }}
     QPushButton#sessionsHandle:hover {{ background: {c["sel"]}; border-color: {c["accent_text"]}; }}
     QPushButton#sessionsHandle:focus {{ border: 2px solid {c["accent_text"]}; }}
-    QToolButton#newButton {{ background: transparent; color: {c["text"]}; border: none;
-        border-radius: 6px; padding: 3px 9px 3px 7px; font-weight: 600; }}
-    QToolButton#newButton:hover {{ background: {c["button_hover"]}; }}
-    QToolButton#newButton:pressed {{ background: {c["sel"]}; color: {c["sel_text"]}; }}
+    QPushButton#newButton {{ background: {c["accent"]}; color: {c["on_accent"]}; border: none;
+        border-radius: 6px; padding: 0 2px; font-weight: 600; font-size: 10pt;
+        min-height: 26px; max-height: 26px; }}
+    QPushButton#newButton:hover, QPushButton#newButton:pressed, QPushButton#newButton:open {{
+        background: {c["accent_hover"]}; color: {c["on_accent"]}; }}
+    QPushButton#newButton:focus {{ border: 1px solid {c["on_accent"]}; }}
+    QPushButton#newButton:disabled {{ background: {c["button"]}; color: {c["dim"]}; }}
+    QPushButton#newButton::menu-indicator {{ image: none; width: 0; }}
     QLineEdit#quickConnect {{ background: {c["input"]}; border: 1px solid {c["border"]};
         border-radius: 5px; padding: 2px 6px; font-size: 10.5pt; }}
     QLineEdit#quickConnect:focus {{ border: 1px solid {c["accent_text"]}; }}
@@ -1336,6 +1340,8 @@ def stylesheet(name: str = "dark") -> str:
     QMenuBar[compact="true"]::item {{ padding: 3px 8px; }}
     QStatusBar[compact="true"] {{ font-size: 9pt; }}
     QTabWidget#mainTabs[compact="true"] QTabBar::tab {{ padding: 2px 9px; }}
+    QTabWidget#mainTabs[compact="true"] QPushButton#newButton {{
+        min-height: 22px; max-height: 22px; }}
     /* The ribbon theme toggle is a split button: the icon switches light/dark,
        the arrow lists every theme. Other menu buttons hide their arrow. */
     QToolBar#ribbon QToolButton#themeToggle {{ padding-right: 18px; }}

@@ -222,6 +222,7 @@ def test_a_question_to_the_user_is_told_before_and_after(bridge):
 
 
 def test_confirm_close_tells_what_is_open_and_need_not_ask(bridge, monkeypatch):
+    from shellcentral.gui.localshell import available_shells
     asked = []
     monkeypatch.setattr(bridge.widget, "confirm_close", lambda: asked.append(1) or True)
 
@@ -235,7 +236,7 @@ def test_confirm_close_tells_what_is_open_and_need_not_ask(bridge, monkeypatch):
     assert wait_until(lambda: bridge.out.events("session_opened"))
     told = answer(ask=False, detail=True)
     assert told["ok"] is False and not told["asked"]
-    assert [(s["session"], s["name"]) for s in told["sessions"]] == [(sid, "Local")]
+    assert [(s["session"], s["name"]) for s in told["sessions"]] == [(sid, available_shells()[0])]
     assert answer(ask=False) is False and not asked
     assert answer() is True and asked == [1]              # as it always answered
 

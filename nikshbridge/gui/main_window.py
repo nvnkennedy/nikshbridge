@@ -300,6 +300,7 @@ class MainWindow(QMainWindow):
             self.setStyleSheet("")
         self._sync_theme_menu()
         self.apply_theme(theme.current_name())
+        self._tab_row.set_own_look(not self._inherit_style)
 
     def _apply_stylesheet(self, name):
         """App-wide when this window IS the application. Hosted, only this widget
@@ -430,8 +431,7 @@ class MainWindow(QMainWindow):
         self._act_kinds = {}
         for kind in kinds.ALL:
             if kind.key == "local":
-                self._act_local = a(kind.glyph, kind.tone, kind.name, self.open_local_terminal, key="Ctrl+Shift+L", name="local", tip=kind.line)
-                self._act_kinds[kind.key] = self._act_local
+                self._build_shell_actions()
             else:
                 self._act_kinds[kind.key] = a(kind.glyph, kind.tone, f"{kind.name}…", lambda k=kind.key: self.new_session(prefer_type=k),
                                               name="session" if kind.key == "ssh" else None, tip=kind.line)
@@ -458,6 +458,20 @@ class MainWindow(QMainWindow):
         a("book", "purple", "Documentation", self._open_docs, name="help")
         a("bookmark", "accent", "About NikShBridge", self.show_about, name="about")
 
+    def _build_shell_actions(self):
+        """The Console, one click away: each shell of this PC in a tab, and (Windows) as administrator."""
+        from . import localshell
+        names = localshell.available_shells()
+        self._act_shells = [self._action("terminal", "blue", label, lambda n=label: self.open_shell(n), key="" if i else "Ctrl+Shift+L",
+                                         name="local_cmd" if i else "local", tip="A Console: this shell of this PC in a tab")
+                            for i, label in enumerate(names)]
+        self._act_local = self._act_kinds["local"] = self._act_shells[0]
+        self._act_admin = [] if os.name != "nt" or localshell.is_admin() else [
+            self._action("shield", "amber", f"{label} as administrator", lambda n=label: self.open_shell(n, True),
+                         name="local_cmd_admin" if i else "local_admin", tip="In a window of its own; Windows asks first")
+            for i, label in enumerate(names)]
+        self._act_shells += self._act_admin
+
     # ---- menu bar ----
     def _build_menubar(self):
         mb = self.menuBar()
@@ -466,7 +480,7 @@ class MainWindow(QMainWindow):
 
         m_file = mb.addMenu("&File")
         self._kind_menu = m_file.addMenu(glyphs.icon("plus", "accent"), "New session")
-        for act in self._act_kinds.values():
+        for act in self._new_actions():
             self._kind_menu.addAction(act)
         m_file.addAction(self._act_save_session)
         m_file.addAction(glyphs.icon("house", "accent"), "Start page", self.open_home)
@@ -577,6 +591,11 @@ class MainWindow(QMainWindow):
             act.setVisible(not self.theme_locked)
             act.setChecked(act.data() == current)
 
+    def _new_actions(self) -> tuple:
+        """The shells in the Console's place, then the other kinds."""
+        return (*[act for act in self._act_shells if act not in self._act_admin],
+                *[act for key, act in self._act_kinds.items() if key != "local"], *self._act_admin)
+
     def _build_new_menu(self):
         """New ▾, right after the tabs: a row per way to start something, each
         with a line saying what it is."""
@@ -586,9 +605,10 @@ class MainWindow(QMainWindow):
         self._act_start = QAction(glyphs.icon("house", "accent"), "Start page", self)
         self._act_start.setToolTip("All kinds and the pinned sessions")
         self._act_start.triggered.connect(self.open_home)
-        groups = (tuple(self._act_kinds.values()), (self._act_save_session, self._act_start))
+        new = self._new_actions()
+        groups = (new[:len(new) - len(self._act_admin)], tuple(self._act_admin), (self._act_save_session, self._act_start))
         self._new_rows = []
-        for i, group in enumerate(groups):
+        for i, group in enumerate(group for group in groups if group):
             if i:
                 menu.addSeparator()
             for act in group:
@@ -1318,6 +1338,11 @@ class MainWindow(QMainWindow):
         panel.open_page.connect(self._on_open_row)
         panel.open_found.connect(self._open_found)
         panel.escape.connect(self._keyboard_to_page)
+        from . import localshell
+        admin = bool(self._act_admin)        # (with these rights already, every shell here has them)
+        panel.shells = [(label, admin) for label in localshell.available_shells()]
+        # (later: opening one rebuilds the list, and the click still runs in it)
+        panel.open_shell.connect(lambda label, as_admin: qtutil.single_shot(0, self, lambda: self.open_shell(label, as_admin)))
         # (later: the list is rebuilt, and the click still runs in it)
         panel.pin_clicked.connect(lambda name, on: qtutil.single_shot(
             0, self, lambda: self.set_session_pinned(name, on)))
@@ -1449,6 +1474,9 @@ class MainWindow(QMainWindow):
         elif kind == "open":
             from .sessions_panel import ROLE_PAGE
             self._on_open_row(item.data(ROLE_PAGE))
+        elif kind == "shell":                # Enter (a double-click's first click opened it)
+            from .sessions_panel import ROLE_SHELL
+            self._sessions_panel.shell_asked(item.data(ROLE_SHELL), False)
         # (a click opens a row of Connected or Recent: SessionsPanel._on_clicked)
 
     def _on_open_row(self, page):
@@ -1469,7 +1497,7 @@ class MainWindow(QMainWindow):
         self._hosting = None             # a page being added: announced once registered
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.tabs.tabCloseRequested.connect(self._close_tab)
-        self.tabs.countChanged.connect(lambda _n: self._sync_content())
+        self.tabs.countChanged.connect(lambda _n: (self._sync_content(), self._sync_tab_inset()))
         bar = self.tabs.tabBar()
         bar.setContextMenuPolicy(Qt.CustomContextMenu)
         bar.customContextMenuRequested.connect(self._tab_menu)
@@ -1485,6 +1513,7 @@ class MainWindow(QMainWindow):
         self._tab_row.work_button.clicked.connect(lambda checked: self.toggle_work_area(checked))
         self._new_button = self._tab_row.new_button
         self._new_button.setMenu(self._new_menu)
+        self._tab_row.set_own_look(not self._inherit_style)
         self._ribbon = self._tab_row.tools     # the tab row's tools (WindowOptions.ribbon)
         self.quick = self._tab_row.quick
         self.quick.textChanged.connect(self._filter_sessions)
@@ -1497,6 +1526,18 @@ class MainWindow(QMainWindow):
         self._content.addWidget(self.tabs)
         column.addWidget(self._content, 1)
         self.setCentralWidget(central)
+
+    def _sync_tab_inset(self):
+        """The tabs begin where the open session's page does, right of its strip (Pages, Actions); New session stands over that. A tab
+        without a strip leaves them where they are."""
+        row, page = getattr(self, "_tab_row", None), self.tabs.currentWidget()
+        bar = getattr(page, "page_bar", None)
+        if row is None:
+            return
+        if page is None:
+            row.set_inset(0)
+        elif bar is not None and not bar.isHidden():
+            row.set_inset(bar.width())
 
     def _sync_content(self):
         """Which of the tabs and the start page shows."""
@@ -1547,6 +1588,7 @@ class MainWindow(QMainWindow):
         """A new page's strip: its Split and More, the layout in force."""
         bar = getattr(w, "page_bar", None)
         if bar is not None:
+            bar.resized.connect(lambda _w: self._sync_tab_inset())
             bar.split_clicked.connect(lambda pos, page=w: self._page_split_menu(page, pos))
             bar.more_clicked.connect(lambda pos, page=w: self._page_more_menu(page, pos))
             # a Pin button on it (and its look: _sync_pin_buttons), if it has one
@@ -1647,6 +1689,7 @@ class MainWindow(QMainWindow):
 
     def _on_tab_changed(self, index):
         page = self.tabs.widget(index)
+        self._sync_tab_inset()
         self._follow_split_focus(self._holds_sessions(page))
         # the tab in front gets another index when one before it closes
         same, self._front_tab = page is self._front_tab, page
@@ -2285,12 +2328,42 @@ class MainWindow(QMainWindow):
         qtutil.run_job(self._jobs, lambda: pair(*pairing, server=(session["server_host"], session["server_port"])), on_done=paired,
                        on_fail=lambda why: self.notify(f"Not paired: {why}", "error"))
 
-    def open_local_terminal(self, *_, device=None):
+    def open_shell(self, label, as_admin=False):
+        """*label* (localshell.available_shells) in a tab, or *as_admin* in a window of its own with administrator rights: Windows asks
+        the user first."""
+        if not as_admin:
+            return self.open_local_terminal(shell=label)
+        from . import localshell
+        self.statusBar().showMessage(f"{label} as administrator: Windows asks first…")
+        qtutil.run_job(self._jobs, lambda: localshell.start_as_admin(label), on_done=lambda why: self.notify(
+            f"{label} as administrator did not open: {why}" if why else f"{label} opened as administrator in a window of its own",
+            "warn" if why else "ok"))
+        return None
+
+    def _shell_title(self, label, but=None) -> str:
+        """*label*, or "label (2)" ...: no two tabs have one name."""
+        taken = {self.tabs.tabText(i).strip() for i in range(self.tabs.count()) if self.tabs.widget(i) is not but}
+        title, number = label, 2
+        while title in taken:
+            title, number = f"{label} ({number})", number + 1
+        return title
+
+    def _shell_changed(self, page, label):
+        """Another shell was chosen in its tab: the tab is called so (unless the user gave it a name)."""
+        from . import localshell
+        own = page.session.get("name") or ""
+        if own.split(" (")[0] in localshell.available_shells():
+            title = self._shell_title(label, but=page)
+            page.session["name"] = title
+            self.rename_page(page, title)
+
+    def open_local_terminal(self, *_, device=None, shell=""):
         """A shell on THIS machine in its own tab (PowerShell / cmd, or $SHELL). *device*: the one its adb commands are for."""
         from .local_terminal import LocalTerminalWidget
-        panel = LocalTerminalWidget(session={"name": "", "type": "local", "for_device": device}) if device else LocalTerminalWidget()
+        panel = LocalTerminalWidget(session={"name": "", "type": "local", "for_device": device, "shell": shell})
+        panel.shell_changed.connect(lambda label, page=panel: self._shell_changed(page, label))
         panel.log.connect(self.log_panel.append)
-        title = self._numbered_title(panel.which.currentText() or "Console", panel)
+        title = self._shell_title(panel.shell_name or "Console")
         panel.session.update(name=title, unsaved=True)      # (a name of its own, never that of a saved one)
         self._host_session_widget(panel, title, name=title, tone="blue")
         return panel

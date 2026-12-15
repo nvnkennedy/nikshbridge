@@ -294,7 +294,7 @@ def menu_key(action, keys: str):
     """Show *keys* at the right of a menu's row, for a key that something else
     already answers (the menu bar, a QShortcut, the page).  As text only: a
     second owner of a key makes it ambiguous, whatever its context, and Qt then
-    runs neither (Ctrl+N did nothing while New ▾ had it as well as File)."""
+    runs neither (Ctrl+N did nothing while New session had it as well as File)."""
     action.setText(f"{action.text()}\t{keys}")
     return action
 

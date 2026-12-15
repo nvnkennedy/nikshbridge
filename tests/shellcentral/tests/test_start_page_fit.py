@@ -128,7 +128,7 @@ def cut_text(home):
     page = card.parentWidget()
     if not QRect(QPoint(0, 0), page.size()).contains(card.geometry()):
         problems.append(f"the card {card.geometry()} is not inside its page {page.size()}")
-    for tile in home.tiles.values():
+    for tile in home._shown_tiles():
         if not card.rect().contains(QRect(tile.mapTo(card, QPoint(0, 0)), tile.size())):
             problems.append(f"tile {tile.accessibleName()!r} is not inside the card")
     for label in card.findChildren(QLabel):
@@ -324,7 +324,7 @@ def slot_failures(saved, expect=None, panel=False):
                 dy = (card.top() + card.bottom()) / 2 - (height - 1) / 2
                 if abs(dx) > 1 or abs(dy) > 1:
                     failures.append(f"{where}: the card is {dx:+.1f}, {dy:+.1f} px off")
-                tiles = list(page.tiles.values())
+                tiles = list(page._shown_tiles())
                 if sorted(tiles, key=lambda t: (t.y(), t.x())) != tiles:
                     failures.append(f"{where}: the tiles are out of order")
                 brief = not _PARTS[page.layout_name][2]
@@ -459,8 +459,9 @@ def test_a_hosts_slots_in_segoe_ui_at_100_and_125_percent(tmp_path, scale):
     """The slots in Windows' own font, measured against Qt's own layout of the
     page: what each shows. The shortcuts go first, then the tiles' lines of text,
     then the name."""
-    expect = {(932, 567): "keys", (719, 416): "keys", (719, 303): "card",
-              (600, 250): "compact", LARGE: "keys"}
+    six = os.name == "nt"                    # (Windows has two shells, and the tile for both)
+    expect = {(932, 567): "keys", (719, 416): "card" if six else "keys",
+              (719, 303): "compact" if six else "card", (600, 250): "compact", LARGE: "keys"}
     failures = run_scaled(tmp_path, scale, f"t.run_slot_checks({expect!r})", segoe_only=True)
     assert not failures, "\n".join(failures[:40])
 
@@ -512,7 +513,7 @@ def test_the_tiles_stack_in_one_column_when_two_would_cut_their_titles(saved_set
     win = desktop_window()
     try:
         home = win._home
-        tiles = list(home.tiles.values())
+        tiles = list(home._shown_tiles())
         grid = home.card.findChildren(QGridLayout)[0]
 
         def columns():
