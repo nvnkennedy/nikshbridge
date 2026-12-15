@@ -1,5 +1,6 @@
 """A thread of Qt that is dropped while it runs ends the whole program."""
 
+import os
 import threading
 import time
 
@@ -53,3 +54,13 @@ def test_the_program_waits_for_the_threads_of_the_adb_pages_too(gui):
     assert gui(job.isRunning) and not qtutil.wait_parked(0.1)
     go_on.set()
     assert qtutil.wait_parked(10)
+
+
+def test_a_note_is_taken_back_while_another_window_reads_it():
+    from nikshbridge.adb import neighbours
+    neighbours.say("restart", "on")
+    path = neighbours._path("restart")
+    reader = open(path, encoding="utf-8")
+    threading.Timer(0.1, reader.close).start()
+    neighbours.unsay("restart")
+    assert not os.path.exists(path)
