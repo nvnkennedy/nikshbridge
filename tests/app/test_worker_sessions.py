@@ -191,3 +191,31 @@ def test_the_logs_page_follows_and_stops(session, gui):
     gui(lambda: False, 1)
     logs._stop()
     assert gui(lambda: not logs._running(logs._stopping), 10)
+
+
+def test_a_shell_that_is_late_is_tried_again_and_a_no_is_taken(gui, ssh_session, ssh_server, monkeypatch):
+    """Through the worker, too: right after a restart a target takes the login before it can start a shell."""
+    import paramiko
+
+    from nikshbridge.ssh.gui import session_widgets
+    monkeypatch.setattr(session_widgets, "_SHELL_RETRY_MS", 100)
+    was, tries = ssh_server.server.check_channel_request, []
+
+    def booting(kind, chanid):
+        tries.append(kind)
+        return paramiko.OPEN_FAILED_RESOURCE_SHORTAGE if len(tries) <= 2 else was(kind, chanid)
+
+    def no(kind, chanid):
+        tries.append(kind)
+        return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+    for answer in (booting, no):
+        tries.clear()
+        monkeypatch.setattr(ssh_server.server, "check_channel_request", answer)
+        said, widget = [], SshSessionWidget(ssh_session, "good", "")
+        widget.connected.connect(lambda ok, _msg, said=said: said.append(ok))
+        widget.failed.connect(lambda _msg, said=said: said.append("failed"))
+        widget.show()
+        assert gui(lambda said=said: said, 30)
+        assert said == ([True] if answer is booting else ["failed"]) and (len(tries) > 2) is (answer is booting), tries
+        widget.close_session()
+        widget.deleteLater()
