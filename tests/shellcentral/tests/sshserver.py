@@ -634,7 +634,8 @@ class LoopbackSSH:
         self.accepted = 0                # TCP connections taken
         self.sftp_silent = False         # SFTP accepted, never answering
         self.pre_banner = b""            # sent before the SSH greeting
-        threading.Thread(target=self._accept_loop, daemon=True).start()
+        self._accepts = threading.Thread(target=self._accept_loop, daemon=True)
+        self._accepts.start()
 
     def _accept_loop(self):
         while True:
@@ -679,6 +680,9 @@ class LoopbackSSH:
     def close(self):
         try:
             self._sock.shutdown(socket.SHUT_RDWR)    # (on Linux a thread in accept() keeps a closed socket listening)
+            # The next server's socket may get this one's number at once: a thread on its way into accept() would
+            # then take that server's client, and answer it from here.
+            self._accepts.join(2)
         except OSError:
             pass
         try:
