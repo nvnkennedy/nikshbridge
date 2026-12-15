@@ -562,7 +562,7 @@ def test_a_saved_device_added_again_keeps_its_pin_and_commands(window, monkeypat
     from nikshbridge.gui import main_window
     window.store.save({"name": "Car", "type": "adb", "serial": SERIAL, "quick_cmds": "df", "pinned": True, "first_page": "Remote"})
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
-    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: QDialog.Accepted)
+    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: dlg.done(QDialog.Accepted) or QDialog.Accepted)
     monkeypatch.setattr(main_window.SessionDialog, "result_session", lambda dlg: {
         "name": "Other", "type": "adb", "serial": SERIAL, "host": "", "quick_cmds": "", "pinned": False, "first_page": "Terminal"})
     window.new_session(connect=False)
@@ -633,7 +633,7 @@ def test_a_session_edited_onto_a_saved_device_is_refused(window, monkeypatch):
     window.store.save({"name": "Other", "type": "adb", "serial": "B"})
     said = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: said.append(a[-1]))
-    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: QDialog.Accepted)
+    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: dlg.done(QDialog.Accepted) or QDialog.Accepted)
     monkeypatch.setattr(main_window.SessionDialog, "result_session", lambda dlg: {"name": "Other", "type": "adb", "serial": "A"})
     window.edit_session("Other")
     assert said and window.store.get("Other")["serial"] == "B"
@@ -646,7 +646,7 @@ def test_a_new_session_opens_also_when_it_cannot_be_saved(window, monkeypatch):
     opened = []
     monkeypatch.setattr(window, "_change_store", lambda *a, **k: False)
     monkeypatch.setattr(window, "open_session_config", lambda s, *a: opened.append(s))
-    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: QDialog.Accepted)
+    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: dlg.done(QDialog.Accepted) or QDialog.Accepted)
     monkeypatch.setattr(main_window.SessionDialog, "opens", True, raising=False)
     monkeypatch.setattr(main_window.SessionDialog, "result_session", lambda dlg: {"name": "New", "type": "ssh", "host": "h"})
     window.new_session()

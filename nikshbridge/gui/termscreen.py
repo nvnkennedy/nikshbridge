@@ -266,7 +266,7 @@ class TermScreen(pyte.Screen):
         """A line that is cleared or comes in empty has the background colour in force."""
         attrs = self.cursor.attrs
         if attrs.bg != "default":
-            cell = self._cells_for(attrs._replace(data=" ")).setdefault(" ", attrs._replace(data=" "))
+            cell = _BLANK._replace(bg=attrs.bg)  # (the colour only: no underline, nothing reversed)
             self.buffer[y].update((x, cell) for x in range(self.columns))
 
     def _shift(self, count: int, up: bool) -> None:
