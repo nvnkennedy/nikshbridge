@@ -163,7 +163,7 @@ class SessionDialog(QDialog):
         self._grp = QButtonGroup(self)
         wanted = (existing or {}).get("type", "ssh") if existing else None
         for kind in kinds.ALL:
-            button = QRadioButton(kind.name)
+            button = QRadioButton(kind.name, self)       # (shown without a parent it is a window of its own for a moment)
             button.setObjectName("kindRow")
             button.setIcon(glyphs.icon(kind.glyph, kind.tone))
             button.setIconSize(QSize(22, 22))

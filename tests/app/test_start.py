@@ -144,3 +144,43 @@ def test_the_window_opens_and_closes_with_any_parts_on(app, parts, follows, monk
         window.deleteLater()
     finally:
         settings.set_for_this_run({"parts": before})
+
+
+def test_nothing_flashes_up_before_the_window(app, monkeypatch):
+    """A widget shown before it is in its page is a window of its own for a moment."""
+    import traceback
+
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QWidget
+
+    from nikshbridge.gui import settings
+    from nikshbridge.gui.main_window import MainWindow
+    from nikshbridge.gui.session_dialog import SessionDialog
+    flashed = []
+
+    class Look(QObject):
+        def eventFilter(self, obj, event):  # noqa: N802 - Qt API
+            if event.type() == QEvent.Show and isinstance(obj, QWidget) and obj.isWindow() and not isinstance(obj, (MainWindow, SessionDialog)):
+                flashed.append((type(obj).__name__, obj.objectName(), "".join(traceback.format_stack(limit=5)[:-1])))
+            return False
+    look, before = Look(), settings.get("parts")
+    settings.set_for_this_run({"parts": ["ssh"]})
+    app.installEventFilter(look)
+    try:
+        window = MainWindow()
+        window._follow_parts()
+        window.show()
+        app.processEvents()
+        window.open_local_terminal()
+        dialog = SessionDialog(window)
+        dialog.show()
+        app.processEvents()
+        dialog.done(0)
+    finally:
+        app.removeEventFilter(look)
+        settings.set_for_this_run({"parts": before})
+    for session in window._all_sessions():
+        window._close_session_widget(session)
+    window.close()
+    window.deleteLater()
+    assert not flashed, "\n".join(map(str, flashed[0]))
