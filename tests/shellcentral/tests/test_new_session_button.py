@@ -131,3 +131,18 @@ def test_it_shows_on_its_ground(slot):
     assert max(theme.contrast(mark, ground) for mark in marks) >= 3.0
     if slot.look != "inherit":
         assert ground == theme.THEMES[slot.look]["accent"]
+
+
+def test_a_new_style_changes_nothing_while_it_is_applied(slot, monkeypatch):
+    """QApplication.setStyleSheet goes through every widget: one that polishes another
+    meanwhile can end the program."""
+    row = slot.shell.main_window._tab_row
+    slot.shell.open_local_terminal()
+    QTest.qWait(80)
+    fits = []
+    was = row._fit_new
+    monkeypatch.setattr(row, "_fit_new", lambda width: (fits.append(width), was(width)))
+    row.setStyleSheet("QLabel { color: red }")
+    assert fits == []
+    QTest.qWait(80)
+    assert fits and row._named in ("name", "plus")

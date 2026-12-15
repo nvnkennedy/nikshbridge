@@ -349,15 +349,14 @@ class TabRow(QWidget):
         self._named = named
         button.setToolButtonStyle(Qt.ToolButtonIconOnly if named == "plus"
                                   else Qt.ToolButtonTextBesideIcon)
-        button.setProperty("named", named)
-        button.style().unpolish(button)
-        button.style().polish(button)
 
     def changeEvent(self, event):  # noqa: N802 - Qt API
         super().changeEvent(event)
         if event.type() in (QEvent.StyleChange, QEvent.FontChange) and hasattr(self, "tools"):
-            self._named = None               # (another font: measured again, once Qt is through with every widget: the button
-            qtutil.single_shot(0, self, self._fit_quick)     # gets a style of its own there, which must not happen in between)
+            # another font: measured again, but later. This comes in the middle of
+            # QApplication.setStyleSheet, which is still going through every widget
+            self._named = None
+            qtutil.single_shot(0, self, self._fit_quick)
 
     def _fit_quick(self) -> None:
         room = self.width() - self._fit_inset() - self._needed() - self.tools.layout().spacing()

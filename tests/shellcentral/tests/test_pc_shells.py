@@ -153,8 +153,8 @@ def test_the_shield_asks_for_administrator_and_opens_no_tab(win, asked, label):
     click(win, rows(win)[SHELLS.index(label)], shield=True, double=True)
     assert wait_until(lambda: asked)
     QTest.qWait(200)
-    assert asked == [label] and titles(win) == []
     assert wait_until(lambda: "opened as administrator" in win.statusBar().currentMessage())
+    assert asked == [label] and titles(win) == []
 
 
 @windows_only
