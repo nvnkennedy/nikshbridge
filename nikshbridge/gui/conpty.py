@@ -169,10 +169,10 @@ class PseudoConsole:
     console is gone (the program ended, or :meth:`close`). ``write()`` sends
     keystrokes as a terminal would (Enter is ``\\r``, Ctrl+C is ``\\x03``)."""
 
-    def __init__(self, argv, *, cwd=None, cols: int = 120, rows: int = 34):
+    def __init__(self, argv, *, cwd=None, cols: int = 120, rows: int = 34, env=None):
         k = _kernel32()
         self._k = k
-        self.returncode = None
+        self.returncode, self._env = None, env
         self._console_lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._proc_lock = threading.Lock()
@@ -240,8 +240,13 @@ class PseudoConsole:
             si.lpAttributeList = ctypes.cast(attrs, ctypes.c_void_p)
             pi = _ProcessInformation()
             cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline(list(argv)))
+            block, flags = None, _EXTENDED_STARTUPINFO_PRESENT
+            env = self._env
+            if env is not None:              # "name=value" each, sorted, ended by an empty one; CREATE_UNICODE_ENVIRONMENT
+                rows_of = sorted((f"{n}={v}" for n, v in env.items()), key=str.upper)
+                block, flags = ctypes.create_unicode_buffer("\0".join(rows_of) + "\0"), flags | 0x00000400
             if not k.CreateProcessW(None, cmdline, None, None, False,
-                                    _EXTENDED_STARTUPINFO_PRESENT, None, cwd,
+                                    flags, block, cwd,
                                     ctypes.byref(si), ctypes.byref(pi)):
                 raise _error(f"Starting {argv[0]}")
         finally:

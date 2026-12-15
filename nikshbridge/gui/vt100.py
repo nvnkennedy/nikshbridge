@@ -1073,6 +1073,8 @@ class Vt100Terminal(QWidget):
             return False                 # Alt+F4 stays the window's
         if event.key() == Qt.Key_F11 and not mods:
             return False                 # the work area: the key is the way back, too
+        if mods == Qt.ControlModifier and Qt.Key_1 <= event.key() <= Qt.Key_4:
+            return False                 # a pinned session, or a tab
         return not (mods & Qt.ControlModifier and mods & Qt.ShiftModifier)
 
     def keyPressEvent(self, event):

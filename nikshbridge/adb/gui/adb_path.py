@@ -91,3 +91,26 @@ def prewarm_adb_server() -> None:
             target=run, name="NikShBridge-early-server-start", daemon=True
         )
         _prewarm_thread.start()
+
+
+def console_environment(device: dict):
+    """The environment of a shell on this PC in which ``adb`` is the one the window uses. *device*: ``{"serial", "server_host",
+    "server_port"}`` of the device its commands are for ({}: none). None where no adb is known yet."""
+    import os
+
+    from ..tools import find_adb
+    try:
+        adb = gui_adb_path() or find_adb()
+    except Exception:
+        adb = None
+    if not adb or not os.path.isfile(adb):
+        return None
+    env = dict(os.environ)
+    name = next((n for n in env if n.upper() == "PATH"), "PATH")
+    folder = os.path.dirname(os.path.abspath(adb))
+    env[name] = os.pathsep.join([folder, *[p for p in env.get(name, "").split(os.pathsep) if p and os.path.normcase(p) != os.path.normcase(folder)]])
+    if device.get("serial"):
+        env["ANDROID_SERIAL"] = device["serial"]
+    if device.get("server_host"):
+        env["ADB_SERVER_SOCKET"] = f"tcp:{device['server_host']}:{device.get('server_port') or 5037}"
+    return env

@@ -11,6 +11,7 @@ import os
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from .. import kinds
 from . import intro, qtutil
 from .localshell import LineEditor, LocalShell, available_shells
 from .page_bar import (PageBar, StripPage, page_row, row_button, row_separator,
@@ -102,6 +103,7 @@ class LocalTerminalWidget(StripPage):
         from .terminal import ReaderThread, Writer
         folder = os.path.expanduser(self.session.get("folder") or "")
         shell = LocalShell(self.which.currentText() or None, **({"cwd": folder} if os.path.isdir(folder) else {}))
+        shell.env = kinds.console_environment(self.session)
         try:
             shell.start()
         except Exception as exc:

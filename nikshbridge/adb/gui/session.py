@@ -572,6 +572,12 @@ class AdbSession(Device, StripPage):
         menu.addSeparator()
         add(menu, "terminal", "teal", "Second terminal", self.add_terminal_page, "Another shell on this device, as a page of its own",
             ready=False)
+        window = qtutil.owner_window(self)
+        if hasattr(window, "open_local_terminal"):
+            config = getattr(self.handler, "config", None)
+            add(menu, "monitor", "blue", "Console of this PC for this device", lambda: window.open_local_terminal(device={
+                "serial": getattr(config, "serial", "") or self.session.get("serial") or "", "server_host": self.session.get("server_host") or "",
+                "server_port": self.session.get("server_port") or 5037}), "PowerShell or cmd in which adb means this device")
         if self._automotive:
             phone = menu.addAction("Phone page")
             phone.setCheckable(True)

@@ -388,3 +388,62 @@ def test_addresses_typed_before_are_offered_again(window):
     for made in (form, again):
         made.close()
         made.deleteLater()
+
+
+def test_a_console_finds_the_programs_adb_and_the_device(window, device, qapp):  # noqa: F811
+    from nikshbridge import kinds
+    env = kinds.console_environment({"for_device": {"serial": SERIAL, "server_host": "lab-pc", "server_port": 5040}})
+    path = next(v for n, v in env.items() if n.upper() == "PATH")
+    assert path.split(os.pathsep)[0] == os.path.dirname(device.path) and env["ANDROID_SERIAL"] == SERIAL
+    assert env["ADB_SERVER_SOCKET"] == "tcp:lab-pc:5040" and "ANDROID_SERIAL" not in kinds.console_environment({})
+    page = window.open_local_terminal(device={"serial": SERIAL})
+    text = lambda: "".join(page.term.screen.row_text(i) for i in range(page.term.screen.total_rows))      # noqa: E731
+    wait(qapp, lambda: text().strip(), "no console")
+    page._on_keys(b"echo $env:ANDROID_SERIAL-is-it\r" if os.name == "nt" else b"echo $ANDROID_SERIAL-is-it\r")
+    wait(qapp, lambda: f"{SERIAL}-is-it" in text(), text()[-400:])
+
+
+def test_a_session_for_whichever_device_is_plugged_in_can_be_edited():
+    from nikshbridge.kinds.forms import AdbForm
+    form = AdbForm()
+    form.load({"type": "adb", "serial": "", "host": ""})
+    assert form.values()["serial"] == "" and form.values()["host"] == "" and not form.problem()
+    form.show_devices([])
+    assert form.device.currentData() == (form._ANY, "")
+    fresh = AdbForm()
+    fresh.show_devices([])
+    assert fresh.device.currentData()[0] == fresh._ADDRESS
+    fresh.show_devices([("A1", "Phone", "device", "USB")])
+    assert fresh.device.currentData() == ("device", "A1")
+    for made in (form, fresh):
+        made.deleteLater()
+
+
+def test_ctrl_1_to_4_bring_a_tab_forward_from_a_terminal(window, qapp):  # noqa: F811
+    from PySide6.QtTest import QTest
+    first, second = window.open_device(SERIAL), window.open_local_terminal()
+    wait(qapp, first.term_page.at_prompt, "no prompt")
+    window.activateWindow()
+    assert window.tabs.currentWidget() is second
+    second.term.setFocus()
+    QTest.keyClick(second.term, Qt.Key_1, Qt.ControlModifier)
+    spin(qapp, seconds=0.2)
+    assert window.tabs.currentWidget() is first
+
+
+def test_ctrl_shift_t_on_files_opens_another_files_page(window, qapp, monkeypatch):  # noqa: F811
+    from PySide6.QtTest import QTest
+    page, asked = window.open_device(SERIAL), []
+    wait(qapp, lambda: page._ready, "not connected")
+    monkeypatch.setattr(window, "new_session", lambda *a, **k: asked.append("new"))
+    page.show_subtab("files")
+    files = page._pages["files"].ensure_built()
+    monkeypatch.setattr(files, "_request_new_tab", lambda *a: asked.append("files"))
+    spin(qapp, seconds=0.5)
+    window.activateWindow()
+    files.setFocus()
+    QTest.keyClick(files, Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+    QTest.keyClick(files, Qt.Key_T, Qt.ControlModifier | Qt.ShiftModifier)
+    spin(qapp, seconds=0.2)
+    print(asked, page.inner.count())
+    assert "new" not in asked

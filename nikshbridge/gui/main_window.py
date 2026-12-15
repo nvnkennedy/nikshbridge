@@ -1853,12 +1853,36 @@ class MainWindow(QMainWindow):
                           ("Ctrl+Shift+W", self._close_current_tab),
                           ("Ctrl+Return", self.open_selected), ("F1", self._open_docs)):
             key = QShortcut(QKeySequence(seq), self, activated=slot, context=context)
+            if seq == "Ctrl+Shift+T":
+                key.activatedAmbiguously.connect(self._new_or_files)
             if seq == "Ctrl+T":
                 self._new_session_key = key      # (the start page shows it)
+        for number in range(1, 5):
+            QShortcut(QKeySequence(f"Ctrl+{number}"), self, activated=lambda n=number: self._pinned_by_key(n), context=context)
         for seq, step in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1)):
             key = QShortcut(QKeySequence(seq), self, activated=lambda n=step: self._step_tab(n), context=context)
             if step == 1:
                 self._next_tab_key = key
+
+    def _new_or_files(self):
+        """Ctrl+Shift+T is a Files page's key as well (another Files page), and Qt runs neither of two: the page in use has it first."""
+        widget = QApplication.focusWidget()
+        while widget is not None and widget is not self:
+            for key in widget.findChildren(QShortcut, options=Qt.FindDirectChildrenOnly):
+                if key.key() == QKeySequence("Ctrl+Shift+T") and key.isEnabled():
+                    key.activated.emit()
+                    return
+            widget = widget.parentWidget()
+        self.new_session()
+
+    def _pinned_by_key(self, number):
+        """Ctrl+1 to Ctrl+4: that session of the Pinned tab, else that tab."""
+        if self._grid is not None and self._holds_sessions(self.tabs.currentWidget()):
+            sessions = self._grid.sessions()
+            if number <= len(sessions):
+                self._grid.use(sessions[number - 1])
+        elif number <= self.tabs.count():
+            self.tabs.setCurrentIndex(number - 1)
 
     def _step_tab(self, step):
         """The next tab of the row, the one before with -1, round its ends."""
@@ -2168,10 +2192,10 @@ class MainWindow(QMainWindow):
         qtutil.run_job(self._jobs, lambda: pair(*pairing, server=(session["server_host"], session["server_port"])), on_done=paired,
                        on_fail=lambda why: self.notify(f"Not paired: {why}", "error"))
 
-    def open_local_terminal(self, *_):
-        """A shell on THIS machine in its own tab (PowerShell / cmd, or $SHELL)."""
+    def open_local_terminal(self, *_, device=None):
+        """A shell on THIS machine in its own tab (PowerShell / cmd, or $SHELL). *device*: the one its adb commands are for."""
         from .local_terminal import LocalTerminalWidget
-        panel = LocalTerminalWidget()
+        panel = LocalTerminalWidget(session={"name": "", "type": "local", "for_device": device}) if device else LocalTerminalWidget()
         panel.log.connect(self.log_panel.append)
         title = self._numbered_title(panel.which.currentText() or "Console", panel)
         panel.session.update(name=title, unsaved=True)      # (a name of its own, never that of a saved one)

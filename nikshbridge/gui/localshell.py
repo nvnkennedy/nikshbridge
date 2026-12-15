@@ -181,6 +181,8 @@ class LocalShell:
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    env = None                           # what the shell finds in its environment; None: what this program has
+
     def start(self) -> None:
         self._started_at = (time.monotonic(), time.time())
         if _WINDOWS:
@@ -189,7 +191,7 @@ class LocalShell:
             argv = WINDOWS_SHELLS.get(self.label) or WINDOWS_SHELLS["PowerShell"]
             self._proc = subprocess.Popen(
                 argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, bufsize=0, cwd=self.cwd,
+                stderr=subprocess.STDOUT, bufsize=0, cwd=self.cwd, env=self.env,
                 # no window; and its own process group, so it is not hit by a
                 # Ctrl+C aimed at the app that launched NikShBridge from a console
                 creationflags=0x08000000 | 0x00000200)
@@ -201,7 +203,7 @@ class LocalShell:
         except OSError:
             self._slave_name = None
         shell = os.environ.get("SHELL") or "/bin/sh"
-        env = dict(os.environ, TERM="xterm-256color")
+        env = dict(self.env or os.environ, TERM="xterm-256color")
         try:
             self._proc = subprocess.Popen(
                 [shell, "-i"], stdin=slave, stdout=slave, stderr=slave,
@@ -224,7 +226,7 @@ class LocalShell:
         try:
             from .conpty import PseudoConsole
             argv = CONSOLE_SHELLS.get(self.label) or CONSOLE_SHELLS["PowerShell"]
-            console = PseudoConsole(argv, cwd=self.cwd)
+            console = PseudoConsole(argv, cwd=self.cwd, env=self.env)
         except Exception:
             return False
         self._console = self._proc = console

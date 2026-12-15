@@ -85,7 +85,8 @@ class AdbForm(QGroupBox):
     """A device found by itself, an address over Wi-Fi, or a new device to pair."""
 
     changed = Signal()
-    _ADDRESS, _PAIR = "address", "pair"
+    _ADDRESS, _PAIR, _ANY = "address", "pair", "any"
+    _FIXED = 3                              # the rows below the devices
 
     def __init__(self, parent=None):
         super().__init__("ADB", parent)
@@ -94,6 +95,7 @@ class AdbForm(QGroupBox):
         column.addLayout(self.form)
         self.device = QComboBox()
         self.device.setToolTip("Devices on this PC show up here by themselves")
+        self.device.addItem("Whichever device is plugged in", (self._ANY, ""))
         self.device.addItem("Over Wi-Fi: address and port", (self._ADDRESS, ""))
         self.device.addItem("Pair a new device (Android 11 and later)", (self._PAIR, ""))
         self.form.addRow("Device", self.device)
@@ -118,6 +120,7 @@ class AdbForm(QGroupBox):
         self.form.addRow("Open with", self.first)
         self.hint = _hint("")
         column.addWidget(self.hint)
+        self.device.setCurrentIndex(1)          # (the address, until a device shows up)
         self.device.currentIndexChanged.connect(self._sync)
         self._watch = None
         self._names = {}                        # serial -> name, as last seen
@@ -179,26 +182,26 @@ class AdbForm(QGroupBox):
     def show_devices(self, devices):
         """*devices*: [(serial, name, state, how it is connected)]"""
         keep = self.device.currentData()
-        chosen = keep and keep[0] == "device" or self.device.count() > 2
+        chosen = keep and keep[0] == "device" or self.device.count() > self._FIXED
         devices = list(devices)
         if keep and keep[0] == "device" and keep[1] not in [d[0] for d in devices]:
             # the one chosen stays chosen while it is not there: never another device in its place
             devices.insert(0, (keep[1], self._names.get(keep[1], ""), "not connected", ""))
         self._names.update({d[0]: d[1] for d in devices if d[1]})
         self.device.blockSignals(True)
-        while self.device.count() > 2:
+        while self.device.count() > self._FIXED:
             self.device.removeItem(0)
         for at, (serial, name, state, how) in enumerate(devices):
             words = f"{name or serial} · {how}" if state == "device" else f"{name or serial} · {state}"
             self.device.insertItem(at, words, ("device", serial))
         index = next((i for i in range(self.device.count()) if self.device.itemData(i) == keep), 0)
-        self.device.setCurrentIndex(index if chosen else 0)
+        self.device.setCurrentIndex(index if chosen or keep == (self._ANY, "") else 0 if devices else 1)
         self.device.blockSignals(False)
         self._sync()
 
     def _sync(self, *_):
         how = (self.device.currentData() or (self._ADDRESS, ""))[0]
-        self.form.setRowVisible(self.address, how != "device")
+        self.form.setRowVisible(self.address, how in (self._ADDRESS, self._PAIR))
         for field in (self.pair_address, self.code):
             self.form.setRowVisible(field, how == self._PAIR)
         self.hint.setText({
@@ -213,7 +216,7 @@ class AdbForm(QGroupBox):
 
     def problem(self):
         how = self.device.currentData()[0]
-        if how != "device" and split_address(self.address.text(), 5555) is None:
+        if how in (self._ADDRESS, self._PAIR) and split_address(self.address.text(), 5555) is None:
             return "Enter the device's address, for example 192.168.1.50:5555."
         if how == self._PAIR:
             if split_address(self.pair_address.text(), 0) is None:
@@ -241,6 +244,8 @@ class AdbForm(QGroupBox):
             self.device.setCurrentIndex(0)
         elif session.get("host"):
             self.address.setText(join_address(session["host"], session.get("port") or 5555))
+        else:
+            self.device.setCurrentIndex(self.device.findText("Whichever device is plugged in"))
         if session.get("server_host"):
             port = session.get("server_port") or 5037
             self.server.setText(session["server_host"] if port == 5037 else join_address(session["server_host"], port))
@@ -249,7 +254,7 @@ class AdbForm(QGroupBox):
     def values(self):
         how, serial = self.device.currentData()
         values = {"serial": serial, "host": "", "port": 5555, "server_host": "", "server_port": 5037, "first_page": self.first.currentData()}
-        if how != "device":
+        if how in (self._ADDRESS, self._PAIR):
             values["host"], values["port"] = split_address(self.address.text(), 5555) or ("", 5555)
         server = split_address(self.server.text(), 5037) if self.server.text().strip() else None
         if server:

@@ -77,6 +77,15 @@ def widget(session: dict, password: str = "", jump_password: str = ""):
     return (SerialSessionWidget if kind == "serial" else SshSessionWidget)(session, password, jump_password)
 
 
+def console_environment(session: dict):
+    """What a Console's shell gets: with the ADB part on, the program's own adb before any other in PATH, and for a Console opened from a
+    device that device. None: nothing special."""
+    if "adb" not in parts_on():
+        return None
+    from ..adb.gui.adb_path import console_environment as made
+    return made(session.get("for_device") or {})
+
+
 def settings_pages() -> list:
     """The Settings pages of the parts in use that have one of their own: [(title, widget)], each with ``save()``."""
     pages = []
