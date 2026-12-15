@@ -129,6 +129,8 @@ def _suspend(process):
     """The whole process stands still, as one that hangs in a library does."""
     if os.name == "nt":
         import ctypes
+        if sys.prefix != sys.base_prefix:
+            pytest.skip("in a virtual environment python.exe only starts the worker: there is nothing to make hang")
         ctypes.WinDLL("ntdll").NtSuspendProcess(int(process._handle))
     else:
         import signal
