@@ -406,6 +406,9 @@ class SessionsPanel(QFrame):
             self.apply_filter(self._filter)
         elif kind == "open":
             self.open_page.emit(item.data(ROLE_PAGE))
+        elif kind == "saved" and item.data(ROLE_PINNED):
+            name = item.data(Qt.UserRole)        # one click; the second of a double-click finds it open
+            qtutil.single_shot(0, self, lambda: self.open_found.emit("pinned", name))
         elif kind in ("device", "recent"):
             what = item.data(ROLE_PAGE)          # (later: the list is rebuilt, and the click still runs in it)
             qtutil.single_shot(0, self, lambda: self.open_found.emit(kind, what))

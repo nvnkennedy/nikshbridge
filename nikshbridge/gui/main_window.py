@@ -528,6 +528,12 @@ class MainWindow(QMainWindow):
         m_help.addSeparator()
         m_help.addAction(named["about"])
         self._build_new_menu()
+        if not self.embedded:                # in the work area the menu bar is hidden, and Qt then drops the keys of its menus
+            for entry in mb.actions():
+                menu = qtutil.menu_of(entry)
+                for action in menu.actions() if menu is not None else ():
+                    if not action.shortcut().isEmpty():
+                        self.addAction(action)
 
     def _sync_theme_menu(self):
         """View's themes: the one in force ticked; gone while the embedding application decides the theme."""
@@ -631,11 +637,10 @@ class MainWindow(QMainWindow):
     def open_device(self, serial):
         """A connected device, by one click: its saved session if it has one, else one that is not saved."""
         for w in self._all_sessions():
-            s = getattr(w, "session", None) or {}
-            if s.get("type") == "adb" and s.get("serial") == serial and not s.get("server_host"):
+            if _is_device(getattr(w, "session", None) or {}, serial):
                 self.activate_session_widget(w)
                 return w
-        saved = next((s for s in self.store.sessions if s.get("type") == "adb" and s.get("serial") == serial and not s.get("server_host")), None)
+        saved = next((s for s in self.store.sessions if _is_device(s, serial)), None)
         if saved is not None:
             return self.open_session_named(saved["name"])
         found = {d.serial: d for d in self._devices.devices()} if getattr(self, "_devices", None) is not None else {}
@@ -643,12 +648,47 @@ class MainWindow(QMainWindow):
         if device is not None and not device.ready:
             self.notify(f"{device.name}: {device.hint}", "warn")
             return None
-        return self.open_session_config({"name": self.store.unique_name(device.name if device is not None else serial), "type": "adb",
-                                         "serial": serial, "unsaved": True})
+        return self.open_session_config(dict(self._device_session(serial), unsaved=True))
+
+    def _device_session(self, serial) -> dict:
+        """A session for the connected device *serial*: by its address where it is there over the network."""
+        from ..adb.gui.devices import address_of
+        found = next((d for d in self._devices.devices() if d.serial == serial), None) if getattr(self, "_devices", None) is not None else None
+        host, port = address_of(serial)
+        where = {"host": host, "port": port, "serial": ""} if host else {"serial": serial}
+        return dict({"name": self.store.unique_name(found.name if found is not None else serial), "type": "adb"}, **where)
+
+    def save_device(self, serial, pinned=False) -> None:
+        session = self._device_session(serial)
+        if pinned:
+            session["pinned"] = True
+        self._save_session_of(session)
+
+    def save_open_session(self, page) -> None:
+        """A session that was opened without being saved joins the saved ones (no password is stored)."""
+        session = {k: v for k, v in (getattr(page, "session", None) or {}).items() if k != "unsaved"}
+        if self._save_session_of(session):
+            page.session["name"] = session["name"]
+            page.session.pop("unsaved", None)
+            self.refresh_sessions()
+
+    def _save_session_of(self, session) -> bool:
+        session["name"] = self.store.unique_name(session.get("name") or "session")
+        if not self._change_store("Saving the session", self.store.save_without_secrets, session):
+            return False
+        self.refresh_sessions()
+        self.notify(f"{session['name']} is saved", "ok")
+        return True
 
     def _open_found(self, kind, what):
-        """A row of Connected or Recent."""
-        if kind == "device":
+        """A click on a row of Connected, Recent or Pinned."""
+        if kind == "pinned":
+            own = next((w for w in self._all_sessions() if (getattr(w, "session", None) or {}).get("name") == what), None)
+            if own is not None:
+                self.activate_session_widget(own)
+            else:
+                self.open_session_named(what)
+        elif kind == "device":
             self.open_device(what)
         elif what.get("type") == "adb" and what.get("serial"):
             self.open_device(what["serial"])
@@ -660,9 +700,10 @@ class MainWindow(QMainWindow):
         from . import carry
         sessions = [getattr(w, "session", None) or {} for w in self._all_sessions()]
         busy = {s.get("serial") or (f"{s['host']}:{s.get('port') or 5555}" if s.get("host") else "") for s in sessions if s.get("type") == "adb"}
-        busy |= {s.get("serial") for s in self.store.sessions if s.get("type") == "adb" and not s.get("server_host")}      # (its saved row says it)
         watch = getattr(self, "_devices", None)
-        found = [d for d in watch.devices() if d.serial not in busy] if watch is not None else []
+        # (one that is saved says it in its saved row)
+        found = [d for d in watch.devices() if d.serial not in busy
+                 and not any(_is_device(s, d.serial) for s in self.store.sessions)] if watch is not None else []
         icon = glyphs.kind_icon("adb")
         devices = [(d.serial, d.name, icon, f"{d.serial} · {d.how}" if d.ready else d.state, f"{d.name} ({d.serial})\n{d.hint or 'Click to open it'}")
                    for d in found]
@@ -757,6 +798,13 @@ class MainWindow(QMainWindow):
         return getattr(self._current_session_widget(), "term", None)
 
     def _save_current_output(self):
+        page = self._current_session_widget()        # the log on screen, where one is
+        inner = getattr(page, "inner", None)
+        shown = inner.currentWidget() if inner is not None else None
+        logs = getattr(shown, "page", None) or shown
+        if hasattr(logs, "_save") and (hasattr(logs, "btn_start") or logs is getattr(page, "logs_tab", None)):
+            logs._save()
+            return
         t = self._current_term()
         if t is not None and hasattr(t, "_save_output"):
             t._save_output()
@@ -1295,14 +1343,17 @@ class MainWindow(QMainWindow):
         self._refresh_home()             # (it lists the keys that work)
 
     def _on_session_activated(self, item):
-        from .sessions_panel import ROLE_KIND
+        from .sessions_panel import ROLE_KIND, ROLE_PINNED
         try:
             kind = item.data(ROLE_KIND) if item is not None else None
         except RuntimeError:             # the row is gone: the list was rebuilt
             return
         if kind == "saved":
             self.session_list.setCurrentItem(item)
-            self.open_selected()
+            if item.data(ROLE_PINNED):       # (a click on it opened it already)
+                self._open_found("pinned", item.data(Qt.UserRole))
+            else:
+                self.open_selected()
         elif kind == "open":
             from .sessions_panel import ROLE_PAGE
             self._on_open_row(item.data(ROLE_PAGE))
@@ -1498,11 +1549,7 @@ class MainWindow(QMainWindow):
             act.setEnabled(ok and not held)
 
     def _edit_named(self, name):
-        for item in self._sessions_panel.saved_items():
-            if item.data(Qt.UserRole) == name:
-                self.session_list.setCurrentItem(item)
-                break
-        self.edit_session()
+        self.edit_session(name)                  # (an open one is under Open now, not among the saved rows)
 
     def _on_tab_changed(self, index):
         page = self.tabs.widget(index)
@@ -1861,7 +1908,7 @@ class MainWindow(QMainWindow):
         here = {d.serial for d in watch.devices() if d.ready} if watch is not None else set()
 
         def there(s):                   # a saved device that is connected right now
-            return s.get("type") == "adb" and bool(s.get("serial")) and s["serial"] in here and not s.get("server_host")
+            return any(_is_device(s, serial) for serial in here)
         saved_rows = [(s.get("name"),
                        glyphs.kind_icon(glyphs.kind_of(s), "ok" if there(s) else None, emoji=s.get("icon"), ring="raised"),
                        self._where(s) + (" · connected" if there(s) else ""), bool(s.get("pinned")))
@@ -1912,6 +1959,7 @@ class MainWindow(QMainWindow):
         if not text:
             self._sessions_by_key(True)
             return
+        from .sessions_panel import ROLE_KIND, ROLE_PAGE
         exact = self.store.get(text)
         if exact:
             self.open_session_named(text)
@@ -1923,7 +1971,13 @@ class MainWindow(QMainWindow):
                 self.open_selected()
                 self.quick.clear()
                 return
-        self.new_session(**quick_connect_fields(text))
+        for item in (self.session_list.item(i) for i in range(self.session_list.count())):
+            if not item.isHidden() and item.data(ROLE_KIND) in ("device", "recent"):
+                kind, what = item.data(ROLE_KIND), item.data(ROLE_PAGE)
+                self.quick.clear()
+                self._open_found(kind, what)
+                return
+        self.new_session(**quick_connect_fields(text, {k.key for k in kinds.shown()}))
 
     def _session_menu(self, pos):
         from PySide6.QtWidgets import QMenu
@@ -1937,6 +1991,25 @@ class MainWindow(QMainWindow):
                            lambda: self._on_open_row(page))
             menu.addAction(glyphs.close_icon(), "Close it",
                            lambda: self._close_session_widget(page))
+            own = getattr(page, "session", None) or {}
+            if own.get("type") in ("adb", "ssh", "serial"):
+                menu.addSeparator()
+                if own.get("unsaved") or not self.store.exists(own.get("name") or ""):
+                    menu.addAction(glyphs.icon("bookmark", "blue"), "Save this session", lambda: self.save_open_session(page))
+                else:
+                    name, pinned = own["name"], self.store.is_pinned(own["name"])
+                    menu.addAction(glyphs.icon("edit", "purple"), "Edit…", lambda: self.edit_session(name))
+                    menu.addAction(glyphs.icon("pin", "blue"), "Unpin" if pinned else "Pin to the top",
+                                   lambda: self.set_session_pinned(name, not pinned))
+        elif kind == "device":
+            serial = item.data(ROLE_PAGE)
+            menu.addAction(theme.emoji_icon("▶"), "Open", lambda: self.open_device(serial))
+            menu.addAction(glyphs.icon("bookmark", "blue"), "Save it", lambda: self.save_device(serial))
+            menu.addAction(glyphs.icon("pin", "blue"), "Save and pin it", lambda: self.save_device(serial, pinned=True))
+        elif kind == "recent":
+            what = {k: v for k, v in item.data(ROLE_PAGE).items() if k not in ("opened", "unsaved")}
+            menu.addAction(theme.emoji_icon("▶"), "Open", lambda: self._open_found("recent", what))
+            menu.addAction(glyphs.icon("bookmark", "blue"), "Save it", lambda: self._save_session_of(dict(what)))
         elif kind == "saved":
             self.session_list.setCurrentItem(item)
             menu.addAction(theme.emoji_icon("▶"), "Open / Connect", self.open_selected)
@@ -1963,6 +2036,13 @@ class MainWindow(QMainWindow):
             return
         s["name"] = self.store.unique_name(s.get("name", "session") + " (copy)")
         s.pop("pinned", None)            # (the copy is not pinned by itself)
+        if s.get("type") == "adb":       # one device is one entry: the copy is for another one
+            dlg = SessionDialog(self, existing=s)
+            accepted, changed = dlg.exec() == QDialog.Accepted, dlg.result_session()
+            dlg.deleteLater()
+            if not accepted:
+                return
+            s = dict(s, **changed)
         if not self._change_store(
                 "Duplicating the session", self.store.save, s,
                 SessionStore.password(name) or "",
@@ -2082,9 +2162,9 @@ class MainWindow(QMainWindow):
         """What the start page leaves out right now (hosted: the self-update)."""
         return {"updates"} if self.embedded else set()
 
-    def edit_session(self):
-        name = self._selected_name()
-        if not name:
+    def edit_session(self, name=None):
+        name = name or self._selected_name()
+        if not name or not self.store.exists(name):
             return
         dlg = SessionDialog(self, existing=self.store.get(name))
         accepted = dlg.exec() == QDialog.Accepted
@@ -2103,6 +2183,11 @@ class MainWindow(QMainWindow):
                 if not self._change_store("Renaming the session", self.store.rename,
                                           name, s["name"]):
                     return
+                for page in self._all_sessions():        # (the open one goes on under its new name)
+                    own = getattr(page, "session", None) or {}
+                    if own.get("name") == name and not own.get("unsaved"):
+                        own["name"] = s["name"]
+                        self.rename_page(page, s["name"])
             self._change_store("Saving the session", self.store.save, s,
                                dlg.password_value(),
                                jump_secret_to_store(s, dlg.jump_password_value()))
@@ -2780,7 +2865,16 @@ class MainWindow(QMainWindow):
             pass
 
 
-def quick_connect_fields(text: str) -> dict:
+def _is_device(session, serial) -> bool:
+    """Whether the ADB session *session* is the device adb lists here as *serial* (its serial number, or its address)."""
+    if session.get("type") != "adb" or session.get("server_host") or not serial:
+        return False
+    if session.get("host"):
+        return serial == f"{session['host']}:{session.get('port') or 5555}"
+    return session.get("serial") == serial
+
+
+def quick_connect_fields(text: str, offered=("local", "adb", "ssh", "serial")) -> dict:
     """What Quick connect's text says, as new_session()'s arguments: a COM port
     (COM3, /dev/ttyUSB0) is a serial session; anything else user@host[:port]."""
     import re
@@ -2792,6 +2886,9 @@ def quick_connect_fields(text: str) -> dict:
     device = re.fullmatch(r"(\d{1,3}(?:\.\d{1,3}){3}):(\d{4,5})", t)
     if device and (5555 <= int(device[2]) <= 5585 or 30000 <= int(device[2]) < 65536):      # the ports of adb over a network
         return {"prefer_type": "adb", "prefill_host": device[1], "prefill_port": int(device[2])}
+    if "ssh" not in offered and "adb" in offered:        # (an address can only be a device's then)
+        host, _, port = t.partition(":")
+        return dict({"prefer_type": "adb", "prefill_host": host}, **({"prefill_port": int(port)} if port.isdigit() else {}))
     fields = {"prefer_type": "ssh"}
     if "@" in t:
         user, t = t.rsplit("@", 1)

@@ -49,6 +49,15 @@ class Found(NamedTuple):
                 }.get(self.state, f"Started into {self.state}")
 
 
+def address_of(serial: str) -> tuple:
+    """``(host, port)`` of a device adb lists by its address, ``("", 0)`` for any other."""
+    if is_network_serial(serial) and not is_mdns_serial(serial):
+        host, _, port = serial.rpartition(":")
+        if host and port.isdigit():
+            return host.strip("[]"), int(port)
+    return "", 0
+
+
 def describe(device) -> Found:
     serial = device.serial
     how = ("Emulator" if serial.startswith("emulator-") else "Wi-Fi" if is_mdns_serial(serial) or is_network_serial(serial) else "USB")
@@ -328,7 +337,13 @@ class DeviceWatch(QObject):
     def _on_devices(self, devices) -> None:
         if self._tracker is None:
             return
-        self._devices = list(devices)
+        before, self._devices = {d.serial for d in self._devices}, list(devices)
+        for d in devices:
+            if d.serial not in before:
+                found = describe(d)
+                self.log.emit(f"[INFO] Device: {found.name} ({d.serial}, {found.how}){'' if found.ready else ': ' + found.hint}")
+        if before and not devices:
+            self.log.emit("[INFO] No device is connected any more")
         if self._given_up:                       # somebody else started the server
             self._given_up = False
             self.server.emit("ready", "ADB is ready")

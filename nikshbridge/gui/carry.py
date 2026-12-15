@@ -27,12 +27,19 @@ def read(store, path: str) -> tuple:
             data = json.load(fh)
     except ValueError:
         raise ValueError("This is no file of saved sessions.") from None
-    found = data.get("sessions") if isinstance(data, dict) else data
+    found = data.get("sessions", data.get("targets")) if isinstance(data, dict) else data
     if not isinstance(found, list) or not all(isinstance(s, dict) for s in found):
         raise ValueError("This is no file of saved sessions.")
     added, left = 0, []
     for session in found:
         name = str(session.get("name") or "").strip()
+        if session.get("type") in ("usb", "network", "remote"):      # a file of ADB Central's
+            from ..adb.targets import session_of
+            try:
+                session = session_of(session)
+            except ValueError as exc:
+                left.append(f"{name or 'a device without a name'}: {exc}")
+                continue
         if not name or session.get("type") not in KINDS:
             left.append(f"{name or 'a session without a name'}: no session NikShBridge knows")
             continue

@@ -206,3 +206,89 @@ def test_the_prompt_of_a_device_is_coloured():
     assert _PROMPT.match("root@hu-2:/ # ").groups() == (None, "root@hu-2", "/")
     for text in ("http://x/ $ ", "error: no file", "12:30:01 up"):
         assert not _PROMPT.match(text)
+
+
+# ---- what the audit of 15.12.2026 found missing ----
+def test_an_open_session_can_be_edited_renamed_and_pinned(window, monkeypatch):
+    from nikshbridge.gui import main_window
+    window.store.save({"name": "Mine", "type": "adb", "serial": SERIAL})
+    page, seen = window.open_device(SERIAL), []
+
+    def answer(self):
+        seen.append(self.result_session()["name"])
+        self.name.setText("Bench 3")
+        self.done(1)
+        return 1
+    monkeypatch.setattr(main_window.SessionDialog, "exec", answer)
+    window._edit_named("Mine")
+    assert seen == ["Mine"] and window.store.names() == ["Bench 3"]
+    assert page.session["name"] == "Bench 3" and window.tabs.tabText(window.tabs.indexOf(page)) == "Bench 3"
+    window.set_session_pinned("Bench 3", True)
+    assert window.store.is_pinned("Bench 3")
+
+
+def test_a_connected_device_and_an_open_session_can_be_saved(window):
+    window.save_device(SERIAL, pinned=True)
+    [name] = window.store.names()
+    assert window.store.get(name)["serial"] == SERIAL and window.store.is_pinned(name) and not rows(window, "device")
+    window.store.delete(name)
+    window.refresh_sessions()
+    page = window.open_device(SERIAL)
+    assert page.session.get("unsaved")
+    window.save_open_session(page)
+    assert window.store.names() == [page.session["name"]] and not page.session.get("unsaved")
+
+
+def test_a_device_saved_by_its_address_is_known_again():
+    from nikshbridge.adb.gui.devices import address_of
+    from nikshbridge.gui.main_window import _is_device, quick_connect_fields
+    saved = {"type": "adb", "host": "192.168.1.50", "port": 41233, "serial": ""}
+    assert _is_device(saved, "192.168.1.50:41233") and not _is_device(saved, "192.168.1.50:5555") and not _is_device(saved, "")
+    assert _is_device({"type": "adb", "host": "10.0.0.5"}, "10.0.0.5:5555")
+    assert not _is_device({"type": "adb", "serial": "A", "server_host": "lab-pc"}, "A") and not _is_device({"type": "ssh", "serial": "A"}, "A")
+    assert address_of("192.168.1.50:41233") == ("192.168.1.50", 41233) and address_of(SERIAL) == ("", 0)
+    assert quick_connect_fields("10.0.0.5", {"local", "adb"}) == {"prefer_type": "adb", "prefill_host": "10.0.0.5"}
+    assert quick_connect_fields("10.0.0.5")["prefer_type"] == "ssh"
+
+
+def test_a_pinned_row_opens_with_one_click_and_only_once(window, qapp):  # noqa: F811
+    window.store.save({"name": "Mine", "type": "adb", "serial": SERIAL, "pinned": True})
+    window.refresh_sessions()
+    [row] = rows(window, "saved")
+    window._sessions_panel._on_clicked(row)
+    wait(qapp, window._all_sessions, "not opened")
+    window._open_found("pinned", "Mine")                 # (the second half of a double-click)
+    assert len(window._all_sessions()) == 1
+
+
+def test_quick_connect_opens_the_connected_device_that_matches(window):
+    window.quick.setText(SERIAL[:5])
+    window._quick_enter()
+    assert [s.session["serial"] for s in window._all_sessions()] == [SERIAL]
+
+
+def test_the_keys_of_the_menus_work_in_the_work_area(window, qapp):  # noqa: F811
+    from PySide6.QtTest import QTest
+    window.activateWindow()
+    window.toggle_work_area(True)
+    assert window.in_work_area() and window._work_act in window.actions()
+    QTest.keyClick(window, Qt.Key_F11)
+    spin(qapp, seconds=0.2)
+    assert not window.in_work_area()
+    page = window.open_device(SERIAL)
+    wait(qapp, page.term_page.at_prompt, "no prompt")
+    page.term.setFocus()
+    QTest.keyClick(page.term, Qt.Key_F11)                # the keyboard in a terminal
+    spin(qapp, seconds=0.2)
+    assert window.in_work_area()
+    QTest.keyClick(page.term, Qt.Key_F11)
+    spin(qapp, seconds=0.2)
+    assert not window.in_work_area()
+
+
+def test_a_file_of_adb_centrals_can_be_imported(window, tmp_path):
+    path = tmp_path / "targets.json"
+    path.write_text(json.dumps([{"name": "Phone", "type": "usb", "serial": "ABC"}, {"name": "Wi-Fi", "type": "network", "host": "10.0.0.7", "port": 5555},
+                                {"name": "Lab", "type": "remote", "adb_host": "lab-pc", "adb_port": 5037, "serial": "XYZ"}]), encoding="utf-8")
+    assert carry.read(window.store, str(path)) == (3, [])
+    assert window.store.get("Lab")["server_host"] == "lab-pc" and window.store.get("Wi-Fi")["host"] == "10.0.0.7"
