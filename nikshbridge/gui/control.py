@@ -943,6 +943,7 @@ class ControlBridge(QObject):
         widget.sessions_panel_shown.connect(lambda shown: self.send_event("sidebar", shown=shown))
         widget.toast.connect(lambda told: self.send_event("toast", **told))
         widget.progress.connect(lambda work: self.send_event("progress", **work))
+        widget.told.connect(lambda event, facts: self.send_event(event, **facts))
         widget.theme_changed.connect(lambda name: self.send_event("theme_changed", theme=name))
         widget.settings_changed.connect(
             lambda keys: self.send_event("settings_changed", keys=list(keys)))
@@ -1433,6 +1434,11 @@ class ControlBridge(QObject):
     def cmd_cancel_progress(self, rid, progress):
         if not self.widget.cancel_progress(progress):
             raise ProtocolError(f"there is no progress {_shown(progress)} to cancel")
+        return {}
+
+    def cmd_press_toast(self, rid, toast, action):
+        if not self.widget.press_toast(toast, action):
+            raise ProtocolError(f"the message {_shown(toast)} has no {_shown(action)} (any more)")
         return {}
 
     def cmd_action_names(self, rid):

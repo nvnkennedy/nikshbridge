@@ -604,6 +604,10 @@ class NikShBridgeProcess:
         """Cancel the transfer whose ``progress`` event has that key ("p13")."""
         self.call("cancel_progress", progress=progress)
 
+    def press_toast(self, toast: str, action: str) -> None:
+        """Press a button of a message your program shows itself: one of the ``actions`` of its ``toast`` event."""
+        self.call("press_toast", toast=toast, action=action)
+
     def allow_foreground(self) -> None:
         """Windows: let NikShBridge's process bring its window to the front, which it
         needs to take the keyboard with ``hosting="owned"`` (your program can

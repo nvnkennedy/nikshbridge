@@ -5,12 +5,12 @@ colours; ADB Central's pages name their parts their own way, so each of them get
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 
-from ...gui import glyphs, page_bar
+from ...gui import glyphs, page_bar, qtutil, tidings
 from ...gui import theme as window_theme
-from . import theme
+from . import busy, notices, theme
 
 _line = glyphs._line
 glyphs._GLYPHS.update({
@@ -29,6 +29,35 @@ glyphs.KINDS.setdefault(KIND, ("device", "green"))
 glyphs.KINDS.setdefault("screens", ("displays", "teal"))        # (the Screens tab)
 page_bar.PAGE_LOOKS.update({"Remote": ("remote", "purple"), "Apps": ("apps", "orange"), "Phone": ("call", "green"),
                             "Displays": ("displays", "pink")})
+
+
+# ---- what these pages tell a host program (their toasts, the progress of a copy, recordings) ----
+def _pass_on(event, **facts):
+    for key in ("toast", "progress"):            # (the window counts its own, too)
+        if facts.get(key):
+            facts[key] = f"adb-{facts[key]}"
+    tidings.tell(event, facts)
+
+
+def _press(key, action):
+    call = notices.action(key, action)
+    if call is not None:
+        QTimer.singleShot(0, call)               # (after the answer: it may open a dialog)
+    return call is not None
+
+
+def _left_out(host):
+    """Whether a host shows the toasts of *host*'s window itself."""
+    try:
+        toasts = getattr(qtutil.owner_window(host), "_toasts", None)
+    except (AttributeError, RuntimeError):
+        return False
+    return bool(getattr(toasts, "silent", False))
+
+
+busy.on_event(_pass_on)
+tidings.presses("adb", _press)
+notices.left_out = _left_out
 
 
 class _Dress(QObject):
@@ -56,7 +85,6 @@ class _Dress(QObject):
 
     def eventFilter(self, watched, event):  # noqa: N802 - Qt API
         if event.type() in (QEvent.StyleChange, QEvent.PaletteChange) and window_theme.current_name() != self._name:
-            from ...gui import qtutil
             qtutil.single_shot(0, self, self.follow)     # (not in the middle of Qt's own walk over the widgets)
         return False
 

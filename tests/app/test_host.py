@@ -54,3 +54,36 @@ def test_saved_sessions_of_every_kind_are_told(widget):
 def test_a_wrong_first_page_is_refused(widget):
     with pytest.raises(ValueError):
         widget.open_device("X", first_page="Nowhere")
+
+
+def test_the_copies_of_a_device_reach_the_host(widget, device, gui, tmp_path):
+    """Their progress, their end as a message, and Cancel and the message's buttons by the key of the event."""
+    from fakedevice import SERIAL
+
+    from nikshbridge.adb.gui import notices
+    toasts, works, told, pressed = [], [], [], []
+    widget.toast.connect(toasts.append)
+    widget.progress.connect(works.append)
+    widget.told.connect(lambda event, facts: told.append((event, facts)))
+    session = widget.open_device(SERIAL)
+    page = session.page if hasattr(session, "page") else widget._win._all_sessions()[0]
+    assert gui(lambda: page._ready)
+    files = page._pages["files"].ensure_built()
+    window = widget._win
+    work = notices.Work(cancel=lambda: pressed.append("cancel"), text="Pushing a.bin", detail="", percent=None)
+    work.start()
+    assert works[-1]["progress"].startswith("adb-p") and works[-1]["state"] == "running" and works[-1]["can_cancel"]
+    assert widget.cancel_progress(works[-1]["progress"]) and gui(lambda: pressed == ["cancel"])
+    work.end("cancelled")
+    assert works[-1]["state"] == "cancelled" and not widget.cancel_progress(works[-1]["progress"])
+    shown = notices.toast(files, "ok", "Saved", "a.bin", path=str(tmp_path), actions=[("show", "Show in folder", lambda: pressed.append("show"))])
+    assert shown and toasts[-1]["actions"] == [{"id": "show", "text": "Show in folder"}] and toasts[-1]["shown"]
+    assert widget.press_toast(toasts[-1]["toast"], "show") and gui(lambda: pressed[-1] == "show")
+    assert not widget.press_toast(toasts[-1]["toast"], "other") and not widget.press_toast("t1", "show")
+    widget.set_chrome(toasts=False)
+    assert not notices.toast(files, "ok", "Saved again") and not toasts[-1]["shown"]        # (the host shows it)
+    widget.set_chrome(toasts=True)
+    from nikshbridge.adb.gui import busy
+    busy.tell("recording_started", serial=SERIAL, display=0, file="a.mp4")
+    assert told == [("recording_started", {"serial": SERIAL, "display": 0, "file": "a.mp4"})]
+    assert window._toasts is not None

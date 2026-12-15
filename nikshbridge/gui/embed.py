@@ -31,7 +31,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QSize, Signal
 from PySide6.QtWidgets import QMenu, QMessageBox, QVBoxLayout, QWidget
 from PySide6.QtGui import QAction
 
-from . import qtutil
+from . import qtutil, tidings
 from . import settings as settings_mod
 from . import settings_api
 from . import theme as theme_mod
@@ -341,6 +341,7 @@ class NikShBridgeWidget(QWidget):
     current_session_changed = Signal(object)    # EmbeddedSession or None
     log_message = Signal(str)                   # every line of the log dock
     sessions_panel_shown = Signal(bool)
+    told = Signal(str, dict)         # something else of a device's pages: "recording_started", "recording_stopped"
     toast = Signal(dict)             # what a card says: see EMBEDDING.md, Toasts
     progress = Signal(dict)          # a transfer under way, and its end
     theme_changed = Signal(str)
@@ -377,6 +378,7 @@ class NikShBridgeWidget(QWidget):
         self._win.sessions_panel_shown.connect(self.sessions_panel_shown)
         self._win._toasts.told.connect(self.toast)
         self._win._toasts.moved.connect(self.progress)
+        tidings.listen(self._on_tidings)
 
         self._register()
 
@@ -588,7 +590,20 @@ class NikShBridgeWidget(QWidget):
         """Cancel the transfer whose :attr:`progress` has that key ("p13"); False
         when there is none under way."""
         self._require_running()
-        return self._win._toasts.cancel(key)
+        return self._win._toasts.cancel(key) or tidings.press(key, "cancel")
+
+    def press_toast(self, key: str, action: str) -> bool:
+        """Press a button of a message (its ``actions``, for example ``"show_in_folder"``); False when it has none of that name."""
+        self._require_running()
+        return tidings.press(key, action)
+
+    def _on_tidings(self, event: str, facts: dict) -> None:
+        if self._is_shut_down:
+            return
+        if event in ("toast", "progress"):
+            getattr(self, event).emit(facts)
+        else:
+            self.told.emit(event, facts)
 
     # ---- settings, for a host that shows them on a page of its own ----
     def settings_schema(self) -> dict:
@@ -666,6 +681,7 @@ class NikShBridgeWidget(QWidget):
             _teardowns_waited = False    # new teardowns: nobody has waited for them
             _LIVE.pop(id(self), None)
             settings_mod.remove_listener(self._settings_listener)
+            tidings.forget(self._on_tidings)
             try:
                 self._win.shut_down()
             except RuntimeError:         # the host already deleted the Qt side

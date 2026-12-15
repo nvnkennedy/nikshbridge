@@ -290,6 +290,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `set_theme` | `name` | `{}` |
 | `set_chrome` | any of `menu_bar`, `ribbon`, `sidebar`, `log_dock`, `status_bar`, `settings_entry`, `toasts` (true / false; `null` leaves it as it is) | `{}` |
 | `cancel_progress` | `progress` | `{}` — cancel the transfer whose `progress` event has that key (`"p13"`), as the Cancel button would; an error when there is none |
+| `press_toast` | `toast`, `action` | `{}` — press a button of a message of a device's page: an `id` of its `actions`; an error when it has none of that name |
 | `action_names` | — | `["session", "local", …]` (see [Action names](#joining-the-hosts-menus-and-toolbars)) |
 | `menus` | — | NikShBridge's menus as they are now, for a host that shows them in its own: `[{"text", "visible", "items"}, …]`, an item an action `{"name", "text", "enabled", "checkable", "checked", "visible", "shortcut", "tip"}`, a menu, or `{"separator": true}`. `actions_changed` says when to ask again |
 | `trigger_action` | `name` | `{}` — as if its menu item was chosen. A name from `action_names` or from `menus` (`"menu:Edit/Copy"` for an action without a name of its own) |
@@ -320,6 +321,7 @@ answered with a `ProtocolError`.
 | `log` | `text` | every line of NikShBridge's log |
 | `sidebar` | `shown` | the Sessions panel beside the page was opened or closed |
 | `toast` | `toast`, `kind`, `text`, `detail`, `path` | a message for the user (see [Toasts](#toasts)) |
+| `recording_started`, `recording_stopped` | `serial`, `display`, `file`; at the end also `files`, `saved`, `reason`, `error` | a device's screen is being recorded, and its end: one for every start |
 | `progress` | `progress`, `text`, `detail`, `percent`, `state`, `can_cancel` | a transfer under way, and its end (see [Toasts](#toasts)) |
 | `theme_changed` | `theme` | |
 | `min_size` | `min_width`, `min_height`, `min_width_px`, `min_height_px`, `pixel_ratio` | the smallest size NikShBridge fits in changed (`ui` tells the one before the first event). It jumps while NikShBridge starts: let it rest for 300 ms before you follow it |
@@ -543,6 +545,7 @@ An unknown theme or layout raises `ValueError` straight away.
 | `current_session_changed` | `EmbeddedSession` or `None` | another tab came to the front: the user switched tabs (`None`: no session tab, e.g. the start page; the Split or the Pinned tab: the session working there), or a new one opened (then right after its `session_opened`) |
 | `log_message` | `str` | every line written to NikShBridge's log, also with the log dock hidden |
 | `sessions_panel_shown` | `bool` | the Sessions panel beside the page was opened or closed |
+| `told` | `str, dict` | an event of a device's pages and its facts: `recording_started`, `recording_stopped` |
 | `toast`, `progress` | `dict` | a message for the user; a transfer under way and its end (see [Toasts](#toasts)) |
 | `theme_changed` | `str` | the theme changed |
 | `settings_changed` | `list` of keys | settings in the schema changed (see [Settings](#settings)) |
@@ -746,6 +749,11 @@ always comes, its `state` is `done`, `failed` or `cancelled`. What it came to is
 `toast` as well; a folder that was copied in part ends as `failed`, with a `warn` toast
 ("2 of 3 files copied", the refused files in `detail`). `cancel_progress` with that key (the widget's `cancel_progress(key)`)
 cancels it while `can_cancel` is true.
+
+Messages and copies of a phone's or head unit's pages come the same way; their keys begin with `adb-`. Such a message may
+have `actions`, its buttons: `[{"id": "show_in_folder", "text": "Show in folder"}]`. `press_toast` with the message's key and
+an `id` presses one (the widget's `press_toast(key, action)`). Such a `progress` also says `serial`, `bytes`, `total`,
+`items`, `items_total` and `error`; `percent` and `total` are `null` while the size is not known.
 
 ## Good to know
 
