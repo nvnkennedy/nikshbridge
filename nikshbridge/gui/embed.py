@@ -79,6 +79,7 @@ def _shutdown_all() -> None:
     live = list(_LIVE.values())
     for widget in live:
         widget.shutdown()
+    qtutil.wait_for_work()
     _finish_devices([widget._win for widget in live])
     if live or not _teardowns_waited:
         qtutil.wait_for_teardowns(_QUIT_WAIT)
@@ -186,6 +187,18 @@ class EmbeddedSession(QObject):
         it; ``None`` until it has connected. It is in safe mode: calls return an
         ``OperationResult``. It blocks, so keep it off the GUI thread."""
         return getattr(self._page, "handler", None)
+
+    @property
+    def serial(self) -> Optional[str]:
+        """A device's serial number, or its address, as adb lists it; "" while "the only device" has not answered, None for another kind."""
+        if self.kind != "adb":
+            return None
+        config = getattr(getattr(self._page, "handler", None), "config", None)
+        own = getattr(config, "serial", None) or self._page.session.get("serial")
+        if own or not self._page.session.get("host"):
+            return own or ""
+        from .main_window import _address
+        return _address(self._page.session)
 
     # ---- what it can do ----
     def send(self, data: Union[str, bytes]) -> None:
@@ -669,16 +682,19 @@ class NikShBridgeWidget(QWidget):
         self._win.watch_devices(bool(on))
         watch = getattr(self._win, "_devices", None)
         if watch is not None and watch is not self._followed:
-            from ..adb.gui.host import device_rows
-            watch.changed.connect(lambda _found: self._tell("devices", {"devices": device_rows(watch)}))
+            watch.changed.connect(lambda _found: self._tell("devices", {"devices": self._device_rows(watch)}))
         self._followed = watch
 
     def devices(self) -> List[dict]:
         """The devices adb lists now, ``[{"serial", "name", "state", "connection", "ready", "hint"}]``; [] until they are followed."""
         if getattr(self._win, "_devices", None) is None:
             return []
+        return self._device_rows(self._win._devices)
+
+    def _device_rows(self, watch) -> List[dict]:
         from ..adb.gui.host import device_rows
-        return device_rows(self._win._devices)
+        mine = [s for s in self._sessions.values() if s.kind == "adb" and not s.widget.session.get("server_host")]
+        return [dict(row, sessions=[s for s in mine if s.serial == row["serial"]]) for row in device_rows(watch)]
 
     def screens(self) -> List[dict]:
         """The devices' screens that run now, each with ``"session"``: its :class:`EmbeddedSession`, None in the Screens tab."""

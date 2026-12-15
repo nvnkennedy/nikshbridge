@@ -124,7 +124,7 @@ class LocalTerminalWidget(StripPage):
             # a new console starts by wiping the screen: what the previous shell
             # left there (Restart) goes into the scrollback first, as it did
             # over pipes, where the new shell's output came below it
-            self.term.after_output(self.term.clear)
+            self.term.after_output(self.term.for_new_shell)
         elif not self._intro_shown:
             # the intro (intro.py) — not for a console, which draws its whole
             # screen itself from the top and would wipe it at once

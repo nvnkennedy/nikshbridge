@@ -586,3 +586,68 @@ def test_the_windows_workers_are_kept_until_they_end(window, qapp):  # noqa: F81
     assert not qtutil.wait_parked(0.1)
     go_on.set()
     assert qtutil.wait_parked(10) and not done
+
+
+def test_a_quick_command_goes_to_a_prompt_only(window, qapp, monkeypatch):  # noqa: F811
+    page = window.open_device(SERIAL).term_page
+    wait(qapp, page.at_prompt, "no prompt")
+    for line, there in (("vili:/ $ ", True), ("vili:/ # ", True), ("sqlite> ", False), ("> ", False), ("copied 45%", False)):
+        monkeypatch.setattr(page, "_line_head", lambda line=line: line)
+        assert page.at_prompt() is there, line
+
+
+def test_stop_leaves_a_program_that_answered(window, qapp, monkeypatch):  # noqa: F811
+    page = window.open_device(SERIAL).term_page
+    wait(qapp, page.at_prompt, "no prompt")
+    monkeypatch.setattr(type(page), "STOPS_WITHIN_MS", 400)
+    page._folder, shell = "/data", page.shell
+    page.interrupt()
+    monkeypatch.setattr(page, "_line_head", lambda: "(gdb) ")
+    spin(qapp, seconds=0.8)
+    assert page.shell is shell
+
+
+def test_what_is_typed_early_reaches_the_shell(window, qapp, monkeypatch):  # noqa: F811
+    page = window.open_device(SERIAL).term_page
+    wait(qapp, page.at_prompt, "no prompt")
+    page.restart()
+    assert page._opening is not None and page.shell is None
+    page._send(b"echo early-bird\r")
+    text = lambda: "".join(page.term.screen.row_text(i) for i in range(page.term.screen.total_rows))      # noqa: E731
+    wait(qapp, lambda: "early-bird" in text(), text()[-300:])
+
+
+def test_the_tab_takes_the_devices_own_name(window, qapp):  # noqa: F811
+    page = window.open_device(SERIAL)
+    page.session["name"] = SERIAL
+    wait(qapp, lambda: page._details, "nothing known of the device")
+    page._on_device_info(page.handler, dict(page._details))
+    assert SERIAL not in window.tabs.tabText(window.tabs.indexOf(page))
+
+
+def test_a_session_edited_onto_a_saved_device_is_refused(window, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from nikshbridge.gui import main_window
+    window.store.save({"name": "Mine", "type": "adb", "serial": "A"})
+    window.store.save({"name": "Other", "type": "adb", "serial": "B"})
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: said.append(a[-1]))
+    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: QDialog.Accepted)
+    monkeypatch.setattr(main_window.SessionDialog, "result_session", lambda dlg: {"name": "Other", "type": "adb", "serial": "A"})
+    window.edit_session("Other")
+    assert said and window.store.get("Other")["serial"] == "B"
+
+
+def test_a_new_session_opens_also_when_it_cannot_be_saved(window, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from nikshbridge.gui import main_window
+    opened = []
+    monkeypatch.setattr(window, "_change_store", lambda *a, **k: False)
+    monkeypatch.setattr(window, "open_session_config", lambda s, *a: opened.append(s))
+    monkeypatch.setattr(main_window.SessionDialog, "exec", lambda dlg: QDialog.Accepted)
+    monkeypatch.setattr(main_window.SessionDialog, "opens", True, raising=False)
+    monkeypatch.setattr(main_window.SessionDialog, "result_session", lambda dlg: {"name": "New", "type": "ssh", "host": "h"})
+    window.new_session()
+    assert opened and opened[0]["unsaved"] and opened[0]["name"] == "New"

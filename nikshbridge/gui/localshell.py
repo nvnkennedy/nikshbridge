@@ -185,6 +185,12 @@ class LocalShell:
 
     def start(self) -> None:
         self._started_at = (time.monotonic(), time.time())
+        from .shellenv import own_libraries, shell_environment
+        self.env = shell_environment(self.env)
+        with own_libraries():
+            self._start()
+
+    def _start(self) -> None:
         if _WINDOWS:
             if self._want_console and self._start_console():
                 return

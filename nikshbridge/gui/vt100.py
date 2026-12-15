@@ -16,7 +16,6 @@ import time
 import weakref
 from collections import deque
 
-import pyte
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QRect, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QPainter
@@ -26,8 +25,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QMenu,
 from .. import paths
 from .wholefile import writing
 from . import settings
+from . import qtutil
 from .qtutil import SignalGate
 from .termscreen import TermScreen, rows_text
+from .vtstream import TermStream
 
 # 16-color ANSI palette (xterm-ish), on a dark background. The terminal is ALWAYS
 # dark (black bg, light text) regardless of app theme, as in most terminals; a
@@ -357,7 +358,7 @@ class Vt100Terminal(QWidget):
         # "Save all output".
         scrollback = max(2000, min(scrollback, 50000))
         self.screen = TermScreen(cols, rows, history=scrollback, reply=self._reply)
-        self.stream = pyte.ByteStream(self.screen)
+        self.stream = TermStream(self.screen)
         self._following = True          # auto-stick to the bottom (live tail)
         self._cap_fh = None             # disk tee of everything printed
         self._cap_path = None           # the part being written
@@ -371,6 +372,8 @@ class Vt100Terminal(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.IBeamCursor)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
+        self.setAttribute(Qt.WA_InputMethodEnabled, True)
+        self._composing = ""            # what an input method (Japanese, Chinese, a dead key) has not finished yet
         self._font_family = settings.get("term_font") or "Cascadia Mono"
         self._font_size = settings.term_font_size()
         highlight = settings.get("highlight_keywords")
@@ -455,8 +458,28 @@ class Vt100Terminal(QWidget):
             self._queued.append((pull_fn, dropped_fn))
             self._tick()
         else:
-            self._pull, self._dropped = pull_fn, dropped_fn
+            self._take_source(pull_fn, dropped_fn)
             self._queued.clear()
+
+    def _take_source(self, pull_fn, dropped_fn):
+        """What *pull_fn* gives comes from another shell than before: a full-screen program the last one left behind, its modes and half a
+        sequence go."""
+        self._take_aside()
+        if self._had_source:
+            self.stream.reset()
+            self.screen.new_program()
+        self._had_source = self._had_source or pull_fn is not None
+        self._pull, self._dropped = pull_fn, dropped_fn
+
+    _had_source = False
+
+    def _take_aside(self):
+        """Output that came too fast to be drawn, or was not drawn any more after Ctrl+C: Save output and Copy all have it."""
+        take = getattr(getattr(self._dropped, "__self__", None), "take_aside", None)
+        if take is not None:
+            data = take()
+            if data:
+                self._capture(data)
 
     def notice(self, data):
         """Show a message of our own (connection lost, the shell ended …) AFTER
@@ -583,7 +606,7 @@ class Vt100Terminal(QWidget):
         self._cap_bytes = 0
         while len(self._cap_parts) > _CAPTURE_PARTS:
             self._cap_stale.append(self._cap_parts.pop(0))
-            self._cap_trimmed = True
+            self._cap_trimmed = (self.keeps or _CAPTURE_LIMIT) // (1024 * 1024) or 1
         self._remove_stale_parts()
 
     def _remove_stale_parts(self):
@@ -597,13 +620,15 @@ class Vt100Terminal(QWidget):
             except OSError:
                 pass
 
+    keeps = None                         # bytes kept for Save output; None: _CAPTURE_LIMIT
+
     def _capture(self, data: bytes):
         fh = self._cap_fh
         if fh is None:
             return
         try:
             if self._cap_bytes and (self._cap_bytes + len(data)
-                                    > _CAPTURE_LIMIT // _CAPTURE_PARTS):
+                                    > (self.keeps or _CAPTURE_LIMIT) // _CAPTURE_PARTS):
                 fh.close()
                 self._cap_fh = None
                 self._next_capture_part()
@@ -656,6 +681,7 @@ class Vt100Terminal(QWidget):
             data = b""
             pull = self._pull
             if pull is not None:
+                self._take_aside()
                 try:
                     data = pull(self._SLICE)
                 except Exception:        # the reader is gone
@@ -672,7 +698,7 @@ class Vt100Terminal(QWidget):
             if type(item) is bytes:
                 self._feed(item)
             elif type(item) is tuple:
-                self._pull, self._dropped = item
+                self._take_source(*item)
             else:                        # after_output()
                 try:
                     item()
@@ -688,7 +714,7 @@ class Vt100Terminal(QWidget):
                 lost = 0
             if lost:
                 self._feed(("\r\n\x1b[33m[… %d KB of output skipped: it arrived "
-                            "faster than a terminal can show …]\x1b[0m\r\n"
+                            "faster than a terminal can show; Save output has it …]\x1b[0m\r\n"
                             % max(1, lost // 1024)).encode("utf-8"))
         self._refresh()
 
@@ -800,12 +826,40 @@ class Vt100Terminal(QWidget):
         self._update_scrollbar()
         self.update()
 
+    # ---- input methods ----
+    def inputMethodEvent(self, event):  # noqa: N802 - Qt API
+        self._composing = event.preeditString()
+        text = event.commitString()
+        if text and self._send:
+            if not self._following:
+                self.scroll_to_bottom()
+            self.clear_selection()
+            self.user_sent(text.encode("utf-8"))
+            self._send(text.encode("utf-8"))
+        self.update()
+        event.accept()
+
+    def inputMethodQuery(self, query):  # noqa: N802 - Qt API
+        if query == Qt.ImCursorRectangle:
+            return QRect(self.screen.cursor.x * self.cw, (self.screen.cursor.y + self._view_offset) * self.ch, self.cw, self.ch)
+        if query == Qt.ImFont:
+            return self._font
+        if query == Qt.ImHints:
+            return int(Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase)
+        return super().inputMethodQuery(query)
+
     def wheelEvent(self, event):
         dy = event.angleDelta().y()
         if not dy:
             return
         steps = dy // 120 or (1 if dy > 0 else -1)
-        if not zoom_by_wheel(event, self._font_size):
+        if zoom_by_wheel(event, self._font_size):
+            return
+        if self.screen.in_alt_screen and self._following and self._send:
+            # a full-screen program (less, vi): it scrolls, by its arrow keys, as every terminal does it
+            key = (b"\x1bO" if self.screen.application_cursor_keys else b"\x1b[") + (b"A" if steps > 0 else b"B")
+            self._send(key * (3 * abs(steps)))
+        else:
             self._scroll_lines(steps * 3)        # 3 lines per wheel notch
 
     def showEvent(self, event):
@@ -996,6 +1050,14 @@ class Vt100Terminal(QWidget):
                     p.setPen(cur); p.drawRect(box.adjusted(0, 0, -1, -1))
                 elif self._blink_on:     # solid, blinking
                     p.fillRect(box, cur)
+                if self._composing:
+                    room = self.width() - self._sb_w - box.left()
+                    width = min(room, QFontMetrics(self._font).horizontalAdvance(self._composing) + 2)
+                    box.setWidth(max(cw, width))
+                    p.fillRect(box, self._bg)
+                    p.setPen(self._color("default"))
+                    p.setFont(self._font_for((False, True, False)))
+                    p.drawText(box, Qt.AlignLeft | Qt.AlignVCenter, self._composing)
         p.end()
 
     def _paint_row(self, p, py, line, sel_cols):
@@ -1360,6 +1422,7 @@ class Vt100Terminal(QWidget):
             target=self._save_worker,
             args=(sources, path, rows, trimmed, fmt, self._export_look()), daemon=True)
         worker.start()
+        qtutil.finish_before_the_end(worker)
         return worker
 
     def copy_all(self):
@@ -1449,8 +1512,9 @@ class Vt100Terminal(QWidget):
         part began is joined up again. *skip*: bytes of the stream left out
         at its start, up to the start of a line (no notice then)."""
         if (trimmed or first > 0) and not skip:
+            keeps = _CAPTURE_LIMIT // (1024 * 1024) if trimmed in (True, False) else trimmed
             yield ("notice", f"[… earlier output is not included: a session keeps "
-                             f"its last {_CAPTURE_LIMIT // (1024 * 1024)} MB …]\n")
+                             f"its last {keeps} MB …]\n")
         carry = b""
         for index, src in enumerate(parts):
             if src is None:
@@ -1607,6 +1671,13 @@ class Vt100Terminal(QWidget):
                                   f"Output saved to {path}", self)
 
     # ---- misc ----
+    def for_new_shell(self):
+        """A new console starts by wiping the screen: what the shell before it left there goes into the scrollback first, from the screen
+        that shell had, not from that of a program it ran."""
+        self.stream.reset()
+        self.screen.new_program()
+        self.clear()
+
     def clear(self):
         """Clear the visible screen only — the scrollback and the on-disk capture
         are kept, so you can still scroll up or 'Save all output'."""

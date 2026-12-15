@@ -866,6 +866,11 @@ def end_process(widget: NikShBridgeWidget, wait: float = _QUIT_WAIT) -> None:
             pass
         finally:
             _saving.clear()
+    _saving.set()
+    try:
+        qtutil.wait_for_work()
+    finally:
+        _saving.clear()
     embed_mod._quit_wait_done()
     if isinstance(native, NativeParent):
         QApplication.exit(0)         # (quit() closes every window first: see put_away)
@@ -1134,7 +1139,12 @@ class ControlBridge(QObject):
         return f"s{self._count}"
 
     def _by_ids(self, facts: dict) -> dict:
+        if "devices" in facts:
+            return dict(facts, devices=[self._device(row) for row in facts["devices"]])
         return dict(facts, session=self._ids.get(facts["session"])) if "session" in facts else facts
+
+    def _device(self, row: dict) -> dict:
+        return dict(row, sessions=[sid for sid in map(self._ids.get, row["sessions"]) if sid])
 
     def _session(self, sid) -> EmbeddedSession:
         session = self._by_id.get(sid)
@@ -1144,8 +1154,8 @@ class ControlBridge(QObject):
 
     @staticmethod
     def _describe(sid, session):
-        return {"session": sid, "name": session.name, "kind": session.kind,
-                "state": session.state}
+        facts = {"session": sid, "name": session.name, "kind": session.kind, "state": session.state}
+        return dict(facts, serial=session.serial) if session.kind == "adb" else facts
 
     def _on_session_opened(self, session: EmbeddedSession) -> None:
         # The innermost running request decides: an open request's own page is
@@ -1279,7 +1289,7 @@ class ControlBridge(QObject):
         """The answer has the devices as known now; followed from now on, each change comes as an event."""
         if _flag("follow", follow) and self.widget._followed is None:
             self._later(self._follow_devices)
-        return self.widget.devices()
+        return [self._device(row) for row in self.widget.devices()]
 
     def _follow_devices(self) -> None:
         try:

@@ -9,11 +9,16 @@ that does not take it at once never blocks the UI thread either.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import deque
 
 from PySide6.QtCore import QThread, Signal
+
+
+_MOST_ASIDE = 64 * 1024 * 1024       # (the terminal takes it thirty times a second)
+_SWITCH = re.compile(rb"\x1b\[\?(?:47|1047|1049)[hl]")
 
 
 class ReaderThread(QThread):
@@ -30,6 +35,7 @@ class ReaderThread(QThread):
         self._lock = threading.Lock()
         self._cap = cap
         self._dropped = 0             # bytes discarded since take_dropped()
+        self._aside = bytearray()     # those bytes, for Save output (see take_aside)
 
     def run(self):
         while self._alive:
@@ -43,9 +49,9 @@ class ReaderThread(QThread):
                 with self._lock:
                     self._buf += chunk
                     over = len(self._buf) - self._cap
-                    if over > 0:                      # keep only the latest data
-                        del self._buf[:over]
-                        self._dropped += over
+                    if over > 0:                      # keep only the latest data, from a line's start
+                        end = self._buf.find(b"\n", over, over + 4096)
+                        self._dropped += self._put_aside(end + 1 if end >= 0 else over)
             else:
                 self.msleep(15)
         self.closed.emit()
@@ -57,6 +63,28 @@ class ReaderThread(QThread):
                 return b""
             data = bytes(self._buf[:maxn])
             del self._buf[:maxn]
+            return data
+
+    def _put_aside(self, count: int) -> int:
+        """The first *count* bytes are not shown. What they switch stays: whether a full-screen program is on, and no colour goes on."""
+        gone = bytes(self._buf[:count])
+        self._aside += gone
+        if len(self._aside) > _MOST_ASIDE:
+            del self._aside[:len(self._aside) - _MOST_ASIDE]
+        stays, switches = b"", _SWITCH.findall(gone)
+        if switches:
+            stays = switches[-1]
+        if b"\x1b[" in gone and len(self._buf) > count:
+            stays += b"\x1b[0m"
+        self._buf[:count] = stays
+        return count
+
+    def take_aside(self) -> bytes:
+        """What was received and is not shown (:meth:`pull` does not give it), since the last call."""
+        if not self._aside:
+            return b""
+        with self._lock:
+            data, self._aside = bytes(self._aside), bytearray()
             return data
 
     def take_dropped(self) -> int:
@@ -72,7 +100,7 @@ class ReaderThread(QThread):
         trickling out for seconds after the command was interrupted. (That is the
         user's own choice, so it is not reported as skipped output.)"""
         with self._lock:
-            self._buf.clear()
+            self._put_aside(len(self._buf))
             self._dropped = 0
 
     def stop(self):

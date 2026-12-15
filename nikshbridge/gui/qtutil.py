@@ -300,6 +300,20 @@ def run_teardown(fn, name: str = "teardown") -> threading.Thread:
     return thread
 
 
+_WORK: list = []                    # threads that write what the user asked for
+
+
+def finish_before_the_end(thread: threading.Thread) -> None:
+    """*thread* saves something the user asked for: the program waits for it when it ends, up to two minutes."""
+    _WORK[:] = [t for t in _WORK if t.is_alive()] + [thread]
+
+
+def wait_for_work(timeout: float = 120.0) -> None:
+    deadline = time.monotonic() + timeout
+    for thread in list(_WORK):
+        thread.join(max(0.0, deadline - time.monotonic()))
+
+
 def wait_for_teardowns(timeout: float = 6.0) -> bool:
     """Join outstanding teardown threads, for at most *timeout* seconds in total.
     Returns True if they all finished."""

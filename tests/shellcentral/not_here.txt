@@ -60,3 +60,5 @@ test_terminal_widget.py::test_painting_a_full_screen_does_not_raise_and_is_fast_
 # The engine's advice names NikShBridge's commands, and OpenSSH is fetched (tests/app/test_start.py checks the words):
 test_ssh_server_setup.py::test_a_pc_without_winrm_is_reported_at_once_with_the_way_that_works   the command is "nikshbridge ssh setup-server"
 test_ssh_server_setup.py::test_the_hint_names_the_setup_that_needs_no_download                  the command is "nikshbridge ssh setup-server", and it fetches OpenSSH
+# The screen here does what pyte does not (a cleared cell has the background, a wide character at the edge wraps); tests/app/test_terminal_fixes.py compares the rest:
+test_fixes_terminal.py::test_unicode_text_path_matches_pyte_exactly   differs from pyte on purpose in two points

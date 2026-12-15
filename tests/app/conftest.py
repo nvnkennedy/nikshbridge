@@ -69,3 +69,10 @@ def gui(app, monkeypatch):
 @pytest.fixture
 def ssh_session(ssh_server):
     return {"name": "Target", "type": "ssh", "host": "127.0.0.1", "port": ssh_server.port, "user": "u", "ignore_hostkey": True}
+
+
+def pytest_sessionfinish(session):
+    """Threads the tests parked end before Qt goes, as at the program's own end."""
+    for name in ("nikshbridge.gui.qtutil", "nikshbridge.adb.gui.qtutil"):
+        if name in sys.modules:
+            sys.modules[name].wait_parked(15)

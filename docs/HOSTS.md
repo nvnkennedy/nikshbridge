@@ -266,7 +266,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `open_saved` | `name` | `{"session"}` — a session saved in NikShBridge, with its stored passwords. With Settings › Defaults › "A saved session that is open" set to go to it, the id of that session when it is open already (it comes to the front; no `session_opened` follows) |
 | `open_device` | any of `serial`, `host`, `port`, `server_host`, `server_port`, `first_page` (`"Terminal"` or `"Remote"`), `name`, `quick_commands` | `{"session"}` — a phone or head unit over ADB; with neither `serial` nor `host` the only device there is |
 | `open_local_terminal` | — | `{"session"}` |
-| `devices` | optional `follow` (default true) | `[{"serial", "name", "state", "connection", "ready", "hint"}, …]`: the phones and head units adb lists as known now. Followed, each change comes as a `devices` event, the first one once adb has answered; adb's server is started where none runs. On by itself from the first device that is opened |
+| `devices` | optional `follow` (default true) | `[{"serial", "name", "state", "connection", "ready", "hint", "sessions"}, …]`: the phones and head units adb lists as known now. Followed, each change comes as a `devices` event, the first one once adb has answered; adb's server is started where none runs. On by itself from the first device that is opened. `sessions`: the open sessions of that device |
 | `open_home` | — | `{}` |
 | `new_session_dialog` | — | `{}` — NikShBridge's own dialog |
 | `show_settings` | — | `{}` — NikShBridge's own dialog |
@@ -274,7 +274,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `settings` | — | `{key: value}` for every setting in the schema; the jump password only as `{"set": true\|false}` |
 | `apply_settings` | `changes` (`{key: value}`), optional `persist` (default true) | `{"ok", "applied", "errors", "next_start"}`: every change is checked first, then all are applied or none |
 | `run_settings_action` | `key` | `{"ok", "message", "values"}`; answered when it ends (a login takes seconds) |
-| `sessions` | — | `[{"session", "name", "kind", "state"}, …]` |
+| `sessions` | — | `[{"session", "name", "kind", "state"}, …]`; a device's also `serial`, as `devices` has it (`""` while "the only device" has not answered) |
 | `current_session` | — | `{"session"}` (or `null`) |
 | `saved_session_names` | — | `["…", …]` |
 | `saved_sessions` | — | `[{"name", "kind", "host", "device", "username", "port"}, …]`: the saved sessions without their passwords. `kind` is `ssh`, `serial`, `serial_over_ssh`, `adb` or `local`; `null` where a field does not apply |
@@ -595,7 +595,7 @@ Each returns an [`EmbeddedSession`](#embeddedsession) and shows the new tab.
 
 | `saved_sessions()` | Those sessions as `{"name", "kind", "host", "device", "username", "port"}`, without their passwords. |
 | `save_session(kind, name, *, overwrite=False, **options)` | Save a session without opening it; returns its name. `kind`: `"ssh"`, `"serial"` or `"serial_over_ssh"`, with the options of the method that opens one, except the passwords: none is stored and the password vault is not changed. `ValueError` for a password, a name in use (without `overwrite`), or overwriting a session that has a stored password with one for another machine or user. |
-| `devices()` | What adb lists now, `[{"serial", "name", "state", "connection", "ready", "hint"}]`; empty until it is followed. |
+| `devices()` | What adb lists now, `[{"serial", "name", "state", "connection", "ready", "hint", "sessions"}]`; empty until it is followed. |
 | `screens()` | The devices' screens that run now, each with `"session"`. |
 | `busy()` | What would be lost if NikShBridge ended now: recordings, copies, installs and saves of a device. |
 
@@ -745,6 +745,7 @@ One open tab. It stays valid after the tab closes (its `state` is then
 | `send(data)` | Type into the terminal: a `str`, or `bytes` such as `b"\x03"` (Ctrl-C). An SSH or serial session only takes input while `state` is `"connected"`, so send from its `connected` signal; before that, while it reconnects, and once closed this raises `RuntimeError` instead of losing the input. `TypeError` for a tab without a terminal. |
 | `send_line(text)` | Type a line and press Enter. |
 | `screen_text()` | What the terminal shows right now, as plain text (no scrollback). |
+| `serial` | A device's serial number or address, as `devices()` has it; `None` for another kind. |
 | `pages()`, `current_page()`, `show_page(name)` | The names of its pages ("Terminal", "Files", …), the one that shows, and that session in front with another one. |
 | `start_screen(display=None)`, `stop_screen()` | A device's screen on its Remote page; `TypeError` for any other session. |
 | `rename(name)` | Another name on the tab. A saved session keeps the one it is saved under. |

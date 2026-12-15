@@ -56,14 +56,21 @@ class Row(tuple):
             return _BLANK
 
 
+class WrappedRow(Row):
+    """One whose text went on in the next line because the edge was there: copied, the two are one line."""
+
+    __slots__ = ()
+
+
 _EMPTY = Row()
 _COLUMN_KEYS: dict = {}     # n -> (0, 1, …, n-1)
 
 
 def compact(line) -> Row:
     """*line* (a screen line: dict of column -> cell) as a :class:`Row`."""
-    if type(line) is Row:
+    if isinstance(line, Row):
         return line
+    kind = WrappedRow if getattr(line, "wrapped", False) else Row
     n = len(line)
     if not n:
         return _EMPTY
@@ -74,9 +81,9 @@ def compact(line) -> Row:
     if keys == in_order:
         # written left to right without gaps (nearly every line): the values
         # already are the row — a third of the cost of looking each one up
-        return Row(line.values())
+        return kind(line.values())
     # a gap reads as the line's own blank; past the end, a row reads as pyte's
-    return Row(map(line.__getitem__, range(max(keys) + 1)))
+    return kind(map(line.__getitem__, range(max(keys) + 1)))
 
 
 def rows_text(rows) -> str:
@@ -84,7 +91,7 @@ def rows_text(rows) -> str:
     dropped — for saving what the terminal holds."""
     out = []
     for row in rows:
-        if type(row) is Row:
+        if isinstance(row, Row):
             out.append("".join([cell.data for cell in row]).rstrip())
         elif row:
             out.append("".join([row[x].data for x in range(max(row) + 1)]).rstrip())
@@ -120,6 +127,7 @@ class TermScreen(pyte.Screen):
         self._alt = None                 # the saved main screen while alt is shown
         self._cells: dict = {}           # attrs -> {char: Char}; see draw()
         self._longer: dict = {}          # id(line) -> line: those kept past the edge
+        self._last = ""                  # the character drawn last (see repeat_last)
         super().__init__(columns, lines)
 
     # ------------------------------------------------------------- replies
@@ -228,10 +236,12 @@ class TermScreen(pyte.Screen):
 
     def _as_line(self, row):
         """A :class:`Row` coming back onto the screen, as a writable line."""
-        if type(row) is not Row:
+        if not isinstance(row, Row):
             return row
         line = StaticDefaultDict(self.default_char)
         line.update(enumerate(row))
+        if type(row) is WrappedRow:
+            line.wrapped = True
         return line
 
     def index(self) -> None:
@@ -249,6 +259,60 @@ class TermScreen(pyte.Screen):
         buffer.update(zip(range(top, bottom),
                           map(buffer.__getitem__, range(top + 1, bottom + 1))))
         buffer.pop(bottom, None)
+        self._paint_empty(bottom)
+
+    # ------------------------------------------------------------- what pyte has not
+    def _paint_empty(self, y: int) -> None:
+        """A line that is cleared or comes in empty has the background colour in force."""
+        attrs = self.cursor.attrs
+        if attrs.bg != "default":
+            cell = self._cells_for(attrs._replace(data=" ")).setdefault(" ", attrs._replace(data=" "))
+            self.buffer[y].update((x, cell) for x in range(self.columns))
+
+    def _shift(self, count: int, up: bool) -> None:
+        top, bottom = self.margins or Margins(0, self.lines - 1)
+        for _ in range(min(count, bottom - top + 1)):
+            lines = [self.buffer.get(y) for y in range(top, bottom + 1)]
+            lines = lines[1:] + [None] if up else [None] + lines[:-1]
+            for y, line in enumerate(lines, top):
+                if line is None:
+                    self.buffer.pop(y, None)
+                    self._paint_empty(y) if y in (top, bottom) else None
+                else:
+                    self.buffer[y] = line
+        self.dirty.update(range(self.lines))
+
+    def scroll_up(self, count: int = 1) -> None:
+        """CSI S: the text moves up, the cursor stays."""
+        self._shift(count, True)
+
+    def scroll_down(self, count: int = 1) -> None:
+        """CSI T."""
+        self._shift(count, False)
+
+    def repeat_last(self, count: int = 1) -> None:
+        """CSI b: the character drawn last, *count* times more."""
+        if self._last:
+            self.draw(self._last * min(count, self.columns * self.lines))
+
+    def soft_reset(self) -> None:
+        """CSI ! p, and what a new shell finds: the modes as they were at the start, the text and the cursor's place untouched."""
+        at = self.cursor.x, self.cursor.y
+        self.margins = None
+        self.reset_mode(mo.DECOM >> 5, 1, 2004, private=True)
+        self.set_mode(mo.DECAWM >> 5, mo.DECTCEM >> 5, private=True)
+        self.reset_mode(mo.IRM)
+        self.charset, self.g0_charset, self.g1_charset = 0, cs.LAT1_MAP, cs.VT100_MAP
+        self.select_graphic_rendition(0)
+        self.savepoints.clear()
+        self.cursor.x, self.cursor.y = at
+
+    def new_program(self) -> None:
+        """Another shell speaks from here on: back from a full-screen program's screen that nobody closed, and its modes with it."""
+        self._exit_alt()
+        self.mode.difference_update(m << 5 for m in _ALT_SCREEN_MODES)
+        self.soft_reset()
+        self._last = ""
 
     # pyte raises UnboundLocalError for a mode it does not know (ESC[3K, ESC[5K,
     # ESC[4J), and the rest of the data being fed is lost with it. A terminal
@@ -257,6 +321,8 @@ class TermScreen(pyte.Screen):
         if how in (0, 1, 2):
             self._cut_line()
             super().erase_in_line(how, *args, **kwargs)
+            if how != 1:
+                self._ends_here(self.cursor.y)
 
     def erase_in_display(self, how: int = 0, *args, **kwargs) -> None:
         if how not in (0, 1, 2, 3):
@@ -264,6 +330,21 @@ class TermScreen(pyte.Screen):
         if how == 3 and self._alt is None:
             self.clear_history()         # ESC[3J: what `clear` sends to drop scrollback
         super().erase_in_display(how, *args, **kwargs)
+        for y in range(self.cursor.y + 1, self.lines) if how == 0 else range(self.cursor.y) if how == 1 else range(self.lines):
+            self._ends_here(y)
+            self._paint_empty(y)
+
+    def _ends_here(self, y: int) -> None:
+        line = self.buffer.get(y)
+        if line is not None and getattr(line, "wrapped", False):
+            line.wrapped = False
+
+    def _wrap(self) -> None:
+        """The edge is reached: the text goes on in the next line."""
+        self.dirty.add(self.cursor.y)
+        self.buffer[self.cursor.y].wrapped = True
+        self.carriage_return()
+        self.linefeed()
 
     # ------------------------------------------------------------- lines past the edge
     def _note_longer(self) -> None:
@@ -307,6 +388,10 @@ class TermScreen(pyte.Screen):
         return cells
 
     def draw(self, data: str) -> None:
+        if data:
+            self._last = data[-1]
+        if self.cursor.x == 0:
+            self._ends_here(self.cursor.y)       # (written anew)
         if self.charset or self.g0_charset is not cs.LAT1_MAP or mo.IRM in self.mode:
             self._cut_line()
             super().draw(data)           # another charset / insert mode: rare
@@ -325,9 +410,7 @@ class TermScreen(pyte.Screen):
         while pos < end:
             if cursor.x >= columns:
                 if mo.DECAWM in self.mode:
-                    self.dirty.add(cursor.y)
-                    self.carriage_return()
-                    self.linefeed()
+                    self._wrap()
                 else:
                     cursor.x = columns - 1      # no wrap: overwrite the last cell
             if self._longer:
@@ -357,11 +440,11 @@ class TermScreen(pyte.Screen):
         cells = self._cells_for(attrs)
         for char in data:
             width = wcwidth(char)
-            if cursor.x == columns:
+            if cursor.x == columns or width == 2 and cursor.x == columns - 1 and columns > 1:
                 if mo.DECAWM in self.mode:
-                    self.dirty.add(cursor.y)
-                    self.carriage_return()
-                    self.linefeed()
+                    if cursor.x < columns:       # (two cells wide: it does not fit there any more)
+                        buffer[cursor.y].pop(cursor.x, None)
+                    self._wrap()
                 elif width > 0:
                     cursor.x -= width
             if self._longer:
@@ -389,7 +472,7 @@ class TermScreen(pyte.Screen):
                     above[columns - 1] = last._replace(
                         data=unicodedata.normalize("NFC", last.data + char))
             else:
-                break                    # unprintable: pyte stops here too
+                continue                 # not to be seen (a zero-width joiner): only that, not what follows
             if width > 0:
                 cursor.x = min(cursor.x + width, columns)
         self.dirty.add(cursor.y)
@@ -453,7 +536,7 @@ class TermScreen(pyte.Screen):
     def cells(self, line) -> list:
         """The ``columns`` cells of a screen line or :class:`Row`, for painting."""
         columns = self.columns
-        if type(line) is Row:
+        if isinstance(line, Row):
             out = list(_tuple_item(line, slice(0, columns)))
             if len(out) < columns:
                 out.extend([_BLANK] * (columns - len(out)))
@@ -487,5 +570,8 @@ class TermScreen(pyte.Screen):
         for r in range(r0, r1 + 1):
             first = c0 if r == r0 else 0
             last = c1 + 1 if r == r1 else None
-            out.append(self.row_text(r, first, last).rstrip())
-        return "\n".join(out)
+            line = self.row(r)
+            goes_on = r < r1 and (type(line) is WrappedRow or getattr(line, "wrapped", False))
+            text = self.row_text(r, first, last)
+            out.append(text if goes_on else text.rstrip() + ("\n" if r < r1 else ""))
+        return "".join(out)

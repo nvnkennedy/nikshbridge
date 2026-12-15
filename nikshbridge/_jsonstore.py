@@ -92,7 +92,7 @@ def _read_text(path: str, attempts: int = 5) -> str:
     attempt = 0
     while True:
         try:
-            with open(path, "r", encoding="utf-8") as fh:
+            with open(path, "r", encoding="utf-8-sig") as fh:      # (an editor may have put a mark in front)
                 return fh.read()
         except PermissionError:
             attempt += 1

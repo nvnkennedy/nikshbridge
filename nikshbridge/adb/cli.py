@@ -1421,11 +1421,15 @@ def _targets(args) -> int:
     store, action = saved.store(), args.targets_cmd
     mine = saved.saved(store)
 
-    def put(session: dict) -> None:
-        found = store.get(session["name"])
+    def put(session: dict):
+        """Saved; or the name under which that device is saved already."""
+        found, there = store.get(session["name"]), store.same_device(session)
+        if there is not None and there["name"] != session["name"]:
+            return there["name"]
         if found is not None and found.get("type") != "adb":
             raise ValueError(f"{session['name']!r} is the name of another saved session, not of a device: choose another name")
         store.save_without_secrets(dict(found or {}, **session), overwrite=True)
+        return None
 
     if action == "list":
         if _JSON["on"]:
@@ -1446,7 +1450,9 @@ def _targets(args) -> int:
             row["adb_host"], row["adb_port"] = parse_host_port(args.address or "", 5037)
             row["serial"] = args.remote_serial or ""
         target = session_of(row)
-        put(target)
+        there = put(target)
+        if there:
+            return _report(True, f"That device is saved already, as {there!r} — use it with: nikshbridge adb -s @{there} …", "")
         return _report(True, f"Saved target {target['name']!r} — use it with: nikshbridge adb -s @{target['name']} …", "")
     if action == "remove":
         if not any(s["name"] == args.name for s in mine):
@@ -1462,9 +1468,9 @@ def _targets(args) -> int:
     if not isinstance(rows, list):
         raise ValueError(f"{args.file} holds no list of targets")
     wanted = [session_of(row) for row in rows]   # (all of them are looked at before one is saved)
-    for target in wanted:
-        put(target)
-    return _report(True, f"Imported {len(wanted)} target(s) from {args.file}", "")
+    there = sum(1 for target in wanted if put(target))
+    more = f"; {there} were saved already under another name" if there else ""
+    return _report(True, f"Imported {len(wanted) - there} target(s) from {args.file}{more}", "")
 
 
 def _record(dev, args) -> int:

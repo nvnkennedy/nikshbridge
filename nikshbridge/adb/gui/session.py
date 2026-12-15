@@ -247,7 +247,8 @@ class AdbSession(Device, StripPage):
                 self.notify.emit(text, kind)
 
     def _on_device_info(self, handler, info) -> None:
-        super()._on_device_info(handler, info)
+        with self._quietly():
+            super()._on_device_info(handler, info)
         details = getattr(self, "_details", None) or {}
         model = " ".join(str(details.get(k) or "").strip() for k in ("manufacturer", "model")).strip()
         own = self.session.get("name") or ""
@@ -294,10 +295,6 @@ class AdbSession(Device, StripPage):
     def _on_connected(self, handler, info=None):
         with self._quietly():
             super()._on_connected(handler, info)
-
-    def _on_device_info(self, handler, info) -> None:
-        with self._quietly():
-            super()._on_device_info(handler, info)
 
     def _on_reconnected(self, ok):
         with self._quietly():

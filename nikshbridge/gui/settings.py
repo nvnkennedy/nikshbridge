@@ -314,7 +314,7 @@ def _peek():
     except OSError:
         return None
     try:
-        value = json.loads(raw.decode("utf-8"))
+        value = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
@@ -410,7 +410,7 @@ def _read_for_save():
                       f"written over: the change lasts until NikShBridge closes "
                       f"unless a later save can read it")
     try:
-        value = json.loads(raw.decode("utf-8"))
+        value = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, RecursionError):   # UnicodeDecodeError is a ValueError
         value = None
     if isinstance(value, dict):

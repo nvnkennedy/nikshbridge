@@ -14,7 +14,7 @@ import os
 from typing import Callable, Optional
 
 from .. import paths
-from .._jsonstore import atomic_write_json, read_json
+from .._jsonstore import atomic_write_json, read_json, set_aside
 
 _DIR = paths.state_dir()
 _FILE = paths.state_path("sessions.json")
@@ -62,6 +62,7 @@ class SessionStore:
         # True while the file is there but could not be read (a passing lock):
         # what is in memory is not what it holds, so read it again soon
         self.unread = False
+        self._left_out = 0                        # entries of the file that are no sessions (a copy is kept before it is written)
         self._seen = None                         # _signature() of what was loaded
         self.load()
 
@@ -74,7 +75,9 @@ class SessionStore:
             self.load_problem = problem
         if value is None:
             return None, problem
-        return [s for s in value if isinstance(s, dict) and s.get("name")], None
+        good = [s for s in value if isinstance(s, dict) and s.get("name")]
+        self._left_out = len(value) - len(good)
+        return good, None
 
     def load(self) -> bool:
         """Read the file. False when it is there but could not be read just now:
@@ -113,6 +116,8 @@ class SessionStore:
         if _transient(problem):
             raise SessionStoreError(f"{problem} Nothing was changed, so the saved "
                                     f"sessions were not written over: try again.")
+        if problem and getattr(problem, "backup", None) is None or fresh is not None and self._left_out and set_aside(_FILE) is None:
+            raise SessionStoreError("The saved sessions' file is damaged and could not be copied aside, so it was not written over.")
         if fresh is not None:
             self.sessions = fresh
         change(self.sessions)

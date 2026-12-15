@@ -22,6 +22,7 @@ from ...gui.terminal import ReaderThread, Writer
 from ...gui.vt100 import Vt100Terminal
 from ..results import strip_ansi
 from . import icons, looks
+from . import settings as settings_mod
 from .device_access import refusal_line
 
 # a line that leaves the shell, at the end of the line the cursor was on
@@ -227,6 +228,10 @@ class ShellPage(QWidget):
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.prompt = _PROMPT
         self.term.enter_copies = True
+        keeps = settings_mod.get("history_limit_mb")
+        if isinstance(keeps, int) and not isinstance(keeps, bool):
+            self.term.keeps = keeps * 1024 * 1024 or 1 << 50
+        self._early = b""                       # typed before the shell was there
         self._folder = self._back_to = ""       # the last prompt's folder; the one a fresh shell is to go to
         self.term.resized.connect(self._on_resize)
         self.term.on_reconnect = self._reconnect_key
@@ -279,25 +284,28 @@ class ShellPage(QWidget):
                              on_error=lambda exc: gate.emit(f"[ERROR] adb shell input: {exc}"))
         if shell.console:
             # a new console starts by wiping the screen: what is there goes into the scrollback first
-            self.term.after_output(self.term.clear)
+            self.term.after_output(self.term.for_new_shell)
         reader = self.reader = ReaderThread(shell.read)
         reader.closed.connect(lambda r=reader: self._on_end(r))
         reader.start()
         self.term.set_source(lambda maxn=262144: self._watched(reader.pull(maxn)), reader.take_dropped)
         self._on_resize(self.term.cols, self.term.rows)
         folder, self._back_to = self._back_to, ""
+        early, self._early = self._early, b""
         if folder and folder not in ("/", "~"):
             import shlex
-            self._go_back(shell, f"cd {shlex.quote(folder)}", 40)
+            early = f"cd {shlex.quote(folder)}\r".encode() + early
+        if early:
+            self._at_first_prompt(shell, early, 40)
 
-    def _go_back(self, shell, command, tries) -> None:
-        """Type *command* once the fresh shell shows its prompt."""
+    def _at_first_prompt(self, shell, data, tries) -> None:
+        """Type *data* once the fresh shell shows its prompt."""
         if shell is not self.shell or tries <= 0:
             return
         if self.at_prompt():
-            self._send(command.encode("utf-8") + b"\r")
+            self._send(data)
         else:
-            qtutil.single_shot(150, self, lambda: self._go_back(shell, command, tries - 1))
+            qtutil.single_shot(150, self, lambda: self._at_first_prompt(shell, data, tries - 1))
 
     def _on_open_failed(self, why: str) -> None:
         thread, self._opening = self._opening, None
@@ -410,6 +418,8 @@ class ShellPage(QWidget):
         """Queue input for the shell; never blocks."""
         writer, shell = self.writer, self.shell
         if writer is None or shell is None:
+            if self._opening is not None and not self._paused:
+                self._early = b"" if data == b"\x03" else (self._early + data)[:4096]        # (goes to the shell with its first prompt)
             return
         if b"\r" in data or b"\n" in data or b"\x04" in data:
             text = self._line_head() + data.decode("utf-8", "replace")
@@ -436,17 +446,27 @@ class ShellPage(QWidget):
         self.term.setFocus()
         shell = self.shell
         if shell is not None and not self.term.screen.in_alt_screen:
-            qtutil.single_shot(self.STOPS_WITHIN_MS, self, lambda: self._stop_for_sure(shell))
+            state = []
+            qtutil.single_shot(self.STOPS_WITHIN_MS * 3 // 4, self, lambda: state.append(self._standing()))
+            qtutil.single_shot(self.STOPS_WITHIN_MS, self, lambda: self._stop_for_sure(shell, state))
 
     STOPS_WITHIN_MS = 4000
 
-    def _stop_for_sure(self, shell) -> None:
+    def _standing(self):
+        """Where the output stands: the same twice, nothing came in between."""
+        screen = self.term.screen
+        return screen.history.pushed, screen.cursor.y, self._line_head()
+
+    def _stop_for_sure(self, shell, state=()) -> None:
         """What ran did not take the Ctrl+C: a fresh shell, in the folder the last prompt named. Not once something was typed (whatever runs
         now is new), nor in a shell whose prompt nobody here knows."""
         if self._typed_since_stop or not self._folder:
             return
         if shell is not self.shell or self._paused or not self.live or self.at_prompt() or self.term.screen.in_alt_screen:
             return
+        head = self._line_head().strip()
+        if head and not head.endswith("^C") and self._standing() in state:
+            return                       # it answered, and asks something now: "(gdb)", "Quit? (y/n)"
         self._say("it did not end on Ctrl+C: a fresh shell opens", "33")
         self._back_to = self._folder
         self._open()
@@ -480,7 +500,7 @@ class ShellPage(QWidget):
     def at_prompt(self) -> bool:
         """Whether the shell waits for a command: the cursor sits right after something that ends as a prompt does."""
         return (self.live and not self.term.screen.in_alt_screen
-                and self._line_head().rstrip().endswith(("$", "#", ">", "%")))
+                and self._line_head().rstrip().endswith(("$", "#")))       # (">" is sqlite, or a line not finished; "%" a progress)
 
     # ---- quick commands ----
     def run_quick_command(self, command: str) -> bool:

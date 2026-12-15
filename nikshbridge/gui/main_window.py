@@ -2202,6 +2202,8 @@ class MainWindow(QMainWindow):
             if not self._change_store(
                     "Saving the session", self.store.save, s, dlg.password_value(),
                     jump_secret_to_store(s, dlg.jump_password_value())):
+                if dlg_opens and pairing is None:        # (it was said why; what was typed is of use all the same)
+                    self.open_session_config(dict(s, unsaved=True), dlg.password_value(), dlg.jump_password_value() or "")
                 return
             self.refresh_sessions()
             self.log_panel.append(f"[OK] Saved session '{s['name']}'")
@@ -2256,6 +2258,10 @@ class MainWindow(QMainWindow):
         dlg.deleteLater()
         if accepted:
             s = dlg.result_session()
+            there = self.store.same_device(s)
+            if there is not None and there["name"] != name and self.store.same_device(self.store.get(name) or {}) != there:
+                QMessageBox.warning(self, "Device saved already", f"That device is saved as '{there['name']}'. '{name}' stays as it was.")
+                return
             if s["name"] != name:
                 # a rename: move the entry and its stored passwords. Saving under
                 # the new name alone left the old session (and its secret) behind.
@@ -2969,6 +2975,7 @@ class MainWindow(QMainWindow):
         # give those a moment to finish, or the remote port stays locked.
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
+            qtutil.wait_for_work()           # (a long session that is being saved)
             qtutil.wait_for_teardowns(6.0)
         finally:
             QApplication.restoreOverrideCursor()

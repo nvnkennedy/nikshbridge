@@ -99,6 +99,7 @@ def test_a_host_follows_the_devices_their_pages_and_screens(widget, device, gui)
     session = widget.open_device(SERIAL)
     assert gui(lambda: session.state == "connected", 30)
     assert gui(lambda: [d["serial"] for d in widget.devices()] == [SERIAL], 20)          # (nobody had to ask)
+    assert session.serial == SERIAL and widget.devices()[0]["sessions"] == [session]
     assert gui(lambda: any(e == "devices" and f["devices"] and f["devices"][0]["ready"] for e, f in told), 10)
     assert session.pages()[:2] == ["Terminal", session.pages()[1]] and session.current_page() == "Terminal"
     session.show_page("logs")
@@ -179,6 +180,7 @@ def test_the_requests_for_devices_over_the_wire(widget, device, gui):
     assert not ask("screen", session=sid, action="start")["ok"]                  # (not connected yet)
     assert gui(lambda: any(line.get("event") == "session_connected" for line in lines()), 30)
     assert ask("pages", session=sid)["result"]["page"] == "Terminal"
+    assert ask("devices")["result"][0]["sessions"] == [sid] and ask("sessions")["result"][0]["serial"] == SERIAL
     assert ask("show_page", session=sid, page="Apps")["ok"] and not ask("show_page", session=sid, page="Nope")["ok"]
     assert gui(lambda: any(line.get("event") == "page" and line["session"] == sid and line["page"] == "Apps" for line in lines()))
     assert ask("screens")["result"] == [] and ask("busy")["result"] == [] and not ask("screen", session=sid, action="jump")["ok"]

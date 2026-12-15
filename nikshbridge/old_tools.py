@@ -127,6 +127,9 @@ def _take_session(store, tool, session, before, passwords, taken) -> None:
         if passwords and tool == SHELL:             # (asked for now, not the first time)
             taken.passwords += _copy_passwords(store, name, twin["name"], only_missing=True)
         return
+    if store.same_device(session) is not None:      # (one device is one entry)
+        taken.there.append(name)
+        return
     if store.exists(name):
         session["name"] = store.unique_name(name)
     for attempt in range(2, 50):
