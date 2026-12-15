@@ -678,6 +678,10 @@ class LoopbackSSH:
 
     def close(self):
         try:
+            self._sock.shutdown(socket.SHUT_RDWR)    # (on Linux a thread in accept() keeps a closed socket listening)
+        except OSError:
+            pass
+        try:
             self._sock.close()
         except OSError:
             pass
