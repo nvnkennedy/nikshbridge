@@ -10,6 +10,7 @@ does not call it.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -22,7 +23,9 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from ..devices import _parse_line, is_mdns_serial, is_network_serial
 from ..tools import adb_reply, adb_request, is_adb_server_alive, local_adb_port
 from .adb_path import gui_adb_path
+from ..._jsonstore import atomic_write_json
 from ...gui import qtutil as window_qtutil
+from ...paths import state_path
 from .qtutil import FunctionThread, park_thread, thread_running
 
 _log = logging.getLogger("nikshbridge.adb")
@@ -187,6 +190,21 @@ def _release(held, ok: bool) -> None:
             session.finish_adb_restart(ok)
 
 
+def _last_file() -> str:
+    return state_path("last-devices.json")
+
+
+def _last_time() -> list:
+    try:
+        with open(_last_file(), encoding="utf-8") as fh:
+            found = json.load(fh)
+        if not 0 <= time.time() - float(found["at"]) <= 86400:
+            return []
+        return [{"serial": str(d["serial"]), "name": str(d["name"])} for d in found["devices"] if d["serial"]]
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+
+
 class DeviceWatch(QObject):
     """The window's list of devices.
 
@@ -208,6 +226,7 @@ class DeviceWatch(QObject):
         self._fetch = fetch
         self._tracker = self._starter = None
         self._devices, self._shown = [], None
+        self._last_time = []                 # shown until adb has answered
         self._deaths, self._back, self._tries = 0, 0.0, 0
         self._given_up = False
         self._is_shared = self._was_shared = False
@@ -229,6 +248,7 @@ class DeviceWatch(QObject):
         self._before = _running              # (a form's watch lives for a moment beside the window's)
         _running = self
         self._given_up = False
+        self._last_time = _last_time()
         tracker = self._tracker = _Tracker()
         tracker.result.connect(self._on_devices)
         tracker.lost.connect(self._on_lost)
@@ -265,6 +285,19 @@ class DeviceWatch(QObject):
         if self._shown:
             self._shown = None
             self.changed.emit([])
+
+    def last_time(self) -> list:
+        """The devices that were connected when the program was used last (a day at most), until adb has answered:
+        ``[{"serial", "name"}]``."""
+        return list(self._last_time)
+
+    def _remember(self) -> None:
+        there = [{"serial": d.serial, "name": d.name} for d in map(describe, self._devices) if d.ready]
+        if there:
+            try:
+                atomic_write_json(_last_file(), {"at": time.time(), "devices": there})
+            except OSError:
+                pass
 
     def devices(self) -> list:
         """The devices now, as :class:`Found`."""
@@ -328,6 +361,7 @@ class DeviceWatch(QObject):
             window_qtutil.single_shot(self.TRY_AGAIN_MS, self, lambda: self._start_server() if self._tracker is not None else None)
             return
         else:
+            self._last_time = []
             self._tries, self._given_up = 0, True
             self.server.emit("down", why)
             self.log.emit(f"[ERROR] adb: {why}")
@@ -361,6 +395,9 @@ class DeviceWatch(QObject):
         if self._tracker is None:
             return
         before, self._devices = {d.serial for d in self._devices}, list(devices)
+        if devices or self._starter is None:     # (an empty first report comes before the server is up, too)
+            self._last_time = []
+        self._remember()
         for d in devices:
             if d.serial not in before:
                 found = describe(d)

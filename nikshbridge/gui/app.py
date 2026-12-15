@@ -305,7 +305,7 @@ def main(argv=None):
 
     global _window
     _window = MainWindow()
-    _window._follows_devices = True
+    _window._follows_devices = _window._remembers_pins = True
     if settings_mod.get("parts") is not None:
         _window._follow_parts()
     else:

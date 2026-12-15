@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, Q
                                QDialogButtonBox, QWidgetAction)
 from PySide6.QtGui import QAction, QShortcut
 
-from . import glyphs, theme, qtutil
+from . import glyphs, side_by_side, theme, qtutil
 from .. import kinds
 from .log_panel import LogPanel
 from .sessions import SessionStore, jump_password_for, jump_secret_to_store
@@ -742,7 +742,10 @@ class MainWindow(QMainWindow):
         found = [d for d in watch.devices() if d.serial not in busy
                  and not any(_is_device(s, d.serial) for s in self.store.sessions)] if watch is not None else []
         icon = glyphs.kind_icon("adb")
-        devices = [(d.serial, d.name, icon, f"{d.serial} · {d.how}" if d.ready else d.state, f"{d.name} ({d.serial})\n{d.hint or 'Click to open it'}")
+        waiting = [(d["serial"], d["name"], icon, f"{d['serial']} · adb starts…", f"{d['name']} ({d['serial']})\nIt was connected the last time; adb is looking")
+                   for d in (watch.last_time() if watch is not None else ())
+                   if d["serial"] not in busy and not any(_is_device(s, d["serial"]) for s in self.store.sessions)]
+        devices = waiting + [(d.serial, d.name, icon, f"{d.serial} · {d.how}" if d.ready else d.state, f"{d.name} ({d.serial})\n{d.hint or 'Click to open it'}")
                    for d in found]
         shown, known = {k.key for k in kinds.shown()}, {carry._key(s) for s in [*self.store.sessions, *sessions]}
         there = ({d.serial for d in found} | busy) - {"", None}
@@ -1551,6 +1554,7 @@ class MainWindow(QMainWindow):
         self._add_pin_action(menu, page)
         self._add_to_split_menu(menu, page)
         if self._in_grid(page):
+            menu.addAction("Same size for all", self._grid.even_out)
             menu.addAction(glyphs.close_icon(), "Close this session",
                            lambda: self._close_session_widget(page))
         elif index >= 0:
@@ -1764,6 +1768,7 @@ class MainWindow(QMainWindow):
         elif getattr(page, "is_pinned_tab", False):
             m.addAction(glyphs.icon("pin", "amber"), "Unpin all (sessions back to their tabs)",
                         lambda: self._close_tab(idx))
+            m.addAction(glyphs.icon("split", "blue"), "Same size for all", page.even_out)
         else:
             self._add_pin_action(m, page)
             m.addAction(ic("✖"), "Close this tab", lambda: self._close_tab(idx))
@@ -2339,6 +2344,8 @@ class MainWindow(QMainWindow):
         self._host_session_widget(w, self._numbered_title(name, w), name=name,
                                   icon=self._page_icon(w), tone=tone)
         self.log_panel.append(f"Opening '{name}'…")
+        if self._remembers_pins:
+            self._back_to_its_place(w)
         if s.get("unsaved") and kind != "local" and not self.embedded:
             from . import carry
             carry.remember(s)
@@ -2516,6 +2523,8 @@ class MainWindow(QMainWindow):
         name = split_view.session_name(self, session)
         if self.is_pinned(session):
             self._pins.remove(session)
+            if self._remembers_pins:
+                side_by_side.forget([session])
             self._sync_pins()
             self._pins_changed(asked=True)
             self.log_panel.append(f"[OK] Unpinned '{name}'")
@@ -2525,6 +2534,8 @@ class MainWindow(QMainWindow):
                         f"{MOST} are pinned. Unpin one of them first.", "warn")
             return False
         self._pins.append(session)
+        if self._remembers_pins:
+            side_by_side.remember(session)
         if self._pins_side_by_side():
             # its pages are in its cell, not in the Split tab as well
             split_view.release_session(session)
@@ -2540,6 +2551,23 @@ class MainWindow(QMainWindow):
             self.notify(f"Pinned '{name}'. {why}", "info")
         self._pins_changed(asked=True)
         return True
+
+    _remembers_pins = False              # the program's own window does (gui.app)
+
+    def _back_to_its_place(self, session) -> None:
+        """A session that was side by side with others when it was closed goes back there, in the order they had."""
+        from .pinned_grid import MOST
+        known, own = side_by_side.remembered(), side_by_side.key(session)
+        if not own or own not in known or len(self._pins) >= MOST or not self._can_be_pinned(session) \
+                or own in map(side_by_side.key, self._pins):
+            return
+        place = {key: at for at, key in enumerate(known)}
+        self._pins.append(session)
+        self._pins.sort(key=lambda page: place.get(side_by_side.key(page), len(place)))
+        self._sync_pins()
+        if self._in_grid(session):
+            self._grid.reveal(session)
+        self._pins_changed()
 
     def apply_sessions_layout(self) -> None:
         """Settings › Appearance › Sessions changed: follow it at once."""
@@ -2820,6 +2848,8 @@ class MainWindow(QMainWindow):
 
     def _unpin_all(self):
         """The Pinned tab closes: every session is in a tab of its own again."""
+        if self._remembers_pins:
+            side_by_side.forget(self._pins)
         self._pins = []
         self._sync_pins()
         self._pins_changed()

@@ -12,6 +12,7 @@ lives in :mod:`shellcentral.update`, which has no Qt in it; this module is the d
 
 from __future__ import annotations
 
+import os
 import sys
 
 from PySide6.QtCore import QThread, Signal
@@ -39,6 +40,9 @@ def _relaunch_target():
             return source["pythonw"], "-m nikshbridge"
     except Exception:
         pass
+    if not getattr(sys, "frozen", False):
+        window = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        return window if os.path.isfile(window) else sys.executable, "-m nikshbridge"
     return sys.executable, ""
 
 
@@ -103,13 +107,14 @@ def _on_result(window, latest: str, manual: bool = False):
     box.setWindowTitle("NikShBridge update available")
     box.setText(f"A new version of NikShBridge is available.\n\n"
                 f"    Installed:  {__version__}\n    Latest:     {latest}")
-    if not getattr(sys, "frozen", False):
+    installed = not getattr(sys, "frozen", False) and update.installed_by_pip()
+    if not getattr(sys, "frozen", False) and not installed:
         box.setInformativeText("You're running from source — update with "
                                "'pip install -U nikshbridge' (or git pull).")
         box.setStandardButtons(QMessageBox.Ok)
         box.exec()
         return
-    python = update.owning_python(sys.executable)
+    python = update.console_python(sys.executable) if installed else update.owning_python(sys.executable)
     if python is None:
         # A standalone exe (downloaded, not installed by pip): there is no
         # install for pip to upgrade. Running some `python` from PATH would

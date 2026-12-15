@@ -21,7 +21,8 @@ _SETTINGS = {
     ADB: {n: n for n in ("terminal_quick_row", "terminal_quick_commands", "adb_path", "scrcpy_path", "adb_path_pinned", "scrcpy_path_pinned",
                          "scrcpy_audio", "scrcpy_turn_screen_off", "scrcpy_stay_awake", "max_live_screens", "lighter_screens", "logcat_format",
                          "apps_view", "screen_backend", "auto_update_tools", "auto_save_targets", "stop_adb_on_exit", "keep_adb_server",
-                         "deploy_user")},
+                         "deploy_user", "deploy_remember", "phone_page_on_head_units", "history_limit_mb", "recent_network_hosts",
+                         "recent_remote_hosts")},
 }
 # taken from ADB Central only where Shell Central has no say
 _SHARED = {n: n for n in ("theme", "term_font", "term_font_size", "save_format")}
@@ -84,6 +85,8 @@ def settings_of(tools) -> dict:
             old = _read(tool, "settings.json", dict)
             names = {**_SETTINGS[tool], **(_SHARED if tool == ADB else {})}
             values.update({ours: old[name] for name, ours in names.items() if old.get(name) is not None})
+            if tool == ADB and old.get("duplicate_device_action") == "focus":
+                values["duplicate_session_action"] = "switch"
     return values
 
 

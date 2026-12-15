@@ -23,12 +23,12 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy, QTabWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
-from . import glyphs, split_view, theme
+from . import glyphs, side_by_side, split_view, theme
 from .page_bar import page_look
 
 MOST = 4                                # sessions the grid holds
@@ -334,6 +334,10 @@ class PinnedGrid(QWidget):
         self._root = None
         self._quiet = 1                  # > 0: focus changes are not the user's
         self._shown = False              # (as now: it does not show yet)
+        self._moved = QTimer(self)       # a line was dragged: kept once it rests
+        self._moved.setSingleShot(True)
+        self._moved.setInterval(400)
+        self._moved.timeout.connect(self._keep_sizes)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(6, 6, 6, 6)
         self._layout.setSpacing(0)
@@ -409,6 +413,9 @@ class PinnedGrid(QWidget):
         old, self._root = self._root, None
         if cells:
             self._root = split_view.arrange(cells)      # (moves them out of the old one)
+            self._divide(side_by_side.sizes(len(cells)) if self.window_._remembers_pins else [])
+            for line in self._lines():
+                line.splitterMoved.connect(lambda *_: self._moved.start())
             self._layout.addWidget(self._root, 1)
             self._root.show()            # (now: Qt would do it later, and the terminals
             #                              take the keyboard as they show)
@@ -416,6 +423,38 @@ class PinnedGrid(QWidget):
             split_view.discard(self._layout, old)
         self._place()
         self.refresh()
+
+    # ---- the lines between them ----
+    def _lines(self) -> list:
+        """The splitters: the outer one, then each row of it."""
+        root = self._root
+        if root is None:
+            return []
+        return [root] if root.orientation() == Qt.Horizontal else [root, *(root.widget(i) for i in range(root.count()))]
+
+    def _divide(self, sizes) -> None:
+        for line, shares in zip(self._lines(), sizes):
+            if len(shares) == line.count():
+                line.setSizes([share * 1000 for share in shares])      # (they count as shares: far more than there is room for)
+
+    def _keep_sizes(self) -> None:
+        lines = [line.sizes() for line in self._lines()]
+        if self.window_._remembers_pins and self._maximised is None and lines and all(size > 0 for line in lines for size in line):
+            side_by_side.keep_sizes(len(self._cells), lines)
+
+    def even_out(self) -> None:
+        """Every session the same size."""
+        for line in self._lines():
+            line.setSizes([1_000_000] * line.count())
+        self._keep_sizes()
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt API
+        # (only where nothing in the cell wanted it: a terminal and a device's screen keep their Esc)
+        if event.key() == Qt.Key_Escape and self._maximised is not None:
+            self.toggle_maximised(self._maximised)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _place(self) -> None:
         """Which cells show (all, or the maximised one), and which is in use."""

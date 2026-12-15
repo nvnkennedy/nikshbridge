@@ -100,6 +100,28 @@ def owning_python(exe_path: Optional[str] = None) -> Optional[str]:
     return None
 
 
+def installed_by_pip() -> bool:
+    """This program runs from a package pip put into this Python on Windows (no source folder, no "pip install -e"): the update's own
+    script may replace it."""
+    if os.name != "nt":
+        return False
+    import importlib.metadata
+    try:
+        dist = importlib.metadata.distribution("nikshbridge")
+        url = json.loads(dist.read_text("direct_url.json") or "{}")
+        ours = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update.py")
+        return not (url.get("dir_info") or {}).get("editable") and (dist.read_text("INSTALLER") or "").strip() == "pip" \
+            and os.path.samefile(str(dist.locate_file("nikshbridge/update.py")), ours)
+    except (importlib.metadata.PackageNotFoundError, OSError, ValueError):
+        return False
+
+
+def console_python(python: str) -> str:
+    """python.exe beside *python*, which may be pythonw.exe: PowerShell waits for the former only."""
+    console = os.path.join(os.path.dirname(python), "python.exe")
+    return console if os.path.basename(python).lower() == "pythonw.exe" and os.path.isfile(console) else python
+
+
 _PS_QUOTES = "'‘’‚‛"
 
 

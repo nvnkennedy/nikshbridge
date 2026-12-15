@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
                                QVBoxLayout, QWidget)
 
 from . import looks, settings
+from .scrollback import Scrollback
 
 _LOG_FORMATS = ("threadtime", "time", "brief", "tag", "process", "long", "raw")
 
@@ -90,6 +91,15 @@ class SettingsPage(QWidget):
         form.addRow("Logcat format", logs)
         self._fields["logcat_format"] = logs.currentText
         tick(form, "terminal_quick_row", "One-click commands above the terminal")
+        history = QSpinBox()
+        history.setRange(0, 100_000)
+        history.setSpecialValueText("no limit")
+        history.setSuffix(" MB")
+        history.setToolTip("How much of a device terminal's whole output is kept for Save and Copy all")
+        history.setValue(int(now.get("history_limit_mb", Scrollback.HISTORY_LIMIT_MB)))
+        form.addRow("Output kept", history)
+        self._fields["history_limit_mb"] = history.value
+        tick(form, "phone_page_on_head_units", "Phone page for head units, too")
         column.addWidget(_hint("They apply to screens, logs and terminals opened from now on."))
         self._before = {key: read() for key, read in self._fields.items()}
 
