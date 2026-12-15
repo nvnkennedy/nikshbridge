@@ -99,3 +99,25 @@ def test_the_advice_of_the_ssh_engine_names_commands_that_exist():
         text = path.read_text(encoding="utf-8")
         assert not re.findall(r"shellcentral[- ](?:setup\b|install-ssh-remote|gui)", text), path.name
         assert "without a download" not in text and "no download" not in text, path.name
+
+
+def test_the_window_comes_back_where_it_was(app):
+    from PySide6.QtWidgets import QWidget
+
+    from nikshbridge.gui.app import _place_file, remember_place, restore_place
+    if os.path.exists(_place_file()):
+        os.remove(_place_file())
+    window, again = QWidget(), QWidget()
+    assert not restore_place(again)                       # the first start
+    window.setGeometry(60, 70, 640, 420)
+    window.show()
+    remember_place(window)
+    assert restore_place(again) and again.geometry().size() == window.geometry().size() and not again.isMaximized()
+    with open(_place_file(), "w", encoding="utf-8") as fh:
+        fh.write('{"x": 90000, "y": 90000, "width": 640, "height": 420, "maximized": false}')
+    assert not restore_place(QWidget())                   # that screen is gone
+    with open(_place_file(), "w", encoding="utf-8") as fh:
+        fh.write("broken")
+    assert not restore_place(QWidget())
+    for made in (window, again):
+        made.deleteLater()

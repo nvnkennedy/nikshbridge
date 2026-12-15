@@ -495,6 +495,12 @@ def pair(address: str, code: str, server=None) -> tuple:
     return True, f"Paired with {format_host_port(host, port)}. Now connect to the address Wireless debugging shows."
 
 
+def there(host: str, port: int = 5037) -> list:
+    """The devices plugged into another PC that shares them, as :class:`Found`. Blocks a few seconds; an error says why there are none."""
+    from ..devices import list_devices
+    return [describe(d) for d in list_devices(gui_adb_path(), server_host=host, server_port=int(port or 5037), timeout=8.0, strict=True)]
+
+
 def discover() -> list:
     """The devices on the network that offer Wireless debugging: ``{"name", "service" ("connect" or "pairing"), "host", "port",
     "address"}`` each. Blocks up to 10 s."""

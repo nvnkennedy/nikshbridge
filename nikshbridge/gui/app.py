@@ -205,6 +205,41 @@ def _first_run_tasks():
         pass
 
 
+def _place_file() -> str:
+    return paths.state_path("window.json")
+
+
+def remember_place(window) -> None:
+    """Where the window is and how big, for the next start."""
+    from .._jsonstore import atomic_write_json
+    try:
+        area = window.normalGeometry()
+        atomic_write_json(_place_file(), {"x": area.x(), "y": area.y(), "width": area.width(), "height": area.height(),
+                                          "maximized": bool(window.isMaximized())})
+    except (OSError, RuntimeError):
+        pass
+
+
+def restore_place(window) -> bool:
+    """Show *window* as it was left; False, and nothing done, the first time or where that screen is gone."""
+    import json
+
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QGuiApplication
+    try:
+        with open(_place_file(), encoding="utf-8") as fh:
+            kept = json.load(fh)
+        area = QRect(*(int(kept[k]) for k in ("x", "y", "width", "height")))
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    title = QRect(area.x() + 40, area.y(), max(1, area.width() - 80), 30)         # (what it is moved by has to be within reach)
+    if area.width() < 300 or area.height() < 200 or not any(s.availableGeometry().intersects(title) for s in QGuiApplication.screens()):
+        return False
+    window.setGeometry(area)
+    window.showMaximized() if kept.get("maximized") else window.show()
+    return True
+
+
 def fit_on_screen(window) -> None:
     """The whole window, its title bar too, in what the taskbar leaves of the screen. The frame's size is known only once it shows."""
     screen = window.screen()
@@ -275,8 +310,10 @@ def main(argv=None):
         _window._follow_parts()
     else:
         _window.first_start()
-    _window.show()
+    if not restore_place(_window):
+        _window.show()
     fit_on_screen(_window)
+    app.aboutToQuit.connect(lambda: remember_place(_window))
 
     # Run one-time housekeeping AFTER the window is on screen, so startup feels
     # instant: the settings migration here (cheap), the rest — which can shell

@@ -125,6 +125,9 @@ class AdbForm(QGroupBox):
         self._watch = None
         self._names = {}                        # serial -> name, as last seen
         self._server = ""                       # what there is to say of adb itself
+        self._there, self._jobs = None, set()   # the other PC whose devices are asked for
+        self._listed, self._loaded = None, ""   # whose devices are in the list; the serial of the session being edited
+        self.server.editingFinished.connect(self.look_there)
         self._offer_recent()
         self._sync()
 
@@ -175,13 +178,49 @@ class AdbForm(QGroupBox):
         self._sync()
 
     def end(self):
+        from ..gui import qtutil
+        qtutil.close_jobs(self._jobs)
         watch, self._watch = self._watch, None
         if watch is not None:
             watch.stop()
 
-    def show_devices(self, devices):
-        """*devices*: [(serial, name, state, how it is connected)]"""
+    def look_there(self):
+        """The devices of the PC named in 'adb on', in place of this PC's; empty again: this PC's."""
+        where = split_address(self.server.text(), 5037) if self.server.text().strip() else None
+        if where == self._there:
+            return
+        self._there = where
+        if where is None:
+            self._server = ""
+            self.show_devices(self._watch.devices() if self._watch is not None else [])
+            return
+        from ..adb.gui.devices import there
+        from ..gui import qtutil
+        self._server = f"Asking {where[0]} for its devices…"
+        self._sync()
+
+        def found(devices):
+            if self._there == where:
+                self._server = "" if devices else f"{where[0]} answers, and no device is plugged in there"
+                self.show_devices(devices, there=True)
+
+        def failed(why):
+            if self._there == where:
+                self._server = f"{where[0]} does not answer: {why}. Does it share its devices?"
+                self.show_devices([], there=True)
+        qtutil.run_job(self._jobs, lambda: there(*where), on_done=found, on_fail=failed)
+
+    def show_devices(self, devices, there=False):
+        """*devices*: [(serial, name, state, how it is connected)], of this PC (or of another one: *there*)"""
+        if self._there is not None and not there:
+            return                              # (another PC's are shown)
         keep = self.device.currentData()
+        if self._listed != self._there:         # another PC's list: a device of the one before is not there (a saved session's own may be)
+            self._listed = self._there
+            if keep and keep[0] == "device" and keep[1] != self._loaded:
+                keep = None
+                while self.device.count() > self._FIXED:
+                    self.device.removeItem(0)
         chosen = keep and keep[0] == "device" or self.device.count() > self._FIXED
         devices = list(devices)
         if keep and keep[0] == "device" and keep[1] not in [d[0] for d in devices]:
@@ -240,6 +279,7 @@ class AdbForm(QGroupBox):
 
     def load(self, session):
         if session.get("serial") and not session.get("host"):
+            self._loaded = session["serial"]
             self.device.insertItem(0, f"{session['serial']} · not connected", ("device", session["serial"]))
             self.device.setCurrentIndex(0)
         elif session.get("host"):

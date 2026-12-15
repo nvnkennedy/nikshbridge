@@ -44,6 +44,17 @@ def _transient(problem) -> bool:
     return bool(getattr(problem, "transient", False))
 
 
+def device_identity(session: dict):
+    """What tells one phone or head unit from another in the saved sessions; None for other kinds, and for "whichever is plugged in"."""
+    if session.get("type") != "adb":
+        return None
+    own = f"{session['host']}:{session.get('port') or 5555}".lower() if session.get("host") else session.get("serial")
+    if not own:
+        return None
+    server = str(session.get("server_host") or "").lower()
+    return own, server, (session.get("server_port") or 5037) if server else 0
+
+
 class SessionStore:
     def __init__(self):
         self.sessions: list[dict] = []
@@ -130,6 +141,11 @@ class SessionStore:
             if s.get("name") == name:
                 return dict(s)
         return None
+
+    def same_device(self, session: dict) -> Optional[dict]:
+        """The saved ADB session of the device *session* is for, under whatever name; None."""
+        wanted = device_identity(session)
+        return next((dict(s) for s in self.sessions if wanted is not None and device_identity(s) == wanted), None)
 
     # ---- changes ----
     def save(self, session: dict, password: Optional[str] = None,

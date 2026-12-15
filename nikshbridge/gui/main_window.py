@@ -660,6 +660,19 @@ class MainWindow(QMainWindow):
         where = {"host": host, "port": port, "serial": ""} if host else {"serial": serial}
         return dict({"name": self.store.unique_name(found.name if found is not None else serial), "type": "adb"}, **where)
 
+    def device_has_new_port(self, host, port) -> Optional[str]:
+        """Wireless debugging was switched off and on and answers on another port: the saved device takes it. Its name, or None."""
+        mine = [s for s in self.store.sessions if s.get("type") == "adb" and s.get("host") == host and not s.get("server_host")]
+        if len(mine) != 1:
+            return None                          # (not saved, or several behind one address: nobody can tell which)
+        name = mine[0]["name"]
+        if int(mine[0].get("port") or 5555) != int(port):
+            if not self._change_store("Saving the session", self.store.save_without_secrets, dict(mine[0], port=int(port)), True):
+                return None
+            self.log_panel.append(f"[OK] {name}: on port {port} since Wireless debugging was switched on again")
+            self.refresh_sessions()
+        return name
+
     def _device_is_there(self, page) -> None:
         """An opened device that answers joins the saved ones (Settings › ADB): there when it is unplugged, too."""
         from ..adb.gui import settings as adb_settings
@@ -691,6 +704,12 @@ class MainWindow(QMainWindow):
             self.refresh_sessions()
 
     def _save_session_of(self, session) -> bool:
+        there = self.store.same_device(session)
+        if there is not None:                # one device is one entry
+            if session.get("pinned"):
+                self.set_session_pinned(there["name"], True)
+            self.notify(f"It is saved already, as {there['name']}", "info")
+            return False
         session["name"] = self.store.unique_name(session.get("name") or "session")
         if not self._change_store("Saving the session", self.store.save_without_secrets, session):
             return False
@@ -2143,7 +2162,15 @@ class MainWindow(QMainWindow):
             if not s["name"]:
                 QMessageBox.warning(self, "Session", "Give the session a name.")
                 return
-            if self.store.exists(s["name"]):
+            there = self.store.same_device(s)
+            if there is not None and there["name"] != s["name"]:
+                if QMessageBox.question(self, "Device saved already", f"This device is saved as '{there['name']}'.\n\nGive it the new name "
+                                        f"'{s['name']}'? No keeps the old one.", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+                    self._change_store("Renaming the session", self.store.rename, there["name"], self.store.unique_name(s["name"]))
+                    s["name"] = self.store.same_device(s)["name"]
+                else:
+                    s["name"] = there["name"]
+            elif self.store.exists(s["name"]):
                 # saving used to replace the existing session without a word
                 # (the auto-derived name user@host collides easily)
                 other = self.store.unique_name(s["name"])
@@ -2300,6 +2327,8 @@ class MainWindow(QMainWindow):
                 lambda ok, _msg, page=w: self._set_state(page, "ok" if ok else "down"))
         if kind == "adb":
             w.connected.connect(lambda ok, _msg, page=w: self._device_is_there(page) if ok else None)
+            if s.get("host") and not s.get("server_host"):
+                w.failed.connect(lambda _msg, page=w: self.device_actions().look_for_new_port(page))
         if hasattr(w, "ssh_setup_asked"):
             w.ssh_setup_asked.connect(
                 lambda host, login, page=w: self.setup_ssh_on(host, page=page, **login))

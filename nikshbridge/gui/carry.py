@@ -44,6 +44,8 @@ def read(store, path: str) -> tuple:
             left.append(f"{name or 'a session without a name'}: no session NikShBridge knows")
             continue
         session = dict({k: v for k, v in session.items() if "password" not in k.lower()}, name=name)
+        if store.same_device(session) is not None:       # one device is one entry
+            continue
         same = store.get(name)
         if same is not None:
             if {k: v for k, v in same.items() if k != "pinned"} == {k: v for k, v in session.items() if k != "pinned"}:

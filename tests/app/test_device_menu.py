@@ -447,3 +447,54 @@ def test_ctrl_shift_t_on_files_opens_another_files_page(window, qapp, monkeypatc
     spin(qapp, seconds=0.2)
     print(asked, page.inner.count())
     assert "new" not in asked
+
+
+def test_one_device_is_one_entry(window, tmp_path):
+    window.store.save({"name": "Mine", "type": "adb", "serial": SERIAL})
+    window.save_device(SERIAL, pinned=True)
+    assert window.store.names() == ["Mine"] and window.store.is_pinned("Mine")
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps({"sessions": [{"name": "Other name", "type": "adb", "serial": SERIAL}, {"name": "Any", "type": "adb", "serial": ""}]}),
+                    encoding="utf-8")
+    assert carry.read(window.store, str(path)) == (1, []) and window.store.names() == ["Mine", "Any"]
+
+
+def test_wireless_debugging_on_a_new_port(window, qapp, monkeypatch):  # noqa: F811
+    from nikshbridge.adb.gui import devices
+    window.store.save({"name": "Phone", "type": "adb", "host": "192.168.1.9", "port": 41000, "serial": ""})
+    opened = []
+    monkeypatch.setattr(window, "open_session_config", lambda s, *a: opened.append((s["name"], s["port"])))
+    monkeypatch.setattr(window, "open_session_named", lambda name: opened.append((name, window.store.get(name)["port"])))
+    window.device_actions().take_found({"service": "connect", "address": "192.168.1.9:42000", "host": "192.168.1.9", "port": 42000})
+    assert opened == [("Phone", 42000)]
+    page = type("Page", (), {"session": {"name": "Phone", "host": "192.168.1.9", "port": 42000}})()
+    monkeypatch.setattr(devices, "discover", lambda: [{"service": "connect", "host": "192.168.1.9", "port": 43000}])
+    with monkeypatch.context() as only_here:              # (the window's own way out asks for its sessions, too)
+        only_here.setattr(window, "_all_sessions", lambda: [page])
+        only_here.setattr(window, "_close_session_widget", lambda w: None)
+        window.device_actions().look_for_new_port(page)
+        wait(qapp, lambda: len(opened) == 2, "not looked for")
+    assert opened[1] == ("Phone", 43000) and window.store.get("Phone")["port"] == 43000
+
+
+def test_the_devices_of_another_pc_can_be_chosen(qapp, monkeypatch):  # noqa: F811
+    from nikshbridge.adb.gui import devices
+    from nikshbridge.kinds.forms import AdbForm
+    monkeypatch.setattr(devices, "there", lambda host, port: [("XYZ", "Head unit", "device", "USB")] if host == "lab-pc" else 1 / 0)
+    form = AdbForm()
+    form.show_devices([("MINE", "Phone", "device", "USB")])
+    form.server.setText("lab-pc:5040")
+    form.look_there()
+    wait(qapp, lambda: form.device.currentData() == ("device", "XYZ"), "the other PC's device is not offered")
+    form.show_devices([("MINE", "Phone", "device", "USB")])           # (this PC's list goes on changing)
+    assert form.device.findText("Phone · USB") < 0
+    assert (form.values()["serial"], form.values()["server_host"], form.values()["server_port"]) == ("XYZ", "lab-pc", 5040)
+    form.server.setText("")                                           # this PC again
+    form.look_there()
+    form.show_devices([("MINE", "Phone", "device", "USB")])
+    assert form.device.currentData() == ("device", "MINE") and form.device.findData(("device", "XYZ")) < 0
+    form.server.setText("nobody")
+    form.look_there()
+    wait(qapp, lambda: "does not answer" in form.hint.text(), form.hint.text())
+    form.end()
+    form.deleteLater()

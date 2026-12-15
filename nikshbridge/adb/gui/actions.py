@@ -248,8 +248,26 @@ class DeviceActions(QObject):
     def take_found(self, entry) -> None:
         if entry.get("service") == "pairing":
             self.pair(entry["address"])
+            return
+        saved = self._window.device_has_new_port(entry["host"], entry["port"])
+        if saved is not None:
+            self._window.open_session_named(saved)
         else:
             self._window.new_session(prefer_type="adb", prefill_host=entry["host"], prefill_port=entry["port"])
+
+    def look_for_new_port(self, page) -> None:
+        """*page*'s device does not answer at its address: Wireless debugging may be on another port now. Looked for once, then opened there."""
+        host, port, window = page.session.get("host"), int(page.session.get("port") or 5555), self._window
+
+        def found(entries):
+            new = next((e for e in entries if e.get("service") == "connect" and e.get("host") == host and int(e["port"]) != port), None)
+            if new is None or page not in window._all_sessions():
+                return
+            name = window.device_has_new_port(host, new["port"])
+            session = window.store.get(name) if name else dict(page.session, port=int(new["port"]))
+            window._close_session_widget(page)
+            window.open_session_config(session)
+        qtutil.run_job(window._jobs, devices.discover, on_done=found)
 
     def pair(self, address: str = "") -> None:
         self._window.new_session(prefer_type="adb", prefill_pairing=address if isinstance(address, str) else "")
