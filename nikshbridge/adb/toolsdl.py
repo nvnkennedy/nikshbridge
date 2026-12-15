@@ -449,7 +449,6 @@ def _clear_old_copies(dest: str) -> None:
             shutil.rmtree(os.path.join(parent, name), ignore_errors=True)
 
 
-@adbproc.starting()  # (never while a pause lets a host program replace these files)
 def _move_aside(folder: str, to: str, tries: int = 10) -> None:
     """Rename *folder*; a virus scanner that reads a file in it just now is waited for, two seconds at most."""
     for left in range(tries, 0, -1):
@@ -462,6 +461,7 @@ def _move_aside(folder: str, to: str, tries: int = 10) -> None:
             time.sleep(0.2)
 
 
+@adbproc.starting()  # (never while a pause lets a host program replace these files)
 def _swap_dir(new_dir: str, dest: str) -> None:
     """Replace *dest* with *new_dir* atomically-ish: move the old directory
     aside (kept as ``dest.old`` for a manual rollback), then move the new one
