@@ -2,6 +2,8 @@
 
 import os
 import threading
+
+import pytest
 import time
 
 
@@ -64,3 +66,16 @@ def test_a_note_is_taken_back_while_another_window_reads_it():
     threading.Timer(0.1, reader.close).start()
     neighbours.unsay("restart")
     assert not os.path.exists(path)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows does not rename a folder with an open file in it")
+def test_a_tools_folder_is_swapped_once_the_scanner_is_done_with_it(tmp_path):
+    from nikshbridge.adb import toolsdl
+    new, dest = tmp_path / "new", tmp_path / "tool"
+    for folder in (new, dest):
+        folder.mkdir()
+        (folder / "adb.exe").write_text(folder.name, encoding="utf-8")
+    scanner = open(dest / "adb.exe", encoding="utf-8")
+    threading.Timer(0.5, scanner.close).start()
+    toolsdl._swap_dir(str(new), str(dest))
+    assert (dest / "adb.exe").read_text(encoding="utf-8") == "new"
