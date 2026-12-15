@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from conftest import ROOT
 
 from nikshbridge.ssh import cli
@@ -121,3 +123,24 @@ def test_the_window_comes_back_where_it_was(app):
     assert not restore_place(QWidget())
     for made in (window, again):
         made.deleteLater()
+
+
+@pytest.mark.parametrize("follows", [False, True])
+@pytest.mark.parametrize("parts", [[], ["ssh"], ["adb"], ["adb", "ssh"]])
+def test_the_window_opens_and_closes_with_any_parts_on(app, parts, follows, monkeypatch):
+    from nikshbridge.gui import settings
+    from nikshbridge.gui.main_window import MainWindow
+    before = settings.get("parts")
+    settings.set_for_this_run({"parts": parts})
+    monkeypatch.setattr(MainWindow, "_follows_devices", follows)
+    monkeypatch.setattr(MainWindow, "watch_devices", (lambda self, on: None) if "adb" in parts else MainWindow.watch_devices)
+    try:
+        window = MainWindow()
+        window.show()
+        app.processEvents()
+        assert window._act_kinds["adb"].isVisible() is ("adb" in parts) and window._act_kinds["ssh"].isVisible() is ("ssh" in parts)
+        window._follow_parts()
+        window.close()
+        window.deleteLater()
+    finally:
+        settings.set_for_this_run({"parts": before})

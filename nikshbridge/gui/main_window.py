@@ -775,6 +775,8 @@ class MainWindow(QMainWindow):
 
     def watch_devices(self, on: bool) -> None:
         """Follow adb's devices while the ADB part is on: the status bar says whether adb is ready."""
+        if not hasattr(self, "_adb_chip"):
+            return                           # (the window is being built)
         if not on:
             watch, self._devices = getattr(self, "_devices", None), None
             if watch is not None:
@@ -816,7 +818,7 @@ class MainWindow(QMainWindow):
         self._act_ssh_server.setVisible("ssh" in shown)
         if self._follows_devices:
             self.watch_devices("adb" in shown)
-        elif "adb" not in shown:
+        elif "adb" not in shown and getattr(self, "_devices", None) is not None:
             self.watch_devices(False)        # (a host's window follows them from the first device on)
 
     _follows_devices = False         # the program's window does (gui.app); one in a host, or in a test, when it is told to
