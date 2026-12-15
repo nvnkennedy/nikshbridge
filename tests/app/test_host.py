@@ -225,3 +225,22 @@ def test_a_recording_is_saved_before_the_process_is_ended_for_sure(monkeypatch):
     control._saving.clear()
     time.sleep(0.8)
     assert ended == [control._EXIT_STUCK]
+
+
+def test_a_device_that_leaves_is_told_also_without_a_terminal(gui, device):
+    from fakedevice import SERIAL
+    from nikshbridge.gui import qtutil
+    from nikshbridge.gui.embed import NikShBridgeWidget
+    hidden = NikShBridgeWidget()                          # (the host has not shown it yet: no shell runs)
+    try:
+        session = hidden.open_device(SERIAL)
+        assert gui(lambda: session.state == "connected", 30) and not session.widget.term_page.live
+        assert gui(lambda: hidden.devices(), 20)
+        device.unplug()
+        assert gui(lambda: session.state == "disconnected", 30)
+        device.plug()
+        assert gui(lambda: session.state == "connected", 60)
+    finally:
+        hidden.shutdown()
+        hidden.deleteLater()
+        assert qtutil.wait_parked(15)

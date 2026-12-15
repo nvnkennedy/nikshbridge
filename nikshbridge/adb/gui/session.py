@@ -258,6 +258,22 @@ class AdbSession(Device, StripPage):
             if hasattr(window, "rename_page"):
                 window.rename_page(self, model)
 
+    LEFT_MS = 1500                       # so long it has to be away (adbd's own restart is shorter)
+
+    def note_tracked_devices(self, devices) -> None:
+        """A terminal hears by itself that its device left. Without one that runs (the session opened on its screen, or in a host that has
+        not shown it yet) adb's list says it."""
+        super().note_tracked_devices(devices)
+        serial = getattr(self.handler, "serial", None)
+        remote = getattr(getattr(self.handler, "config", None), "is_remote_server", True)
+        self._listed = any(d.serial == serial for d in devices)
+        if serial and not remote and not self._listed and self._linked and not any(page.live for page in self.shell.pages):
+            qtutil.single_shot(self.LEFT_MS, self, self._left)
+
+    def _left(self) -> None:
+        if not self._listed and self._linked and not self._busy() and not any(page.live for page in self.shell.pages):
+            self._on_shell_lost()
+
     def _link(self, up: bool, text: str) -> None:
         if up is not self._linked:
             self._linked = up
