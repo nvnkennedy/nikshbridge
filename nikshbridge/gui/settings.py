@@ -54,7 +54,7 @@ DEFAULTS = {
     "tab_completion": "auto",
     # where the file browser's local pane opens (remembered from last time)
     "local_browser_dir": "",
-    "open_docs_first_run": True,
+    "open_docs_first_run": False,
     "make_shortcut_first_run": True,
     # shared jump host (the RDP/Windows machine) — entered once in Settings and
     # reused by every session that uses "Via jump host". Password -> OS vault.
