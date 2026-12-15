@@ -435,7 +435,9 @@ def test_open_and_close_twenty_times(qapp, opened, device):
         spin(qapp, seconds=0.05)
         counts.append(len(threading.enumerate()))
     qtutil.wait_for_teardowns(15)
-    wait(qapp, lambda: not device.left_running(), f"still running: {device.left_running()}")
+    if not spin(qapp, lambda: not device.left_running()):
+        left = device.left_running()
+        raise AssertionError(f"still running: {[c for c in device.calls() if c['pid'] in left or c['ppid'] in left]}")
     qtutil.wait_parked(10)
     wait(qapp, lambda: len([t for t in _own_threads() if "scrollback" not in t.name and "watch" not in t.name]) == 0, f"{_own_threads()}")
     from nikshbridge.adb.gui import devices

@@ -154,9 +154,11 @@ def _refusal(path: str, wanted: str) -> str:
     # GENERIC_READ, GENERIC_WRITE, that and DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY
     access = {"read": 0x80000000, "write": 0x40000000, "replace": 0x40010000,
               "inside": 2, "folder": 4}[wanted]
+    # FILE_FLAG_BACKUP_SEMANTICS opens a folder; with an administrator's rights it
+    # opens a file in use as well, which adb cannot
+    flags = 0x02000000 if os.path.isdir(path) else 0
     for share in (7, 3):  # (with and without "may be deleted": adb's versions differ)
-        # OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS (a folder opens too)
-        handle = k32.CreateFileW(long_path(path), access, share, None, 3, 0x02000000, None)
+        handle = k32.CreateFileW(long_path(path), access, share, None, 3, flags, None)  # OPEN_EXISTING
         if handle not in (None, wintypes.HANDLE(-1).value):
             k32.CloseHandle(handle)
             continue
