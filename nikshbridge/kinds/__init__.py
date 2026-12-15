@@ -86,6 +86,18 @@ def console_environment(session: dict):
     return made(session.get("for_device") or {})
 
 
+def adb_in_use() -> str:
+    """The adb the window runs; "" where there is none, or the ADB part is off."""
+    if "adb" not in parts_on():
+        return ""
+    from ..adb.gui.adb_path import gui_adb_path
+    from ..adb.tools import find_adb
+    try:
+        return os.path.abspath(gui_adb_path() or find_adb())
+    except Exception:
+        return ""
+
+
 def settings_fields():
     """The settings of the parts in use beside the window's own, for a host's settings page: nikshbridge.adb.gui.settings_fields, or None."""
     if "adb" not in parts_on():

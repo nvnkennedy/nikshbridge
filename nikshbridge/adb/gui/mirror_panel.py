@@ -461,6 +461,43 @@ def _let_mouse_through(hwnd, through: bool) -> bool:
         return False
 
 
+def _switched_off(hwnd) -> bool:
+    """Whether the window *hwnd* is there and takes no mouse (it lets it
+    through, see :func:`_let_mouse_through`).  Asks Windows, not the window."""
+    if not _IS_WIN or not hwnd:
+        return False
+    try:
+        _ctypes, u = _win_api()
+        return bool(u.IsWindow(int(hwnd))) and not u.IsWindowEnabled(int(hwnd))
+    except Exception:
+        return False
+
+
+def _switch_on_later(hwnd, tries=40) -> None:
+    """Switch *hwnd* on again once it answers (it leaves this panel, so no
+    look of the panel's does it): asked four times a second, for ten seconds."""
+    if tries > 0 and _switched_off(hwnd) and not _let_mouse_through(hwnd, False):
+        QTimer.singleShot(250, lambda: _switch_on_later(hwnd, tries - 1))
+
+
+def _key_is_down(*codes) -> bool:
+    """Whether one of the keys or mouse buttons *codes* is held down now, as
+    the hardware has it: what the message queue says can be old, when the
+    release went to another window."""
+    return any(_win_api()[1].GetAsyncKeyState(code) & 0x8000 for code in codes)
+
+
+def _a_button_is_down() -> bool:
+    if _IS_WIN and QGuiApplication.platformName() == "windows":
+        return _key_is_down(1, 2, 4)  # VK_LBUTTON, VK_RBUTTON, VK_MBUTTON
+    return QGuiApplication.mouseButtons() != Qt.NoButton
+
+
+def _ctrl_is_down() -> bool:
+    return bool(QGuiApplication.queryKeyboardModifiers() & Qt.ControlModifier) and (
+        not _IS_WIN or QGuiApplication.platformName() != "windows" or _key_is_down(0x11))
+
+
 def _in_front(hwnd) -> bool:
     """Whether the window *hwnd* lies in is the one in front (with a host
     program, the host's window)."""
@@ -2715,6 +2752,9 @@ class MirrorPanel(QWidget):
         again, if the user had given it there and no other widget took it."""
         if self._closing or not self._native_keyboard or not self._child_hwnd:
             return
+        if self._view_through:  # (no window takes the keyboard while it is switched off)
+            self._view_had_keyboard = True
+            return
         try:
             if not self.container.hasFocus() or not self.isActiveWindow():
                 return
@@ -3722,27 +3762,38 @@ class MirrorPanel(QWidget):
         Ctrl and the mouse is the device's again."""
         host, child = self._video_host, self._child_hwnd
         if not child or host is None or not host.isVisible():
+            self._end_view_drag()
             self._set_view_through(False)
-            self._view_timer.stop()  # (it starts with the picture: _sync_video_host)
+            if not self._view_through:
+                self._view_timer.stop()  # (it starts with the picture: _sync_video_host)
             return
         if self._view_drag is not None:
-            return  # (until the drag ends)
+            if _a_button_is_down():
+                return  # (until the drag ends)
+            self._end_view_drag()  # (the release went to another window)
         over = host.rect().contains(host.mapFromGlobal(QCursor.pos()))
         pace = self._VIEW_MS if over or self._view_through else self._VIEW_AWAY_MS
         if self._view_timer.interval() != pace:
             self._view_timer.setInterval(pace)
-        ctrl = bool(QGuiApplication.queryKeyboardModifiers() & Qt.ControlModifier)
-        self._set_view_through(over and ctrl and _in_front(int(host.winId())))
+        self._set_view_through(over and _ctrl_is_down() and _in_front(int(host.winId())))
 
     def _set_view_through(self, on: bool) -> None:
-        on = bool(on)
-        if on == self._view_through:
+        on, child = bool(on), self._child_hwnd
+        # The window itself counts, not what was asked of it: one that stays
+        # switched off takes no click and no key until the screen starts again.
+        if on == self._view_through and (on or not _switched_off(child)):
             return
-        if on and not _let_mouse_through(self._child_hwnd, True):
-            return
-        if (not on and not _let_mouse_through(self._child_hwnd, False)
-                and self._child_hwnd and not _answering(self._child_hwnd)):
+        if on:
+            if not _let_mouse_through(child, True):
+                return
+            self._view_had_keyboard = self._native_keyboard
+        elif (not _let_mouse_through(child, False) and child
+                and (_switched_off(child) or not _answering(child))):
+            self._view_through = True
             return  # (it does not answer: tried again at the next look)
+        elif self.__dict__.pop("_view_had_keyboard", False) and self._native_keyboard:
+            # (a switched-off window may have lost the keyboard, or could not take it)
+            self._native_kb_timer.start(self._CLICK_FOCUS_DELAY_MS)
         self._view_through = on
         host = self._video_host
         if host is not None:
@@ -3751,6 +3802,12 @@ class MirrorPanel(QWidget):
             else:
                 host.unsetCursor()
 
+    def _end_view_drag(self) -> None:
+        """A drag is over without its release having come here."""
+        if self._view_drag is not None:
+            self._view_drag = None
+            self._apply_pan()
+
     def _end_view_gestures(self) -> None:
         """scrcpy's window takes the mouse again (the screen stops, or leaves
         for a window of its own)."""
@@ -3758,6 +3815,8 @@ class MirrorPanel(QWidget):
         self._drag_timer.stop()
         self._view_drag = None
         self._set_view_through(False)
+        if self._view_through:
+            _switch_on_later(self._child_hwnd)
         self._view_through = False
 
     def _on_view_event(self, widget, event) -> bool:

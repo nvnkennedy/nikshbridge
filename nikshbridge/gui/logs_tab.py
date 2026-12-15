@@ -93,6 +93,8 @@ class _SourceDelegate(QStyledItemDelegate):
         why = index.data(_MISSING_ROLE)
         if why:
             option.text = f"{option.text}   ({why})"
+        elif log_sources.prints_once(option.text):
+            option.text = f"{option.text}   (prints once)"
 
 
 class _LogView(QPlainTextEdit):
@@ -157,6 +159,7 @@ class _LogThread(QThread):
         self._get_pty = get_pty
         self._target, self._own = target, own
         self._tag = "-" + os.urandom(4).hex()
+        self.ended = ""                  # how it ended, unless Stop did it
         self.over = threading.Event()    # nothing more is done on the connection
         self._said: deque = deque(maxlen=_SAID_LINES)    # the latest output
         self._lines: deque = deque()
@@ -207,8 +210,16 @@ class _LogThread(QThread):
         """The command failed: what ran, its exit code and what it said last
         (its stderr comes in with its output). Stop is no failure."""
         code = status["exit_code"]
-        if code in (0, None) or self.stop_event.is_set():
+        if self.stop_event.is_set():
             return
+        known = log_sources.known(self.command)
+        self.ended = ("finished: printed once" if log_sources.prints_once(self.command)
+                      else "ended by itself" if known else "finished")
+        if code in (0, None):
+            if known:
+                self._add(_Marker(f"[{self.command}: {self.ended}]"))
+            return
+        self.ended = "failed"
         if code < 0:
             how = "ended without an exit code (stopped by a signal, or the connection closed)"
         else:
@@ -278,6 +289,7 @@ class LogsTab(QWidget):
         self._target = None            # log_sources.LogTarget of this connection
         self._chosen = False           # the user picked or typed a command
         self._typed = ""               # what they typed last
+        self._ended = ""               # how the last log ended ("": Stop)
         self._stopping: list = []      # stopped workers, maybe still ending their command
         self._thread = None            # NB: not `thread` — that is QObject.thread()
         self._sources: list = []       # stopped workers still holding lines, oldest first
@@ -465,7 +477,7 @@ class LogsTab(QWidget):
             return
         self._stop()
         self._reset_find()
-        self._count = 0
+        self._count, self._ended = 0, ""
         self.stop_event = threading.Event()
         raw = self.cmd.currentText().replace("\r", "").strip()
         # cmd.exe / PowerShell: run the command as typed, with no pty. (What a
@@ -480,7 +492,7 @@ class LogsTab(QWidget):
         self._thread.stopped.connect(self._on_stream_ended)
         self._thread.start()
         self._timer.start(_TICK_MS)
-        self.statusrow.setText(f"● live — {raw}")
+        self.statusrow.setText(f"{self._running_words(raw)} — {raw}")
 
     def _stop(self):
         """Stop the stream WITHOUT waiting for the worker on the GUI thread. It is
@@ -498,6 +510,7 @@ class LogsTab(QWidget):
         # the whole app — after every one-shot preset (journalctl, dmesg …).
         if self._thread is not None and not self._thread.over.is_set():
             return                 # (an earlier stream's signal, on its way at Start)
+        self._ended = getattr(self._thread, "ended", "") or self._ended
         self._retire_thread()
         self._show_status(auto=True)
 
@@ -620,9 +633,16 @@ class LogsTab(QWidget):
             return
         self._note_timer.stop()
         self._status_stale = False
-        live = self._thread is not None
-        self.statusrow.setText(f"{'● live' if live else '○ stopped'} — "
+        if self._thread is not None:
+            state = self._running_words(self._thread.command)
+        else:
+            state = f"○ {self._ended or 'stopped'}"
+        self.statusrow.setText(f"{state} — "
                                f"{self._count} lines{self._rx_note}")
+
+    @staticmethod
+    def _running_words(command: str) -> str:
+        return "● printing once" if log_sources.prints_once(command) else "● live"
 
     def _show_note(self, text: str):
         """A Save result: it stays up _NOTE_SECONDS, and after that until the

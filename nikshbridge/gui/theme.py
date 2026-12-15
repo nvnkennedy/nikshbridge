@@ -674,6 +674,12 @@ def stylesheet(name: str = "dark") -> str:
         background: {c['ribbon']}; padding: 6px 10px;
         border-bottom: 1px solid {c['border']}; font-weight: 600;
     }}
+    QWidget#dockTitle {{ background: {c['ribbon']}; border-bottom: 1px solid {c['border']}; }}
+    QWidget#dockTitle QToolButton#innerTabClose {{ background: {c['button']};
+        border: 1px solid {c['frame']}; }}
+    QWidget#dockTitle QToolButton#innerTabClose:hover {{ background: {CLOSE_RED};
+        border-color: {CLOSE_RED}; }}
+    QLabel#dockTitleText {{ color: {c['text']}; font-weight: 600; }}
     QListWidget, QTreeWidget {{
         background: {c['raised']}; border: 1px solid {c['border']}; border-radius: 8px;
         outline: 0;
@@ -806,6 +812,12 @@ def stylesheet(name: str = "dark") -> str:
     QMenu {{ background: {c['raised']}; border: 1px solid {c['border']}; }}
     QMenu::item {{ padding: 5px 22px 5px 14px; }}
     QMenu::item:selected {{ background: {c['pick']}; color: {c['pick_text']}; }}
+    QMenu::icon {{ left: 7px; }}
+    QMenu::indicator {{ width: 13px; height: 13px; left: 7px; border: 2px solid {box_edge};
+        border-radius: 4px; background: {c['input']}; }}
+    QMenu::indicator:exclusive {{ border-radius: 8px; }}
+    QMenu::indicator:checked {{ background: {c['accent']}; border-color: {atext}; {check} }}
+    QMenu::indicator:exclusive:checked {{ {dot} }}
     QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {atext};
         padding: 4px 7px; }}
     QDialog {{ background: {c['win']}; }}

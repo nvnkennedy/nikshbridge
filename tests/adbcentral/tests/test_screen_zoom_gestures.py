@@ -137,13 +137,14 @@ def through(panel, qapp, monkeypatch):  # noqa: F811
     host = panel._ensure_video_host()
     host.setGeometry(0, 0, 400, 300)
     host.show()
-    state = types.SimpleNamespace(over=True, ctrl=True, front=True, told=[])
+    state = types.SimpleNamespace(over=True, ctrl=True, front=True, told=[], real=mp._let_mouse_through)
     monkeypatch.setattr(mp, "_let_mouse_through", lambda hwnd, on: state.told.append((hwnd, on)) or True)
     monkeypatch.setattr(mp, "_in_front", lambda hwnd: state.front)
     monkeypatch.setattr(mp.QCursor, "pos", staticmethod(
         lambda: host.mapToGlobal(QPoint(200, 150) if state.over else QPoint(900, 900))))
     monkeypatch.setattr(mp.QGuiApplication, "queryKeyboardModifiers", staticmethod(
         lambda: Qt.ControlModifier if state.ctrl else Qt.NoModifier))
+    monkeypatch.setattr(mp, "_a_button_is_down", lambda: True, raising=False)  # (no real mouse here)
     state.host = host
     return state
 
@@ -226,3 +227,107 @@ def test_a_window_that_lets_the_mouse_through_is_passed_over_by_the_hit_test():
     finally:
         user32.DestroyWindow(child)
         user32.DestroyWindow(parent)
+
+
+# ---- scrcpy's window is never left switched off -----------------------------------------
+# (bench, 15.12.: after Ctrl + wheel, now and then neither clicks nor keys
+#  reached the device until the screen was started again)
+def test_a_window_still_switched_off_is_switched_on_at_the_next_look(panel, through, monkeypatch):  # noqa: F811
+    """scrcpy is busy with the new size when Ctrl is let go, and answers a
+    moment later: what counts is the window, not what was asked of it."""
+    window = types.SimpleNamespace(off=False, busy=False)
+
+    def let_through(_hwnd, on):
+        if window.busy:
+            window.busy = False  # (it answers again by the second question)
+            return False
+        window.off = on
+        return True
+
+    monkeypatch.setattr(mp, "_let_mouse_through", let_through)
+    monkeypatch.setattr(mp, "_switched_off", lambda _hwnd: window.off, raising=False)
+    panel._check_view_mode()
+    assert window.off
+    through.ctrl, window.busy = False, True
+    panel._check_view_mode()
+    panel._check_view_mode()
+    assert not window.off and not panel._view_through
+
+
+def test_a_window_found_switched_off_is_switched_on(panel, through, monkeypatch):  # noqa: F811
+    through.ctrl = False
+    monkeypatch.setattr(mp, "_switched_off", lambda _hwnd: not through.told, raising=False)
+    assert not panel._view_through
+    panel._check_view_mode()
+    assert through.told == [(1234, False)]
+
+
+def test_a_drag_whose_end_never_came_is_over_once_no_button_is_down(panel, through, monkeypatch):  # noqa: F811
+    """Alt+Tab, a message box or a host's window can take the mouse mid-drag:
+    the release goes there."""
+    panel._zoom_to(2.0)
+    panel._check_view_mode()
+    host, down = through.host, [True]
+    monkeypatch.setattr(mp, "_a_button_is_down", lambda: down[0], raising=False)
+    press = QMouseEvent(QEvent.MouseButtonPress, QPointF(200, 150), QPointF(host.mapToGlobal(QPoint(200, 150))),
+                        Qt.LeftButton, Qt.LeftButton, Qt.ControlModifier)
+    assert panel._on_view_event(host, press)
+    through.ctrl = False
+    panel._check_view_mode()
+    assert panel._view_drag is not None and panel._view_through  # (still dragging)
+    down[0] = False
+    panel._check_view_mode()
+    assert panel._view_drag is None and not panel._view_through
+    assert through.told[-1] == (1234, False)
+
+
+def test_the_keyboard_goes_back_to_scrcpy_after_the_zoom(panel, qapp, through, monkeypatch):  # noqa: F811
+    """A switched-off window cannot take the keyboard: what asks for it
+    meanwhile waits, and does not settle on the slow way over adb."""
+    asked = []
+    monkeypatch.setattr(mp, "_focus_embedded_child",
+                        lambda *_a: asked.append(panel._view_through) or not panel._view_through)
+    monkeypatch.setattr(mp, "_claim_native_focus", lambda *_a: None)
+    monkeypatch.setattr(panel, "isActiveWindow", lambda: True)
+    panel.container.setFocus()
+    monkeypatch.setattr(panel.container, "hasFocus", lambda: True)
+    panel._native_keyboard = True
+    panel._check_view_mode()
+    panel._reassert_native_keyboard()  # (the window came to the front while Ctrl was down)
+    assert panel._native_keyboard and not asked
+    through.ctrl = False
+    panel._check_view_mode()
+    _pump(qapp, 120)
+    assert panel._native_keyboard and asked == [False]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Win32 windows of another process")
+def test_a_real_window_that_was_busy_takes_the_mouse_again(panel, through, monkeypatch):  # noqa: F811
+    """With Windows' own calls on a hidden window of another process, which
+    handles no message for a second just when Ctrl is let go."""
+    import time
+
+    from test_hung_scrcpy_window import _StandIn
+
+    window = _StandIn()
+    if not window.hwnd:
+        pytest.skip("no window could be created in this session")
+    try:
+        monkeypatch.setattr(mp, "_let_mouse_through", through.real)
+        panel._child_hwnd = window.hwnd
+        panel._check_view_mode()
+        assert mp._switched_off(window.hwnd) and panel._view_through
+        window.hang(1)
+        through.ctrl = False
+        panel._check_view_mode()
+        assert mp._switched_off(window.hwnd) and panel._view_through  # (not forgotten)
+        until = time.monotonic() + 8
+        while panel._view_through and time.monotonic() < until:
+            panel._check_view_mode()
+            time.sleep(0.04)
+        assert not panel._view_through and not mp._switched_off(window.hwnd)
+    finally:
+        panel._child_hwnd = None
+        window.proc.kill()
+        window.proc.wait(5)
+        mp._silent_until.clear()

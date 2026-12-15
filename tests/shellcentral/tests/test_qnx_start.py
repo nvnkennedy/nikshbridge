@@ -156,6 +156,40 @@ def test_the_start_line_ends_in_print_and_nothing_of_it_is_shown(ssh_server, qnx
     assert "open in" in log and "sign-in" in log and "first prompt" in log
 
 
+@pytest.mark.parametrize("late", [0.0, 1.5])
+def test_a_slow_unit_shows_nothing_of_the_set_up_either(ssh_server, qnx_target, open_tab,
+                                                        monkeypatch, late):
+    """The same head unit (no home folder, no printf, uname exit 126), slow: the echo of
+    the set-up line comes after the time its output is held back."""
+    from shellcentral.gui import session_widgets as sw
+    monkeypatch.setattr(sw, "_LS_HOLD_MS", 500)
+    tab = open_tab(ssh_server.port)
+    was = qnx_target.run
+
+    class Slow:
+        def __init__(self, channel):
+            self.channel, self.typed = channel, False
+
+        def sendall(self, data):
+            if self.typed:
+                time.sleep(late)
+                self.typed = False
+            self.channel.sendall(data)
+
+        def recv(self, count):
+            data = self.channel.recv(count)
+            self.typed = bool(data)
+            return data
+    qnx_target.run = lambda channel: was(Slow(channel))
+    assert wait_until(lambda: any(b"7719" in line for line in qnx_target.lines)), \
+        screen(tab.term)
+    QTest.qWait(int(1000 * late) + 1200)
+    text = screen(tab.term)
+    for hidden in ("KSH_VERSION", "7719", "print", "Could not chdir", "cannot execute", "PS1"):
+        assert hidden not in text, text
+    assert tab.status.text().count("connected")
+
+
 def test_the_os_check_takes_one_probe_on_a_unix_that_cannot_run_uname(ssh_server,
                                                                        make_config):
     """uname cannot start on the head unit: "cmd /c ver" was asked next (a
@@ -209,7 +243,8 @@ def test_an_echo_that_comes_after_the_hold_is_still_left_out():
     from shellcentral.gui.session_widgets import SshSessionWidget
     drop = SshSessionWidget._drop_late_echo
     echo = b" [ -n \"$KS"
-    me = SimpleNamespace(_late_echo=(echo, time.monotonic() + 5, False, 300))
+    me = SimpleNamespace(_late_echo=(echo, time.monotonic() + 5, False, 300), _late_tail=b"",
+                         _keep_late_tail=lambda tail: setattr(me, "_late_tail", tail) or b"")
     assert drop(me, b"other\r\n") == b"other\r\n"
     assert drop(me, b" [ -n \"$KSH_VER") == b"\r\x1b[K"            # it begins
     assert me._late_echo[2] is True
@@ -226,8 +261,12 @@ def test_an_echo_that_comes_after_the_hold_is_still_left_out():
     assert drop(me, b"z" * 10 + b"\r\n") == b"z" * 10 + b"\r\n"
     # an echo that comes in two pieces, the first shorter than what identifies it
     me._late_echo = (echo, time.monotonic() + 5, False, 300)
-    assert drop(me, b"# " + b" [ -n \"$K") == b"# \r\x1b[K"
-    assert drop(me, b"SH_VERSION\" ]; x\r\n# ") == b"# " and me._late_echo is None
+    assert drop(me, b"# " + b" [ -n \"$K") == b"# "                  # (the rest waits)
+    assert drop(me, b"SH_VERSION\" ]; x\r\n# ") == b"\r\x1b[K# " and me._late_echo is None
+    # letter by letter
+    me._late_echo = (echo, time.monotonic() + 5, False, 300)
+    out = b"".join(drop(me, bytes([b])) if me._late_echo else bytes([b]) for b in b"#  [ -n \"$KSH_VERSION\" ]; x\r\n# ok")
+    assert out == b"# \r\x1b[K# ok"
 
 
 def _key(term, key, mods, text):

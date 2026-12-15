@@ -114,6 +114,8 @@ class _EngineLog:
         self._gate.close()
 
 
+_SHELL_WAIT = 60.0           # s a target that signs in but opens no shell is tried again
+_SHELL_RETRY_MS = 4000       # ... and how long after each try
 _LOG_END_WAIT = 4.0          # s the log commands get to end before the connection goes
 
 
@@ -189,6 +191,12 @@ def _echo_at(held: bytes, echo: bytes) -> int:
     return -1
 
 
+def _echo_begun(data: bytes, echo: bytes) -> int:
+    """How many bytes at the end of *data* may be the first ones of *echo*."""
+    return next((size for size in range(min(len(echo) - 1, len(data)), 0, -1)
+                 if data.endswith(echo[:size])), 0)
+
+
 def _without_echo(held: bytes, echo: bytes) -> bytes:
     """*held* without the start line's echo (from where *echo* begins to the
     end of that line), for output released with no mark: the line typed at
@@ -209,7 +217,9 @@ def _without_echo(held: bytes, echo: bytes) -> bytes:
 # to the log instead of the terminal.
 _START_NOISE = re.compile(rb"(?:^|(?<=\n))Could not chdir to home directory [^\r\n]*\r*\n")
 _START_NOISE_BYTES = 4096
-_LATE_ECHO_S = 5.0           # an echo that comes after the hold is left out this long
+_LATE_ECHO_S = 30.0          # an echo that comes after the hold is left out this long
+_LATE_TAIL_MS = 1000         # its first letters, alone at the end of the output, are
+                             # shown after this long with nothing more (a prompt's space)
 _LATE_ECHO_SLACK = 256       # ... and no more of the output than the line and this
 
 
@@ -254,6 +264,7 @@ class _SshConnectThread(QThread):
         self._handler = None             # ours until it is handed over (ok)
         self.no_ssh_server_on = ""       # (see SSHConnectionError), set before fail
         self.ls_colours = False          # the start line sets the ls alias (_LS_PART)
+        self.shell_refused = False       # the server said no to a shell (not: no answer)
         self.linux = False               # ... and the target's kernel is Linux
         self.timings = []                # (step, seconds) of this connect, for the log
 
@@ -285,6 +296,12 @@ class _SshConnectThread(QThread):
             sh = h.open_shell()
             shell = sh.value if isinstance(sh, OperationResult) else sh
             step("shell")
+            if shell is None:                # (nothing more is asked of a target like that)
+                # 1: administratively prohibited, 3: no such channel
+                self.shell_refused = getattr(getattr(sh, "error", None), "code", 0) in (1, 3)
+                self._handler = None
+                self.ok.emit(h, None)
+                return
             # Probe the remote OS HERE: it costs one or two round trips, and the
             # welcome banner and the Logs tab then read the cached answer instead
             # of running commands on the GUI thread.
@@ -425,6 +442,7 @@ class SshSessionWidget(StripPage):
         self._user_closed = False          # set in close_session -> no auto-reconnect
         self._reconnecting = False
         self._reconnect_until = 0.0
+        self._shell_until = 0.0          # > 0: no shell opened yet, tried again until then
         self._connected_at = 0.0           # time.monotonic() of the last connect
         self._quick_drops = 0              # connections in a row that died at once
         self._ls_hold = None               # output held back after the start line
@@ -435,6 +453,7 @@ class SshSessionWidget(StripPage):
         self._home_said = False            # the missing home folder is in the log
         self._start_noise = 0              # bytes of the first output still looked at
         self._late_echo = None             # (echo, until, dropping, budget): _drop_late_echo
+        self._late_tail = b""              # its first letters, kept back until more comes
         self._line_len = 0                 # the start line's length
         self._opened_at = None             # time.monotonic() the connect started
         self._ls_last_output = 0.0
@@ -612,9 +631,24 @@ class SshSessionWidget(StripPage):
             # still left out when it comes, for a while (see _drop_late_echo)
             budget = self._line_len + _LATE_ECHO_SLACK - (len(held) - at if at >= 0 else 0)
             self._late_echo = (echo, time.monotonic() + _LATE_ECHO_S, at >= 0, budget)
+            begun = _echo_begun(held, echo) if at < 0 else 0
+            if begun:                    # (it comes letter by letter)
+                held = held[:-begun] + self._keep_late_tail(held[-begun:])
         if held:
             # (through the Tab list's filter; the line's echo is never shown)
             self.term.feed_output(_without_echo(held, echo))
+
+    def _keep_late_tail(self, tail: bytes) -> bytes:
+        """*tail* may be the first letters of the echo: kept until more comes, shown
+        when nothing does."""
+        self._late_tail = tail
+        qtutil.single_shot(_LATE_TAIL_MS, self, lambda: self._show_late_tail(tail))
+        return b""
+
+    def _show_late_tail(self, tail: bytes):
+        if self._late_tail is tail and tail and not self._closed:
+            self._late_tail = b""
+            self.term.feed_output(tail)
 
     def _drop_late_echo(self, data: bytes) -> bytes:
         """*data* without the start line's echo that came after its hold
@@ -622,14 +656,16 @@ class SshSessionWidget(StripPage):
         line's own length and a little: output that never ends a line, a
         program in raw mode, is shown)."""
         echo, until, dropping, budget = self._late_echo
+        data, self._late_tail = self._late_tail + data, b""
         if time.monotonic() > until:
             self._late_echo = None
             return data
         head = b""
         if not dropping:
-            at = _echo_at(data, echo)
+            at = data.find(echo)
             if at < 0:
-                return data
+                begun = _echo_begun(data, echo)
+                return data[:-begun] + self._keep_late_tail(data[-begun:]) if begun else data
             head, data = data[:at] + b"\r\x1b[K", data[at:]
         end = data.find(b"\n")
         if (len(data) if end < 0 else end) > budget:
@@ -680,8 +716,9 @@ class SshSessionWidget(StripPage):
             # connection) used to be left open for the life of the app
             _close_handler(previous, self.logs_tab.end_stream())
         if shell is None:
-            self._on_fail("Connected, but the interactive shell could not open.")
+            self._on_no_shell()
             return
+        self._shell_until = 0.0
         host = self.session.get("host")
         os_name = getattr(handler, "known_os", "") or ""
         self.status.setText("  ·  ".join(x for x in (
@@ -704,7 +741,7 @@ class SshSessionWidget(StripPage):
         self._ls_input_seen = False
         self._ls_last_output = time.monotonic()
         self._start_noise = _START_NOISE_BYTES
-        self._late_echo = None
+        self._late_echo, self._late_tail = None, b""
         self._stop_ls_line()
         self.term.set_source(self._shown_output(self.reader), self.reader.take_dropped)
         probe = self.sender() if hasattr(self.sender(), "ls_colours") else self._ct
@@ -842,6 +879,32 @@ class SshSessionWidget(StripPage):
         self._quick_drops = self._quick_drops + 1 if lived < _QUICK_DROP else 0
         delay = min(_MAX_BACKOFF, 2.0 ** self._quick_drops) if self._quick_drops else 0.0
         self._start_reconnect(delay=delay)
+
+    def _on_no_shell(self):
+        """Signed in, but no shell opened. Right after a restart an embedded target
+        takes the login before it can start one: the connection is made again for
+        a minute. A server that says no to a shell is not asked again."""
+        now = time.monotonic()
+        waiting = self._shell_until > 0.0
+        if not waiting:
+            self._shell_until = now + _SHELL_WAIT
+        left = self._shell_until - now
+        if left <= 0 or getattr(self._ct, "shell_refused", False):
+            self._shell_until = 0.0
+            self._on_fail("Connected, but the interactive shell could not open.")
+            return
+        if not waiting:
+            self.log.emit(f"[WARN] {self.session['name']}: connected, but no shell opened (the "
+                          f"target may still be starting); trying again for "
+                          f"{_SHELL_WAIT:.0f} s")
+            self.term.notice("\r\n\x1b[33m[connected, but no shell opened: the target may still "
+                             "be starting. Trying again…]\x1b[0m\r\n".encode("utf-8"))
+        self._reconnecting = True
+        self._sync_reconnect()
+        self.term.reconnect_armed = False
+        self._reconnect_until = time.time() + left
+        self.status.setText("Waiting for the target's shell…")
+        qtutil.single_shot(_SHELL_RETRY_MS, self, self._try_reconnect)
 
     def _exit_status(self):
         """The shell's exit status (-1 if none came) when the remote shell ended

@@ -2070,7 +2070,9 @@ def read_update_state() -> dict:
 
 
 def _write_update_state(results: dict) -> None:
-    retry = any(r.get("state") in ("unknown", "failed", "busy") for r in results.values())
+    retry = any(r.get("state") in ("unknown", "failed", "busy")
+                or (r.get("state") == "up-to-date" and _official_unread({"tool": tool, **r}))
+                for tool, r in results.items())
     now = time.time()
     state = {
         "checked_at": now,
@@ -2162,7 +2164,18 @@ def describe_update(result: dict) -> tuple:
                       f"({result.get('path')})")
     if state in ("failed", "unknown", "busy"):
         return "WARNING", f"{tool}: not updated: {result.get('error')}"
+    unread = _official_unread(result)
+    if state == "up-to-date" and unread:
+        return "WARNING", (f"{tool} {result.get('before')} is the newest winget has. "
+                           f"{_SOURCE_NAME[_OFFICIAL[tool]]} may have a newer one but could not be "
+                           f"read ({unread}); asked again in an hour")
     return None, ""
+
+
+def _official_unread(result: dict) -> str:
+    """Why the publisher's own newest release is not known, where winget's
+    was taken for the newest instead; "" when it is known."""
+    return str((result.get("source_errors") or {}).get(_OFFICIAL.get(result.get("tool"))) or "")
 
 
 def tools_report(*, check: bool = False) -> dict:

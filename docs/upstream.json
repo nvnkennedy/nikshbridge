@@ -1,7 +1,7 @@
 {
   "adbcentral": {
     "repo": "nvnkennedy/adbcentral",
-    "commit": "5ad031561921f1a6f62941d76fd1f076c632bb58",
+    "commit": "82a6402472f5a8d25610be31015145e01d92205a",
     "version": "v1.4.0",
     "words": [
       ["ADB Central", "NikShBridge"],
@@ -95,6 +95,7 @@
       ["adbcentral/gui/adb_path.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/logcat_view.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/file_browser.py", "nikshbridge/adb/gui/"],
+      ["adbcentral/gui/admin_shell.py", "nikshbridge/gui/admin_shell.py"],
       ["adbcentral/gui/files_recovery.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/file_open.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/file_icons.py", "nikshbridge/adb/gui/"],
@@ -193,7 +194,7 @@
   },
   "shellcentral": {
     "repo": "nvnkennedy/shellcentral",
-    "commit": "2e59f4a887067428590e932f9292f3ab411b55f7",
+    "commit": "00ab97c461bef626cc5f01af278653b75d44a6d6",
     "version": "v1.3.0",
     "words": [
       ["Shell Central", "NikShBridge"],

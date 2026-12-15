@@ -703,6 +703,18 @@ def _close_png(color: str) -> str:
     return _cached_png("close", color, 14, 14, paint)
 
 
+def _float_png(color: str) -> str:
+    """Two windows: the mark that takes a docked panel out of the window."""
+    from PySide6.QtCore import QPoint
+
+    def paint(p, c):
+        p.setPen(_pen(c, 1.4))
+        p.drawRect(2, 5, 7, 7)
+        p.drawPolyline([QPoint(5, 5), QPoint(5, 2), QPoint(12, 2), QPoint(12, 9), QPoint(9, 9)])
+
+    return _cached_png("float", color, 14, 14, paint)
+
+
 def _tab_separator_png(color: str) -> str:
     """A short vertical hairline drawn between adjacent tab headers."""
 
@@ -724,7 +736,6 @@ def _image(fn, color: str) -> str:
 def stylesheet(name: str = "dark") -> str:
     c = THEMES[resolve_name(name)]
     check = _image(_checkmark_png, c["on_accent"])
-    menu_check = _image(_checkmark_png, c["text"])
     dot = _image(_dot_png, c["on_accent"])
     arrow = _image(_arrow_png, c["dim"])
     close = _image(_close_png, c["dim"])
@@ -744,7 +755,10 @@ def stylesheet(name: str = "dark") -> str:
     close_image = f"image: url({close});" if close else ""
     arrow_image = f"image: url({arrow});" if arrow else ""
     check_image = f"image: url({check});" if check else ""
-    menu_check_image = f"image: url({menu_check});" if menu_check else ""
+    dock_icons = " ".join(
+        f"titlebar-{part}-icon: url({image});" for part, image in (
+            ("close", _image(_close_png, c["text"])), ("normal", _image(_float_png, c["text"])))
+        if image)
     dot_image = f"image: url({dot});" if dot else ""
     # Device and section tab headers are partitioned by a short hairline at
     # each header's right edge, a little firmer than ``border`` so it reads on
@@ -797,12 +811,23 @@ def stylesheet(name: str = "dark") -> str:
     QMenu::item:selected {{ background: {c["sel"]}; color: {c["sel_text"]}; }}
     QMenu::item:disabled {{ color: {c["dim"]}; }}
     QMenu::separator {{ height: 1px; background: {c["border"]}; margin: 5px 10px; }}
-    QMenu::indicator {{ width: 14px; height: 14px; left: 6px; }}
-    QMenu::indicator:checked {{ {menu_check_image} }}
+    /* A tickable entry shows its box also while it is not ticked. */
+    QMenu::indicator {{ width: 14px; height: 14px; left: 8px;
+        border: 1px solid {c["dim"]}; border-radius: 4px; background: {c["input"]}; }}
+    QMenu::indicator:checked {{ background: {c["accent"]}; border-color: {c["dim"]}; {check_image} }}
+    QMenu::indicator:exclusive {{ border-radius: 8px; }}
+    QMenu::indicator:exclusive:checked {{ {dot_image} }}
+    QMenu::indicator:disabled {{ border-color: {c["frame"]}; background: {c["panel"]}; }}
+    QMenu::indicator:checked:disabled {{ background: {c["frame"]}; }}
 
     QToolBar {{ background: {c["chrome"]}; border: none; border-bottom: 1px solid {c["border"]};
         spacing: 3px; padding: 4px 6px; }}
-    QDockWidget {{ color: {c["dim"]}; }}
+    /* (without these Qt draws its own dark marks: not seen on a dark title) */
+    QDockWidget {{ color: {c["dim"]}; {dock_icons} }}
+    QDockWidget::close-button, QDockWidget::float-button {{ background: {c["button"]};
+        border: none; border-radius: 4px; padding: 2px; }}
+    QDockWidget::close-button:hover, QDockWidget::float-button:hover {{
+        background: {c["button_hover"]}; }}
     QDockWidget::title {{ background: {c["chrome"]}; padding: 6px 10px; font-weight: 600;
         font-size: 10.5pt; border-bottom: 1px solid {c["border"]}; }}
     QStatusBar {{ background: {c["chrome"]}; color: {c["dim"]}; border: none;
@@ -1004,7 +1029,7 @@ def stylesheet(name: str = "dark") -> str:
         background: {c["accent"]}; border-color: {c["accent"]}; {check_image} }}
     QCheckBox::indicator:checked:hover {{ background: {c["accent_hover"]};
         border-color: {c["accent_hover"]}; }}
-    QCheckBox::indicator:disabled {{ border-color: {c["border"]}; background: {c["panel"]}; }}
+    QCheckBox::indicator:disabled {{ border-color: {c["frame"]}; background: {c["panel"]}; }}
     QCheckBox::indicator:checked:disabled {{ background: {c["frame"]}; border-color: {c["frame"]}; }}
     QRadioButton {{ background: transparent; color: {c["text"]}; spacing: 8px; font-size: 10.5pt; }}
     QRadioButton::indicator {{ width: 16px; height: 16px;
@@ -1012,7 +1037,7 @@ def stylesheet(name: str = "dark") -> str:
     QRadioButton::indicator:hover {{ border-color: {c["accent_text"]}; }}
     QRadioButton::indicator:checked {{ background: {c["accent"]}; border-color: {c["accent"]};
         {dot_image} }}
-    QRadioButton::indicator:disabled {{ border-color: {c["border"]}; }}
+    QRadioButton::indicator:disabled {{ border-color: {c["frame"]}; }}
 
     QSplitter::handle {{ background: transparent; }}
     QSplitter::handle:horizontal {{ width: 6px; }}

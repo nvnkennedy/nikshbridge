@@ -59,12 +59,12 @@ class Source(NamedTuple):
 
 _MESSAGES, _SYSLOG = "/var/log/messages", "/var/log/syslog"
 _LINUX, _QNX = "Linux", "QNX"
-SOURCES = (
-    Source("journalctl", _LINUX), Source("slog2info", _QNX), Source("dmesg", _LINUX),
+SOURCES = (                     # those that follow first: the first one is the start
     Source("journalctl -f", _LINUX), Source("slog2info -w", _QNX), Source("dmesg -w", _LINUX),
-    Source("logread", _LINUX), Source("logread -f", _LINUX),
-    Source("sloginfo", _QNX), Source("sloginfo -w", _QNX),
-    Source(f"tail -F {_MESSAGES}", ""), Source(f"tail -F {_SYSLOG}", ""))
+    Source("logread -f", _LINUX), Source("sloginfo -w", _QNX),
+    Source(f"tail -F {_MESSAGES}", ""), Source(f"tail -F {_SYSLOG}", ""),
+    Source("journalctl", _LINUX), Source("slog2info", _QNX), Source("dmesg", _LINUX),
+    Source("logread", _LINUX), Source("sloginfo", _QNX))
 PRESETS = tuple(source.command for source in SOURCES)
 _TOOLS = tuple(dict.fromkeys(command.split()[0] for command in PRESETS))
 # what stands in for a source that is not there: the first of these that is
@@ -162,6 +162,35 @@ def _missing(source: Source, found: Found) -> str:
     if source.command == "dmesg -w" and not found.dmesg_follows:
         return "this target's dmesg cannot follow"
     return ""
+
+
+# what makes each tool go on with what comes after it has printed what is there
+_FOLLOWS = {"journalctl": "f", "logread": "f", "tail": "fF", "slog2info": "wW",
+            "sloginfo": "w", "dmesg": "wW"}
+
+
+def _tool(command: str):
+    """``(the log tool's name, its options)`` of a command; "" for none we know."""
+    words = re.split(r"[|;&]", command, maxsplit=1)[0].split()
+    tool = words[0].strip("'\"").rsplit("/", 1)[-1] if words else ""
+    return (tool if tool in _FOLLOWS else ""), words
+
+
+def known(command: str) -> bool:
+    """Is *command* one of the log tools (and not a command of the user's own)?"""
+    return bool(_tool(command)[0])
+
+
+def prints_once(command: str) -> bool:
+    """Does the log *command* print what is there and end? (A command of the
+    user's that is none of the known tools: False, nobody knows.)"""
+    tool, words = _tool(command)
+    letters = _FOLLOWS.get(tool)
+    if letters is None:
+        return False
+    return not any(word.startswith(("--follow", "--retry")) or
+                   (re.match(r"-[A-Za-z]", word) and set(letters) & set(word))
+                   for word in words[1:])
 
 
 def stand_in(command: str, found: Optional[Found]) -> str:

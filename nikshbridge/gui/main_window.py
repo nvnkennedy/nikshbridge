@@ -87,6 +87,34 @@ class WindowOptions:
     layout: Optional[str] = None    # None: the saved layout; "standard" / "compact"
 
 
+class _DockTitle(QWidget):
+    """A dock's title with a close button that shows on any ground, also in a
+    host's own look (Qt's is a black mark on a dark title). The dock is still
+    dragged by it: the mouse is left to the dock."""
+
+    def __init__(self, text, dock):
+        super().__init__(dock)
+        self.setObjectName("dockTitle")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 3, 5, 3)
+        row.setSpacing(6)
+        label = QLabel(text)
+        label.setObjectName("dockTitleText")
+        row.addWidget(label, 1)
+        self.close_button = QToolButton()
+        self.close_button.setObjectName("innerTabClose")
+        self.close_button.setIcon(glyphs.close_icon())
+        self.close_button.setIconSize(QSize(16, 16))
+        self.close_button.setFixedSize(24, 22)
+        self.close_button.setAutoRaise(True)
+        self.close_button.setFocusPolicy(Qt.NoFocus)
+        self.close_button.setToolTip(f"Close the {text.lower()}")
+        self.close_button.setAccessibleName(f"Close the {text.lower()}")
+        self.close_button.clicked.connect(dock.close)
+        row.addWidget(self.close_button)
+
+
 class _RemoteInstallDialog(QDialog):
     """Collects the WinRM details for installing OpenSSH on a remote machine."""
 
@@ -481,6 +509,8 @@ class MainWindow(QMainWindow):
         self._work_act.setShortcut(QKeySequence("F11"))
         self._work_act.setToolTip("Only the tabs and the page (F11)")
         self._work_act.triggered.connect(lambda checked: self.toggle_work_area(checked))
+        for act in (self._sidebar_act, self._work_act):
+            act.setIconVisibleInMenu(False)      # (an icon takes the check box's place)
 
         m_view.addSeparator()
         self._theme_group = QActionGroup(self)
@@ -733,6 +763,7 @@ class MainWindow(QMainWindow):
             self.open_device(what["serial"])
         else:
             self.open_session_config(dict(what, unsaved=True))
+        self._typing_to_page()
 
     def _found_rows(self):
         """Connected: adb's devices without an open session. Recent: opened lately, not saved, not open."""
@@ -1361,13 +1392,27 @@ class MainWindow(QMainWindow):
         return not self._sidebar_by_host and not self._sessions_panel.isHidden()
 
     def _keyboard_to_page(self) -> None:
-        """The keyboard to the open tab: its terminal, or its page."""
+        """The keyboard to the open tab: its terminal, or the page that shows (what had it there keeps it)."""
         page = self._content.currentWidget()
         if page is self.tabs:
             page = self.tabs.currentWidget()
-        page = getattr(page, "term", None) or page
-        if page is not None:
-            page.setFocus()
+        if page is None:
+            return
+        if page is self._grid and page is not None:
+            page.focus_session(page.current_session())
+            return
+        strip, term = getattr(page, "inner", None), getattr(page, "term", None)
+        shown = strip.currentWidget() if strip is not None else None
+        if term is not None and (shown is None or shown is term or shown.isAncestorOf(term)):
+            term.setFocus()
+            return
+        shown, has = shown or page, self.focusWidget()
+        if has is None or not shown.isAncestorOf(has):
+            shown.setFocus()
+
+    def _typing_to_page(self) -> None:
+        """After a session was opened from the list, by its name, or by a click on its tab: typing goes to it. (Once the click is over.)"""
+        qtutil.single_shot(0, self, lambda: None if QApplication.activeModalWidget() is not None else self._keyboard_to_page())
 
     def _sync_sidebar(self):
         """The handle's arrow and words, and View › Sessions' check mark."""
@@ -1400,6 +1445,7 @@ class MainWindow(QMainWindow):
                 self._open_found("pinned", item.data(Qt.UserRole))
             else:
                 self.open_selected()
+                self._keyboard_to_page()     # (typing goes to the session, not the list)
         elif kind == "open":
             from .sessions_panel import ROLE_PAGE
             self._on_open_row(item.data(ROLE_PAGE))
@@ -1427,6 +1473,7 @@ class MainWindow(QMainWindow):
         bar = self.tabs.tabBar()
         bar.setContextMenuPolicy(Qt.CustomContextMenu)
         bar.customContextMenuRequested.connect(self._tab_menu)
+        bar.tabBarClicked.connect(lambda index: self._typing_to_page() if index >= 0 else None)
 
         central = QWidget()
         central.setObjectName("centralHost")
@@ -1825,6 +1872,7 @@ class MainWindow(QMainWindow):
         dock = QDockWidget("Log", self)
         dock.setObjectName("logDock")
         dock.setWidget(self.log_panel)
+        dock.setTitleBarWidget(_DockTitle("Log", dock))
         self.addDockWidget(Qt.BottomDockWidgetArea, dock)
         dock.hide()
         dock.visibilityChanged.connect(self._on_log_shown)
@@ -2036,12 +2084,14 @@ class MainWindow(QMainWindow):
         if exact:
             self.open_session_named(text)
             self.quick.clear()
+            self._typing_to_page()
             return
         for item in self._sessions_panel.saved_items():
             if not item.isHidden():
                 self.session_list.setCurrentItem(item)
                 self.open_selected()
                 self.quick.clear()
+                self._typing_to_page()
                 return
         for item in (self.session_list.item(i) for i in range(self.session_list.count())):
             if not item.isHidden() and item.data(ROLE_KIND) in ("device", "recent"):

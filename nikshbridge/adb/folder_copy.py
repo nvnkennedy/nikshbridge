@@ -171,6 +171,30 @@ def _words_for(output: str, source: str) -> str:
     return ""
 
 
+def needs_folders(words: str) -> bool:
+    """Whether adb's own making of a missing folder failed.
+
+    The device's file service makes a folder and then sets its owner.  A card
+    without owners (FAT, exFAT) refuses the second step: the folder is there,
+    its file is not copied, and the next folder down is made at the next try."""
+    return "secure_mkdirs" in (words or "")
+
+
+def make_folders(handler, folders, cancel=None) -> set:
+    """Make *folders* (full device paths) with the shell's ``mkdir -p``, which
+    sets no owner.  Returns those that are there after it."""
+    folders, there = sorted(folders), set()
+    for at in range(0, len(folders), CHUNK_FILES):
+        part = folders[at:at + CHUNK_FILES]
+        # (each for itself: one the device refuses is not the end of the others)
+        script = ("n=0; for d in " + " ".join(map(shlex.quote, part))
+                  + "; do mkdir -p \"$d\" && echo \"@@$n\"; n=$((n+1)); done")
+        res = handler._run(["shell", script], timeout=60, check=False, cancel=cancel)
+        there.update(part[int(n)] for n in re.findall(r"^@@(\d+)\s*$", res.stdout or "", re.M)
+                     if int(n) < len(part))
+    return there
+
+
 class _Rest:
     """Copies files by name and keeps what was refused."""
 
@@ -364,6 +388,20 @@ def finish_push(handler, local: str, remote: str, tree: Tree, *, said: str = "",
     rest = _Rest(handler, "push", cancel=cancel, said=said, on_bytes=on_bytes,
                  total=sum(tree.files.values()))
     rest._done = rest._total - sum(tree.files[name] for name in missing)
+    folders = {name.rpartition("/")[0] for name in missing}
+    made_here = None  # the folders the shell made, once adb could not
+
+    def make_them(words):
+        nonlocal made_here
+        if made_here is not None or not needs_folders(words):
+            return False
+        want = {posixpath.join(remote, folder).rstrip("/"): folder for folder in folders}
+        made_here = {want[path] for path in make_folders(handler, want, cancel)}
+        there.dirs.update(made_here)
+        return bool(made_here)
+
+    if make_them(said):
+        rest._first_words = "\n".join(line for line in said.splitlines() if not needs_folders(line))
     missing = [name for name in missing if not rest.known(name, source(name))]
     groups = OrderedDict()
     for name in missing:
@@ -383,7 +421,8 @@ def finish_push(handler, local: str, remote: str, tree: Tree, *, said: str = "",
         target = posixpath.join(remote, folder).rstrip("/") + "/"
         # A folder that is not there yet comes with its first file, pushed to
         # its full path: one by one until this PC lets one be read.
-        made_it = folder in there.dirs if folder else bool(present or there.dirs)
+        made_it = (folder in there.dirs or folder in (made_here or ())
+                   or (not folder and bool(present or there.dirs)))
         left = list(rows)
         while left and not rest.ended:
             part = next(_chunks(left)) if made_it else left[:1]
@@ -395,6 +434,9 @@ def finish_push(handler, local: str, remote: str, tree: Tree, *, said: str = "",
             res = handler._run(["push"] + [row[1] for row in part] + [made],
                                timeout=60 + size / SLOWEST_BPS, check=False, cancel=cancel)
             output = "\n".join(filter(None, (res.stdout or "", res.stderr or "")))
+            if make_them(output):
+                left, made_it = part + left, folder in made_here
+                continue
             for name, path, _t, _bytes in part:
                 words = _words_for(output, path)
                 if not words and "error:" in output and not re.search(r"\d+ files? pushed", output):

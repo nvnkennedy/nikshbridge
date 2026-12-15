@@ -17,6 +17,8 @@ def _place(name):
     parts = name.split(".")[1:]
     if parts == ["gui", "device_tab"]:
         parts = ["gui", "device"]
+    elif parts == ["gui", "admin_shell"]:            # (serves every shell of this PC)
+        return "nikshbridge.gui.admin_shell"
     elif parts[:1] == ["gui"] and parts[1:] and parts[1] in _ABSENT:
         return "absent"
     return ".".join(["nikshbridge.adb", *parts])

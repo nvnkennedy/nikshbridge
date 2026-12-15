@@ -6,6 +6,7 @@ Windows cannot store or a long path does not cost the files after it.
 import os
 import posixpath
 import re
+import shlex
 import types
 
 import pytest
@@ -288,3 +289,71 @@ def test_a_folder_pull_that_breaks_off_keeps_its_finished_files(monkeypatch, tmp
         ADBHandler(ADBConfig(serial="x")).pull("/sdcard/rec/.", str(tmp_path / "rec"))
     here = {p.name: p.read_bytes() for p in (tmp_path / "rec").iterdir()}
     assert here == {"a.txt": b"new", "b.txt": b"new", "c.txt": b"old"}
+
+
+class _CardDevice(_Device):
+    """A card without owners (FAT): for a missing folder the device's file service
+    makes one level, may not set its owner, and the file fails."""
+
+    def __init__(self, card, *, takes_folders=True):
+        super().__init__({})
+        self.folders, self.takes_folders = {card}, takes_folders
+
+    def _shell(self, args):
+        made = re.match(r"n=0; for d in (.+?); do mkdir -p ", args[0])
+        if not made:
+            code, out = super()._shell(args)
+            at = args[0].split("/ ")[0][3:] + "/"
+            return code, out.replace("@@E", "\n".join(
+                [f"./{d[len(at):]}" for d in self.folders if d.startswith(at)] + ["@@E"]))
+        if not self.takes_folders:
+            return 1, "mkdir: Operation not permitted"
+        paths = shlex.split(made.group(1))
+        for path in paths:
+            while path not in self.folders and path != "/":
+                self.folders.add(path)
+                path = posixpath.dirname(path)
+        return 0, "".join(f"@@{n}\n" for n in range(len(paths)))
+
+    def _push(self, args):
+        *sources, target = args
+        if target.endswith("/") and target.rstrip("/") not in self.folders:
+            return 1, f"adb: error: target '{target}' is not a directory"
+        above = (target if target.endswith("/") else posixpath.dirname(target)).rstrip("/")
+        levels = [above]
+        while levels[-1] not in self.folders:
+            levels.append(posixpath.dirname(levels[-1]))
+        if len(levels) > 1:
+            self.folders.add(levels[-2])
+            return 1, self._refuse(sources[0], target, "secure_mkdirs() failed: Operation not permitted")
+        return super()._push(args)
+
+
+CARD_FILES = ("a.txt", "b.txt", "x/one two/a.log", "x/one two/b.log", "x/three/a.log", "y/z/q/a.log")
+
+
+def _card_folder(tmp_path):
+    for name in CARD_FILES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"12345")
+    return fc.local_tree(str(tmp_path))
+
+
+@pytest.mark.parametrize("told_first", [True, False])
+def test_a_folder_arrives_whole_on_a_card_without_owners(tmp_path, told_first):
+    tree, device = _card_folder(tmp_path), _CardDevice("/mnt/card")
+    said = ""
+    if told_first:  # (adb's own push of the whole folder made the first level and gave up)
+        _code, said = device._push([os.path.join(str(tmp_path), "a.txt"), "/mnt/card/new/a.txt"])
+    got, refused, ended = fc.finish_push(device, str(tmp_path), "/mnt/card/new", tree,
+                                         said=said, failed=True)
+    assert set(got) == set(CARD_FILES) and not refused and not ended
+    assert {p for p in device.files} == {"/mnt/card/new/" + name for name in CARD_FILES}
+
+
+def test_a_card_that_takes_no_folder_is_still_named(tmp_path):
+    tree, device = _card_folder(tmp_path), _CardDevice("/mnt/card", takes_folders=False)
+    got, refused, _ended = fc.finish_push(device, str(tmp_path), "/mnt/card/new", tree, failed=True)
+    assert refused and all("not permitted" in words or "not a directory" in words
+                           for words in refused.values())
+    assert len([c for c in device.calls if "mkdir -p" in c[-1] and "@@" in c[-1]]) == 1

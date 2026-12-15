@@ -4,15 +4,15 @@ your login shell elsewhere. The process and the line editing live in
 
 from __future__ import annotations
 
-import threading
-
 import os
+import re
+import threading
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .. import kinds
-from . import intro, qtutil
+from . import admin_shell, intro, qtutil
 from .localshell import LineEditor, LocalShell, available_shells
 from .page_bar import (PageBar, StripPage, page_row, row_button, row_separator,
                        set_row_compact)
@@ -81,7 +81,22 @@ class LocalTerminalWidget(StripPage):
         copy_all.clicked.connect(lambda: self.term.copy_all())
         save = row_button("Save output", "save", "teal", "Save all of this terminal's output…")
         save.clicked.connect(lambda: self.term._save_output())
-        row.addWidget(self.which); row.addWidget(restart)
+        row.addWidget(self.which)
+        self._jobs = set()
+        self.btn_admin = row_button("Admin", "shield", "amber", "")
+        if admin_shell.is_admin():
+            self.btn_admin.setEnabled(False)
+            self.btn_admin.setToolTip("NikShBridge runs as administrator, and so does this terminal")
+        else:
+            self.btn_admin.setToolTip("This shell as administrator, in a window of its own: Windows asks first. "
+                                      "It starts in the folder this one is in")
+        self.btn_admin.clicked.connect(self.open_as_admin)
+        if os.name == "nt":
+            row.addWidget(self.btn_admin)
+        else:
+            self.btn_admin.setParent(self)
+            self.btn_admin.hide()            # (Windows' question only)
+        row.addWidget(restart)
         row.addWidget(row_separator()); row.addWidget(ctrlc); row.addWidget(row_separator())
         row.addWidget(clear); row.addWidget(copy_all); row.addWidget(save)
         row.addStretch(1)
@@ -279,10 +294,52 @@ class LocalTerminalWidget(StripPage):
         super().showEvent(event)
         self.term.setFocus()
 
+    # ---- as administrator ----
+    def _folder_now(self) -> str:
+        """Where the shell is: what its last prompt says, else where it started."""
+        screen = self.term.screen
+        last = len(screen.history.top) + screen.cursor.y
+        for at in range(last, max(-1, last - 400), -1):
+            line, below = screen.row_text(at), at + 1
+            while len(line) == len(line.rstrip()) and below <= last and len(line) < 1000:     # (a long folder goes on in the next row)
+                line, below = line + screen.row_text(below), below + 1
+            found = re.match(r"(?:PS )?([A-Za-z]:\\[^<>|\"*?]*|\\\\[^<>|\"*?]+)>", line)
+            if found and os.path.isdir(found.group(1)):
+                return found.group(1)
+        return getattr(self.shell, "cwd", None) or os.path.expanduser("~")
+
+    def open_as_admin(self):
+        """This shell as administrator, in a window of its own (admin_shell)."""
+        name = self.which.currentText()
+        device = self.session.get("for_device") or {}
+        env = {"ANDROID_SERIAL": device.get("serial") or ""}
+        if device.get("server_host"):
+            env["ADB_SERVER_SOCKET"] = f"tcp:{device['server_host']}:{device.get('server_port') or 5037}"
+        folder, kind = self._folder_now(), "powershell" if name == "PowerShell" else "cmd"
+
+        def work():
+            try:
+                admin_shell.open_window(kind, folder, env)
+            except admin_shell.Declined:
+                return False
+            return True
+
+        def over(opened):
+            self.btn_admin.setEnabled(True)
+            self.log.emit(f"[OK] {name} opened as administrator, in a window of its own" if opened else
+                          f"[INFO] {name} was not opened as administrator: Windows' question was answered with No")
+
+        def failed(why):
+            self.btn_admin.setEnabled(True)
+            self.log.emit(f"[ERROR] {name} could not be opened as administrator: {why}")
+        self.btn_admin.setEnabled(False)     # (one question at a time)
+        qtutil.run_job(self._jobs, work, on_done=over, on_fail=failed)
+
     def close_session(self):
         if self._closed:
             return
         self._closed = True
+        qtutil.close_jobs(self._jobs)
         self._log_gate.close()
         self._stop_shell()
         try:

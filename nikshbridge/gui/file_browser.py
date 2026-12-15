@@ -908,7 +908,6 @@ class LocalPane(QWidget):
         self.drive.setToolTip("Drive")
         self.drive.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.drive.activated.connect(lambda i: self._drive_picked(self.drive.itemText(i)))
-        self.drive.setVisible(_WINDOWS)
         self.path = PathEdit(); self.path.returnPressed.connect(self._go)
         self.path.setToolTip("Folder on this PC — type a path and press Enter")
         up = icon_only(flat_button("Up", "arrow-up", "accent", "Parent folder (Backspace)"))
@@ -920,6 +919,8 @@ class LocalPane(QWidget):
         top.add(self.title, 0)
         top.add(self.count, 0, "count")
         top.add(self.drive, 1)
+        if not _WINDOWS:                 # (shown before it is in the pane, it is a
+            self.drive.hide()            # window of its own, which takes the keyboard)
         top.add(self.path, 1, "path")
         top.add(up, 1, "icon")
         top.add(ref, 1, "icon")

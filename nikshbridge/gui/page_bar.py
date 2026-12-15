@@ -360,6 +360,7 @@ class PageBar(QFrame):
     the bar follows its current page by itself). Or *page*: ``(name, glyph,
     tone)`` of a session's only page."""
 
+    resized = Signal(int)                     # its width
     page_context_menu = Signal(int, object)  # tab index, global QPoint
     page_middle_clicked = Signal(int)
     split_clicked = Signal(object)            # global QPoint beside the button
@@ -675,6 +676,8 @@ class PageBar(QFrame):
     def resizeEvent(self, event):  # noqa: N802 - Qt API
         super().resizeEvent(event)
         self._fit()
+        if event.size().width() != event.oldSize().width():
+            self.resized.emit(event.size().width())
 
     def showEvent(self, event):  # noqa: N802 - Qt API
         self._restyle()                  # (its fonts are known once it shows)

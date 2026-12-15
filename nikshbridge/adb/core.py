@@ -5684,7 +5684,7 @@ class ADBHandler:
                    f"{name!r} is saved as {stored!r}: Windows cannot store a file of that name")
 
     def _transfer(self, direction, a, b, on_progress, timeout, cancel,
-                  on_bytes=None) -> TransferResult:
+                  on_bytes=None, *, again=False) -> TransferResult:
         # direction push: a=local, b=remote ; pull: a=remote, b=local
         if direction == "push":
             local, remote = a, b
@@ -5850,6 +5850,11 @@ class ADBHandler:
                     pass
             self._emit(logging.DEBUG, f"  -> {direction}: exit {rc} "
                                       f"({time.monotonic() - start:.2f}s): {reason[:240]}")
+            if direction == "push" and not again and folder_copy.needs_folders(reason):
+                above = posixpath.dirname(remote.rstrip("/")) if not remote.endswith("/") else remote
+                if folder_copy.make_folders(self, [above], cancel):
+                    return self._transfer(direction, a, b, on_progress, timeout, cancel, on_bytes,
+                                          again=True)
             raise ADBTransferError(f"adb {direction} failed (exit {rc}): {reason}")
         self._emit(logging.DEBUG, f"  -> {direction}: ok, exit 0 ({time.monotonic() - start:.2f}s)")
         if on_progress:

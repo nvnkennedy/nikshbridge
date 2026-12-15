@@ -267,6 +267,19 @@ def test_a_failed_check_is_tried_again_an_hour_later(updates, monkeypatch):
     assert toolsdl.next_update_check() == pytest.approx(time.time() + 3600, abs=60)
 
 
+def test_winget_s_newest_is_not_called_the_newest_when_the_publisher_did_not_answer(updates, monkeypatch):
+    """A PC whose network blocks GitHub kept winget's older scrcpy, and no line said so."""
+    answer = {"tool": "scrcpy", "state": "up-to-date", "updated": False, "before": "5.0.1",
+              "latest": "5.0.1", "error": None, "source_errors": {"github": "blocked by the proxy"}}
+    level, text = toolsdl.describe_update(answer)
+    assert level == "WARNING" and "5.0.1" in text and "blocked by the proxy" in text
+    assert toolsdl.describe_update(dict(answer, source_errors={})) == (None, "")
+    assert toolsdl.describe_update(dict(answer, source_errors={"winget": "no answer"})) == (None, "")
+    monkeypatch.setattr(toolsdl, "update_tool", lambda tool, **kw: dict(answer, tool=tool))
+    toolsdl.auto_update()
+    assert toolsdl.next_update_check() == pytest.approx(time.time() + 3600, abs=60)
+
+
 def test_the_automatic_update_can_be_turned_off(updates, monkeypatch):
     monkeypatch.setenv("NIKSHBRIDGE_AUTO_FETCH", "0")
     assert toolsdl.auto_update() == dict(toolsdl.auto_update(), ran=False, reason="off")

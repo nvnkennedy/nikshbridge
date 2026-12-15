@@ -242,6 +242,7 @@ class TabRow(QWidget):
     def __init__(self, bar: QTabBar, parent=None):
         super().__init__(parent)
         self.setObjectName("tabRow")
+        self._inset = 0
         self.setAttribute(Qt.WA_StyledBackground, True)
         row = QHBoxLayout(self)
         row.setContentsMargins(4, 0, 4, 0)
@@ -295,11 +296,31 @@ class TabRow(QWidget):
         margins = layout.contentsMargins()
         parts = [self.bar.minimumSizeHint().width(), self.new_button.sizeHint().width(),
                  self.work_button.width()]
-        return sum(parts) + margins.left() + margins.right() + 3 * layout.spacing()
+        return sum(parts) + 4 + margins.right() + 3 * layout.spacing()
+
+    def set_inset(self, width: int) -> None:
+        """Room left of the first tab (the open session's strip is under it)."""
+        if width != self._inset:
+            self._inset = width
+            self._fit_quick()
+
+    def _fit_inset(self) -> int:
+        """The inset, as far as the tabs leave room for it: every tab shows, and Quick
+        connect, before there is any."""
+        full = (self._needed() - self.bar.minimumSizeHint().width()
+                + self.bar.sizeHint().width() + self.QUICK_LEAST
+                + self.tools.layout().spacing())
+        inset = max(0, min(self._inset, self.width() - full))
+        margins = self.layout().contentsMargins()
+        if margins.left() != 4 + inset:
+            self.layout().setContentsMargins(4 + inset, 0, 4, 0)
+        return inset
 
     def _fit_quick(self) -> None:
-        room = self.width() - self._needed() - self.tools.layout().spacing()
-        width = min(self.QUICK_WIDTH, room)
+        room = self.width() - self._fit_inset() - self._needed() - self.tools.layout().spacing()
+        # what the tabs need to show all of them comes first, down to the least width
+        tabs = max(0, self.bar.sizeHint().width() - self.bar.minimumSizeHint().width())
+        width = min(self.QUICK_WIDTH, room, max(self.QUICK_LEAST, room - tabs))
         self.quick.setVisible(width >= self.QUICK_LEAST)
         if width >= self.QUICK_LEAST:
             self.quick.setFixedWidth(width)

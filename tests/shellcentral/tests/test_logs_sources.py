@@ -213,13 +213,13 @@ def test_a_qnx_target_offers_its_own_sources(page):
     target = LogTarget("QNX", {"slog2info": "/proc/boot/slog2info"})
     tab = page(target)
     assert not any(rows(tab).values())                   # nothing known: all offered
-    assert tab.cmd.currentText() == "journalctl" and target.probes == []
+    assert tab.cmd.currentText() == "journalctl -f" and target.probes == []
     why = shown(tab)
     assert why["slog2info"] == why["slog2info -w"] == ""
     assert why["journalctl"] == why["logread -f"] == why["dmesg"] == "not on a QNX target"
     assert why["sloginfo"] == "sloginfo not found on this target"
     assert why["tail -F /var/log/messages"] == "tail not found on this target"
-    assert tab.cmd.currentText() == "slog2info"          # nobody had picked one
+    assert tab.cmd.currentText() == "slog2info -w"       # nobody had picked one
     assert len(target.probes) == 1 and "\r" not in target.probes[0]
 
 
@@ -227,7 +227,7 @@ def test_a_linux_target_offers_its_own_sources(page):
     target = systemd(files=["/var/log/syslog"])
     why = shown(page(target))
     assert [c for c, reason in why.items() if not reason] == [
-        "journalctl", "dmesg", "journalctl -f", "dmesg -w", "tail -F /var/log/syslog"]
+        "journalctl -f", "dmesg -w", "tail -F /var/log/syslog", "journalctl", "dmesg"]
     assert why["slog2info"] == "not on a Linux target"
     assert why["logread"] == "logread not found on this target"
     assert why["tail -F /var/log/messages"] == "/var/log/messages not found on this target"
@@ -242,6 +242,11 @@ def test_the_list_shows_the_reason_in_the_row(page):
     tab.cmd.itemDelegate().initStyleOption(option, index)
     assert option.text == "journalctl   (not on a QNX target)"
     assert tab.cmd.itemText(index.row()) == "journalctl"
+    for command, text in (("slog2info", "slog2info   (prints once)"),
+                          ("slog2info -w", "slog2info -w")):
+        tab.cmd.itemDelegate().initStyleOption(
+            option, tab.cmd.model().index(tab.cmd.findText(command), 0))
+        assert option.text == text
 
 
 @pytest.mark.parametrize("theme_name", ["dark", "light"])
@@ -329,7 +334,8 @@ def test_start_shows_the_stand_in_and_says_so(page):
     tab.cmd.activated.emit(0)                            # picked: the page keeps it
     text = run(tab, "journalctl")
     assert text.splitlines() == ["[journalctl: journalctl not found on this target. "
-                                 "Showing logread]", "logread line 1"]
+                                 "Showing logread]", "logread line 1",
+                                 "[/sbin/logread: finished: printed once]"]
     assert target.ran == ["/sbin/logread"]
 
 
@@ -423,7 +429,7 @@ def test_a_command_that_is_not_there_names_the_ones_that_are(page):
     text = run(page(qnx()), "applog -x")
     assert text.splitlines() == [
         "sh: applog: not found", "[applog -x: failed with exit code 127]",
-        "[it said: sh: applog: not found]", "[on this target: slog2info, slog2info -w]"]
+        "[it said: sh: applog: not found]", "[on this target: slog2info -w, slog2info]"]
 
 
 def test_iter_lines_reports_the_exit_code_only_when_asked(ssh):
@@ -475,7 +481,7 @@ def test_a_reconnect_forgets_what_the_target_had(page, ssh, ssh_server):
     assert not any(rows(tab).values()) and target.probes == []
     why = shown(tab)
     assert why["journalctl"] == "" and why["slog2info"] == "not on a Linux target"
-    assert tab.cmd.currentText() == "journalctl" and len(target.probes) == 1
+    assert tab.cmd.currentText() == "journalctl -f" and len(target.probes) == 1
 
 
 # ---------------------------------------------------------------- a QNX whose exec starts nothing
@@ -493,12 +499,14 @@ def test_a_log_comes_through_a_login_shell_where_exec_starts_nothing(unit, ssh_s
     target = qnx()
     tab = unit(target)
     text = run(tab, "slog2info")
-    assert text.splitlines() == ["slog2info line 1"]     # no prompt, echo, banner, marker
+    assert text.splitlines() == [                        # no prompt, echo, banner, mark
+        "slog2info line 1", "[/proc/boot/slog2info: finished: printed once]"]
+    assert tab.statusrow.text().startswith("○ finished: printed once — ")
     assert target.ran == ["/proc/boot/slog2info"]
     assert wait_until(lambda: rows(tab)["journalctl"] == "not on a QNX target")
     # the way is remembered: one look by exec, one in a shell, then only the log
     execs = len(ssh_server.server.execs)
-    assert run(tab, "slog2info -b x").splitlines()[-1] == "slog2info line 1"
+    assert run(tab, "slog2info -b x").splitlines()[-2] == "slog2info line 1"
     assert len(ssh_server.server.execs) == execs and len(target.shell_probes) == 1
     # (a QNX terminal takes lines of at most 255 characters)
     assert max(map(len, ssh_server.server.shell_lines)) < 250
