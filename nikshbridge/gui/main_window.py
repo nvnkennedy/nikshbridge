@@ -218,6 +218,8 @@ class MainWindow(QMainWindow):
         self._install_shortcuts()
         from .toast import ToastHost
         self._toasts = ToastHost(self, show_log=self._show_log)
+        self.log_panel.silent.toggled.connect(lambda on: setattr(self._toasts, "silent", on))
+        self.log_panel.silent.setVisible(not self.embedded)      # (a host says it with its toasts option)
         self._home = None
         self._start_tab = None           # File › Start page while sessions are open
         if self.options.home:
@@ -657,6 +659,22 @@ class MainWindow(QMainWindow):
         host, port = address_of(serial)
         where = {"host": host, "port": port, "serial": ""} if host else {"serial": serial}
         return dict({"name": self.store.unique_name(found.name if found is not None else serial), "type": "adb"}, **where)
+
+    def _device_is_there(self, page) -> None:
+        """An opened device that answers joins the saved ones (Settings › ADB): there when it is unplugged, too."""
+        from ..adb.gui import settings as adb_settings
+        session = page.session
+        if self.embedded or not session.get("unsaved") or not adb_settings.get("auto_save_targets"):
+            return
+        serial = session.get("serial") or (f"{session['host']}:{session.get('port') or 5555}" if session.get("host") else "")
+        if not serial or any(_is_device(s, serial) for s in self.store.sessions):
+            return
+        saved = {k: v for k, v in session.items() if k != "unsaved"}
+        saved["name"] = self.store.unique_name(saved.get("name") or serial)
+        if self._change_store("Saving the session", self.store.save_without_secrets, saved):
+            session["name"] = saved["name"]
+            session.pop("unsaved", None)
+            self.refresh_sessions()
 
     def save_device(self, serial, pinned=False) -> None:
         session = self._device_session(serial)
@@ -2096,6 +2114,8 @@ class MainWindow(QMainWindow):
             s = dlg.result_session()
             dlg_opens = dlg.opens
             pairing = dlg.adb_form.pairing() if s["type"] == "adb" else None
+            if s["type"] == "adb":
+                dlg.adb_form.remember()
             if not s["name"]:
                 QMessageBox.warning(self, "Session", "Give the session a name.")
                 return
@@ -2254,6 +2274,8 @@ class MainWindow(QMainWindow):
             w.connected.connect(self._on_session_connected)
             w.connected.connect(
                 lambda ok, _msg, page=w: self._set_state(page, "ok" if ok else "down"))
+        if kind == "adb":
+            w.connected.connect(lambda ok, _msg, page=w: self._device_is_there(page) if ok else None)
         if hasattr(w, "ssh_setup_asked"):
             w.ssh_setup_asked.connect(
                 lambda host, login, page=w: self.setup_ssh_on(host, page=page, **login))

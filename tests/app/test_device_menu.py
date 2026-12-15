@@ -15,7 +15,9 @@ from nikshbridge.gui import carry, glyphs, qtutil
 
 @pytest.fixture
 def window(qapp, device):  # noqa: F811
+    from nikshbridge.adb.gui import settings as adb_settings
     from nikshbridge.gui.main_window import MainWindow
+    adb_settings.update({"auto_save_targets": False})        # (its own test switches it on)
     made = MainWindow()
     for name in made.store.names():
         made.store.delete(name)
@@ -29,6 +31,8 @@ def window(qapp, device):  # noqa: F811
     made.close()
     made.deleteLater()
     spin(qapp, seconds=0.2)
+    from nikshbridge.adb.gui import qtutil as adb_qtutil
+    assert qtutil.wait_parked(15) and adb_qtutil.wait_parked(15) is not False       # (as the program does at its end)
 
 
 def rows(window, kind):
@@ -292,3 +296,95 @@ def test_a_file_of_adb_centrals_can_be_imported(window, tmp_path):
                                 {"name": "Lab", "type": "remote", "adb_host": "lab-pc", "adb_port": 5037, "serial": "XYZ"}]), encoding="utf-8")
     assert carry.read(window.store, str(path)) == (3, [])
     assert window.store.get("Lab")["server_host"] == "lab-pc" and window.store.get("Wi-Fi")["host"] == "10.0.0.7"
+
+
+def test_a_device_that_answers_is_saved_by_itself_unless_switched_off(window, qapp):  # noqa: F811
+    from nikshbridge.adb.gui import settings as adb_settings
+    adb_settings.update({"auto_save_targets": True})
+    try:
+        page = window.open_device(SERIAL)
+        wait(qapp, lambda: window.store.sessions, "not saved")
+        assert window.store.sessions[0]["serial"] == SERIAL and not page.session.get("unsaved")
+    finally:
+        adb_settings.update({"auto_save_targets": False})
+
+
+def test_a_server_that_does_not_start_is_tried_again(qapp, monkeypatch):  # noqa: F811
+    from nikshbridge.adb.gui import devices
+    tries = []
+    monkeypatch.setattr(devices.DeviceWatch, "TRY_AGAIN_MS", 30)
+    monkeypatch.setattr(devices, "_start_server", lambda fetch: tries.append(1) or (False, "nobody answers"))
+    monkeypatch.setattr(devices._Tracker, "run", lambda self: None)
+    watch, said = devices.DeviceWatch(fetch=False), []
+    watch.server.connect(lambda state, words: said.append((state, words)))
+    watch.start()
+    wait(qapp, lambda: ("down", "nobody answers") in said, f"{said}")
+    assert len(tries) == 1 + watch.START_TRIES
+    watch.stop()
+
+
+def test_stop_opens_a_fresh_shell_in_the_folder_when_ctrl_c_is_ignored(window, qapp, monkeypatch):  # noqa: F811
+    page = window.open_device(SERIAL).term_page
+    wait(qapp, page.at_prompt, "no prompt")
+    monkeypatch.setattr(type(page), "STOPS_WITHIN_MS", 300)
+    sent, send = [], page._send
+    monkeypatch.setattr(page, "_send", lambda data: sent.append(data) or (send(data) if data != b"\x03" else None))      # (it never arrives)
+    page._send(b"sleep 30\r")
+    page._folder = "/data/my logs"                        # (the made-up shell has one prompt only)
+    old = page.shell
+    page.interrupt()
+    wait(qapp, lambda: page.shell is not None and page.shell is not old and page.at_prompt(), "no fresh shell")
+    wait(qapp, lambda: b"cd '/data/my logs'\r" in sent, f"{sent}")
+
+
+def test_enter_copies_selected_text_in_a_devices_terminal(window, qapp, monkeypatch):  # noqa: F811
+    from PySide6.QtTest import QTest
+    term = window.open_device(SERIAL).term
+    copied, sent = [], []
+    monkeypatch.setattr(term, "copy_selection", lambda: copied.append(1))
+    monkeypatch.setattr(term, "_send", sent.append)
+    term._sel = ((0, 0), (0, 3))
+    QTest.keyClick(term, Qt.Key_Return)
+    assert copied and not sent and term._sel is None
+    QTest.keyClick(term, Qt.Key_Return)
+    assert sent == [b"\r"]
+
+
+def test_the_log_shows_commands_on_request_and_can_be_silent(window):
+    panel = window.log_panel
+    assert panel._detect("$ adb devices")[1] == "DEBUG" and panel._detect("[ERROR] no")[1] == "ERROR"
+    panel.append("$ adb shell getprop")
+    assert "getprop" not in panel.view.toPlainText()
+    panel.level_filter.setCurrentIndex(0)
+    assert "getprop" in panel.view.toPlainText()
+    panel.silent.setChecked(True)
+    assert window._toasts.silent
+    panel.silent.setChecked(False)
+    assert not window._toasts.silent
+
+
+def test_a_save_that_breaks_off_leaves_the_older_file(tmp_path):
+    from nikshbridge.gui.wholefile import writing
+    path = tmp_path / "log.txt"
+    path.write_text("old", encoding="utf-8")
+    with pytest.raises(RuntimeError), writing(str(path), "w", encoding="utf-8") as fh:
+        fh.write("half")
+        raise RuntimeError
+    assert path.read_text(encoding="utf-8") == "old" and [p.name for p in tmp_path.iterdir()] == ["log.txt"]
+    with writing(str(path), "w", encoding="utf-8") as fh:
+        fh.write("new")
+    assert path.read_text(encoding="utf-8") == "new"
+
+
+def test_addresses_typed_before_are_offered_again(window):
+    from nikshbridge.adb.gui import settings as adb_settings
+    from nikshbridge.kinds.forms import AdbForm
+    form = AdbForm()
+    form.show()
+    form.address.setText("192.168.1.77:5555")
+    form.remember()
+    again = AdbForm()
+    assert adb_settings.get("recent_network_hosts")[0] == "192.168.1.77:5555" and again.address.completer().model().rowCount() >= 1
+    for made in (form, again):
+        made.close()
+        made.deleteLater()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
 from . import looks, settings
@@ -62,7 +62,9 @@ class SettingsPage(QWidget):
             self._fields[f"{tool}_path"] = lambda p=path: p.text().strip()
             tick(form, f"{tool}_path_pinned", "Use exactly this copy")
         tick(form, "auto_update_tools", "Keep both at their newest release")
+        tick(form, "stop_adb_on_exit", "Close adb and scrcpy when the program closes")
         tick(form, "keep_adb_server", "Keep the adb server running for the next start")
+        tick(form, "auto_save_targets", "Save a device that was opened")
 
         form = group("Screen")
         renderer = QComboBox()
@@ -97,6 +99,10 @@ class SettingsPage(QWidget):
             field.setText(path)
 
     def _show_tools(self):
+        window = self.window().parent()          # (the main window's: it stays when Settings closes, in the middle of an update, too)
+        if hasattr(window, "device_actions"):
+            window.device_actions().show_tools()
+            return
         from .tools_window import ToolsWindow
         if self._tools is None:
             self._tools = looks.dress(ToolsWindow(self))
@@ -108,3 +114,26 @@ class SettingsPage(QWidget):
         changed = {key: value for key, value in ((k, read()) for k, read in self._fields.items()) if value != self._before[key]}
         if changed:
             settings.update(changed)
+            self._take_effect(changed)
+
+    def _take_effect(self, changed) -> None:
+        """Screens that run take another renderer or sound at once; another adb is offered a restart of its server."""
+        import sys
+        window = self.window().parent() if self.window().parent() is not None else self.window()
+        panels = sys.modules.get("nikshbridge.adb.gui.mirror_panel")
+        if panels is not None and hasattr(window, "findChildren"):
+            if "screen_backend" in changed:
+                panels.MirrorPanel.apply_default_backend(window, self._before["screen_backend"])
+            if "scrcpy_audio" in changed:
+                panels.MirrorPanel.apply_audio_setting(window, changed["scrcpy_audio"])
+        if not {"adb_path", "adb_path_pinned"} & set(changed):
+            return
+        from .. import tools
+        from . import devices
+        note, watch = tools.stale_setting_note("adb"), devices.watch()
+        if note:
+            QMessageBox.warning(self, "adb", note)
+        elif watch is not None and not watch.busy() and QMessageBox.question(
+                self, "adb", "Another adb is in use now. Restart its server, so that both do not take turns?\n\nOpen devices come back by themselves.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes:
+            watch.restart_server()

@@ -226,6 +226,8 @@ class ShellPage(QWidget):
 
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.prompt = _PROMPT
+        self.term.enter_copies = True
+        self._folder = self._back_to = ""       # the last prompt's folder; the one a fresh shell is to go to
         self.term.resized.connect(self._on_resize)
         self.term.on_reconnect = self._reconnect_key
         self.term.on_interrupt = lambda: self.reader.flush() if self.reader is not None else None
@@ -283,6 +285,19 @@ class ShellPage(QWidget):
         reader.start()
         self.term.set_source(lambda maxn=262144: self._watched(reader.pull(maxn)), reader.take_dropped)
         self._on_resize(self.term.cols, self.term.rows)
+        folder, self._back_to = self._back_to, ""
+        if folder and folder not in ("/", "~"):
+            import shlex
+            self._go_back(shell, f"cd {shlex.quote(folder)}", 40)
+
+    def _go_back(self, shell, command, tries) -> None:
+        """Type *command* once the fresh shell shows its prompt."""
+        if shell is not self.shell or tries <= 0:
+            return
+        if self.at_prompt():
+            self._send(command.encode("utf-8") + b"\r")
+        else:
+            qtutil.single_shot(150, self, lambda: self._go_back(shell, command, tries - 1))
 
     def _on_open_failed(self, why: str) -> None:
         thread, self._opening = self._opening, None
@@ -399,6 +414,9 @@ class ShellPage(QWidget):
         if b"\r" in data or b"\n" in data or b"\x04" in data:
             text = self._line_head() + data.decode("utf-8", "replace")
             lines = [x for x in re.split(r"[\r\n]+", text) if x.strip()]
+            prompt = _PROMPT.match(self._line_head())
+            if prompt is not None:
+                self._folder = prompt.group(3)
             self._typed = (lines[-1] if lines else "", time.monotonic())
         if data == b"\x03":
             signalled = not shell.write_ready() and shell.signal_interrupt()
@@ -412,6 +430,19 @@ class ShellPage(QWidget):
         if self.reader is not None:
             self.reader.flush()
         self.term.setFocus()
+        shell = self.shell
+        if shell is not None and not self.term.screen.in_alt_screen:
+            qtutil.single_shot(self.STOPS_WITHIN_MS, self, lambda: self._stop_for_sure(shell))
+
+    STOPS_WITHIN_MS = 4000
+
+    def _stop_for_sure(self, shell) -> None:
+        """What ran did not take the Ctrl+C: a fresh shell, in the folder the last prompt named."""
+        if shell is not self.shell or self._paused or not self.live or self.at_prompt() or self.term.screen.in_alt_screen:
+            return
+        self._say("it did not end on Ctrl+C: a fresh shell opens", "33")
+        self._back_to = self._folder
+        self._open()
 
     def clear(self) -> None:
         """The screen goes into the scrollback. A console draws with absolute positions, so it starts afresh from the cursor's line

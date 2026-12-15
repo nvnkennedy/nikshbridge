@@ -246,6 +246,17 @@ class AdbSession(Device, StripPage):
             if line.startswith(tag) and not (kind == "ok" and text[:1].isdigit()):
                 self.notify.emit(text, kind)
 
+    def _on_device_info(self, handler, info) -> None:
+        super()._on_device_info(handler, info)
+        details = getattr(self, "_details", None) or {}
+        model = " ".join(str(details.get(k) or "").strip() for k in ("manufacturer", "model")).strip()
+        own = self.session.get("name") or ""
+        address = f"{self.session.get('host') or ''}:{self.session.get('port') or 5555}"
+        if handler is self.handler and model and own in (self.session.get("serial"), self.session.get("host"), address, "Device", ""):
+            window = qtutil.owner_window(self)
+            if hasattr(window, "rename_page"):
+                window.rename_page(self, model)
+
     def _link(self, up: bool, text: str) -> None:
         if up is not self._linked:
             self._linked = up

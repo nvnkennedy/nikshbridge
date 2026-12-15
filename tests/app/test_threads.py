@@ -43,3 +43,13 @@ def test_a_result_that_arrives_after_the_page_closed_is_dropped(gui):
         module.run_job(jobs, lambda: 6, on_done=lambda: got.append("no argument"))
         module.run_job(jobs, lambda: 1 / 0, on_fail=got.append)
         assert gui(lambda: len(got) == 3) and 5 in got and "no argument" in got
+
+
+def test_the_program_waits_for_the_threads_of_the_adb_pages_too(gui):
+    from nikshbridge.adb.gui import qtutil as adb_qtutil
+    from nikshbridge.gui import qtutil
+    go_on = threading.Event()
+    job = adb_qtutil.run_job([], lambda: go_on.wait(10))
+    assert gui(job.isRunning) and not qtutil.wait_parked(0.1)
+    go_on.set()
+    assert qtutil.wait_parked(10)

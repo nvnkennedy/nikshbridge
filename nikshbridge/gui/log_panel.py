@@ -9,9 +9,10 @@ import webbrowser
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QFont, QTextCursor, QTextCharFormat, QColor
 from PySide6.QtWidgets import (QGroupBox, QVBoxLayout, QHBoxLayout, QPushButton,
-                               QPlainTextEdit, QComboBox, QLabel)
+                               QPlainTextEdit, QCheckBox, QComboBox, QLabel)
 
 from . import theme
+from .wholefile import writing
 
 DOCS_URL = "https://pypi.org/project/nikshbridge/"
 
@@ -58,9 +59,16 @@ class LogPanel(QGroupBox):
         self.level_filter = QComboBox()
         for label, _rank in _FILTERS:
             self.level_filter.addItem(label, _rank)
+        at = self.level_filter.findData(_RANK["INFO"])
+        if at >= 0:                              # (every adb command is in there, too: shown on request)
+            self.level_filter.setCurrentIndex(at)
+            self._min_rank = _RANK["INFO"]
         self.level_filter.setToolTip("Filter the log by severity.")
         self.level_filter.currentIndexChanged.connect(self._on_filter)
         row.addWidget(self.level_filter)
+        self.silent = QCheckBox("Silent")
+        self.silent.setToolTip("No cards in the corner while this is ticked; the log has everything")
+        row.addWidget(self.silent)
         row.addStretch(1)
         clear = QPushButton("Clear"); clear.setProperty("role", "ghost")
         clear.clicked.connect(self.clear)
@@ -78,6 +86,8 @@ class LogPanel(QGroupBox):
     def _detect(text: str):
         """Return (rank, level) for a message — from an explicit [LEVEL] tag or a
         leading LEVEL word, defaulting to INFO."""
+        if text.lstrip().startswith(("$ ", "-> ")):     # a command the program runs, not a message
+            return _RANK["DEBUG"], "DEBUG"
         up = text.upper()
         for key in ("ERROR", "WARNING", "WARN", "SUCCESS", "OK", "DEBUG", "INFO"):
             if f"[{key}]" in up or up.lstrip().startswith(key):
@@ -206,7 +216,7 @@ class LogPanel(QGroupBox):
         if path:
             try:
                 if fmt in ("txt", "log"):
-                    with open(path, "w", encoding="utf-8") as fh:
+                    with writing(path, "w", encoding="utf-8") as fh:
                         fh.write(self.view.toPlainText())
                 else:
                     palette = self.view.palette()

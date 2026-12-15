@@ -22,6 +22,7 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from ..devices import _parse_line, is_mdns_serial, is_network_serial
 from ..tools import adb_reply, adb_request, is_adb_server_alive, local_adb_port
 from .adb_path import gui_adb_path
+from ...gui import qtutil as window_qtutil
 from .qtutil import FunctionThread, park_thread, thread_running
 
 _log = logging.getLogger("nikshbridge.adb")
@@ -198,6 +199,7 @@ class DeviceWatch(QObject):
 
     SERVER_LIVED_S = 60.0
     SERVER_RESTARTS = 4              # the first, and three more within a minute each
+    START_TRIES, TRY_AGAIN_MS = 3, 5000      # a start that failed
     GONE_MS = 400                    # an empty report counts after this long (adbd's restart gives one, too)
 
     def __init__(self, parent=None, *, fetch: bool = True):
@@ -206,8 +208,10 @@ class DeviceWatch(QObject):
         self._fetch = fetch
         self._tracker = self._starter = None
         self._devices, self._shown = [], None
-        self._deaths, self._back = 0, 0.0
+        self._deaths, self._back, self._tries = 0, 0.0, 0
         self._given_up = False
+        self._is_shared = self._was_shared = False
+        self._jobs = set()
         self._held = []
         self._gone = QTimer(self)
         self._gone.setSingleShot(True)
@@ -240,6 +244,7 @@ class DeviceWatch(QObject):
         tracker, self._tracker = self._tracker, None
         starter, self._starter = self._starter, None
         self._gone.stop()
+        window_qtutil.close_jobs(self._jobs)
         for thread in (tracker, starter):
             if thread is None:
                 continue
@@ -279,6 +284,15 @@ class DeviceWatch(QObject):
         """Restart ADB server: for a device that does not show."""
         self.run_task(_restart, "The adb server restarts")
 
+    def _note_shared(self, was: bool, shared: bool) -> None:
+        self._is_shared = shared
+        if was and not shared:
+            self.log.emit("[WARNING] This PC's devices were shared with other PCs and are not any more: Device › Share this PC's devices… shares them again")
+
+    def busy(self) -> bool:
+        """The adb server is being started, restarted or shared."""
+        return thread_running(self._starter)
+
     def run_task(self, work, words: str) -> bool:
         """Run *work*, which stops and starts the adb server and returns ``(it answers, why not)``, on a thread; the sessions wait for it.
         False: the server is being started already, or nothing is watched."""
@@ -305,8 +319,16 @@ class DeviceWatch(QObject):
             self._back = time.monotonic()
             self._tracker.expect()
             self.server.emit("ready", "ADB is ready")
+            was, self._was_shared = self._was_shared, False
+            window_qtutil.run_job(self._jobs, _shared_now, on_done=lambda shared: self._note_shared(was, shared))
+            self._tries = 0
+        elif self._tries < self.START_TRIES and why and not self._deaths > self.SERVER_RESTARTS:
+            self._tries += 1                     # (a busy PC, another adb that ends just now)
+            self.log.emit(f"[WARNING] adb: {why}. Trying again in {self.TRY_AGAIN_MS // 1000} seconds")
+            window_qtutil.single_shot(self.TRY_AGAIN_MS, self, lambda: self._start_server() if self._tracker is not None else None)
+            return
         else:
-            self._given_up = True
+            self._tries, self._given_up = 0, True
             self.server.emit("down", why)
             self.log.emit(f"[ERROR] adb: {why}")
         held, self._held = self._held, []
@@ -328,6 +350,7 @@ class DeviceWatch(QObject):
                                    "Restart ADB server starts it")
             return
         self.log.emit("[WARNING] The adb server stopped; starting it again…")
+        self._was_shared = self._is_shared       # (it comes back for this PC alone)
         self._start_server()
 
     def watches_adb_server(self, port) -> bool:
@@ -380,6 +403,14 @@ def _restart():
     if not is_adb_server_alive(port=port, timeout=0.5):
         return False, f"the adb server did not restart: nothing answers on port {port}"
     return True, ""
+
+
+def _shared_now() -> bool:
+    from ..devices import server_is_shared
+    try:
+        return bool(server_is_shared(local_adb_port()))
+    except Exception:
+        return False
 
 
 # ---- for the sessions ----
@@ -484,7 +515,7 @@ def finish() -> None:
     from ..core import ADBHandler
     from ..devices import server_is_shared
     from . import settings
-    if settings.get("stop_adb_on_exit", True):
+    if settings.get("stop_adb_on_exit", True):       # (off: separate scrcpy windows stay, and adb's server with them)
         scrcpy.stop_all()
         if not settings.get("keep_adb_server", True):
             try:

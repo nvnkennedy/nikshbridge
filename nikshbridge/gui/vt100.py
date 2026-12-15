@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QMenu,
                                QMessageBox, QScrollBar, QToolTip, QWidget)
 
 from .. import paths
+from .wholefile import writing
 from . import settings
 from .qtutil import SignalGate
 from .termscreen import TermScreen, rows_text
@@ -62,6 +63,11 @@ _HIGHLIGHTS = [
                 r"completed|online|active|listening|started|running|ready)\b",
                 re.I), "green"),
 ]
+
+# what the right-click menu can send, for keyboards and remote desktops that keep a key for themselves
+SEND_KEYS = (("Ctrl+C  (stop)", b"\x03"), ("Ctrl+D  (end of input)", b"\x04"), ("Ctrl+Z  (pause)", b"\x1a"), ("Ctrl+\\  (quit)", b"\x1c"),
+             ("Ctrl+L  (redraw)", b"\x0c"), ("Esc", b"\x1b"), ("Tab", b"\t"), ("Up", b"\x1b[A"), ("Down", b"\x1b[B"),
+             ("Home", b"\x1b[H"), ("End", b"\x1b[F"), ("Page Up", b"\x1b[5~"), ("Page Down", b"\x1b[6~"), ("F10", b"\x1b[21~"), ("F12", b"\x1b[24~"))
 
 # The disk capture of a session never holds more than this (a week-long
 # `slog2info -w` must not fill the disk). It is written in parts and the oldest
@@ -915,6 +921,7 @@ class Vt100Terminal(QWidget):
                                                   bool(strike)))
         return style
 
+    enter_copies = False                 # Enter with text selected copies it instead of running the line
     prompt = None                        # a pattern with three groups: the prompt of a shell that sends it without colours
 
     def _row_highlights(self, text):
@@ -1099,6 +1106,8 @@ class Vt100Terminal(QWidget):
             # with text selected, Ctrl+C copies it (what a Windows user expects);
             # with nothing selected it is the interrupt, as always
             self.copy_selection(); self.clear_selection(); return
+        if self.enter_copies and key in (Qt.Key_Return, Qt.Key_Enter) and self._sel is not None and not mods & ~Qt.KeypadModifier:
+            self.copy_selection(); self.clear_selection(); return        # (as Windows' own console does)
         # Shift+R (or Ctrl+R) reconnects when the session is down; while it is
         # up they are the shell's (a capital R, reverse-search) as usual.
         if self.reconnect_armed and (ctrl or shift) and key == Qt.Key_R and self.on_reconnect:
@@ -1308,6 +1317,10 @@ class Vt100Terminal(QWidget):
         m.addAction(theme.emoji_icon("📋"), "Copy all", self.copy_all)
         m.addAction(theme.emoji_icon("📥"), "Paste", self.paste_clipboard)
         m.addSeparator()
+        keys = m.addMenu("Send key")
+        for text, data in SEND_KEYS:
+            keys.addAction(text, lambda d=data: self._send(d) if self._send else None)
+        keys.setEnabled(self._send is not None)
         m.addAction(theme.emoji_icon("⤓"), "Scroll to bottom (live)", self.scroll_to_bottom)
         m.addAction(theme.emoji_icon("🧹"), "Clear screen", self.clear)
         m.addSeparator()
@@ -1530,7 +1543,7 @@ class Vt100Terminal(QWidget):
         sources, parts, first = self._open_parts(sources)
         try:
             if fmt in ("txt", "log"):
-                with open(path, "w", encoding="utf-8", newline="\n") as out:
+                with writing(path, "w", encoding="utf-8", newline="\n") as out:
                     self._write_plain(out, parts, first, trimmed, fallback)
             else:
                 from . import log_export

@@ -64,6 +64,7 @@ DEFAULTS = {
     # 5 s: adb's own start and USB scan), as after Android Studio.
     "keep_adb_server": True,
     "stop_adb_on_exit": True,
+    "auto_save_targets": True,  # a device that was opened joins the saved ones
     "recent_network_hosts": [],
     "recent_remote_hosts": [],
     # Set up sharing on other PCs (deploy_dialog.py): the last ones, the account there; its password is in the system's store.

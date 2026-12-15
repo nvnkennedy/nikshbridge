@@ -7,7 +7,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout
 
 from ...gui import glyphs, qtutil
@@ -161,6 +161,25 @@ class DeviceActions(QObject):
         self._cancel = threading.Event()
         self._running = self._searching = False
         self.said.connect(self._line)
+        self._updates = QTimer(self)             # adb and scrcpy at their newest releases: asked every hour, done once a day
+        self._updates.setInterval(3600_000)
+        self._updates.timeout.connect(self._update_tools)
+        self._updates.start()
+        qtutil.single_shot(self.FIRST_LOOK_MS, self, self._update_tools)
+
+    FIRST_LOOK_MS = 60_000                       # (not while the program starts)
+
+    def _update_tools(self) -> None:
+        """Off in Settings > ADB, with NIKSHBRIDGE_AUTO_FETCH=0, or for a path set on purpose: auto_update looks at all of it."""
+        from ..toolsdl import auto_update, auto_update_enabled
+        if self._window._devices is None or not auto_update_enabled()[0]:
+            return
+
+        def done(found):
+            for tool, said in (found.get("results") or {}).items():
+                if said.get("updated"):
+                    self._window.notify(f"{tool} {said.get('version') or ''} is in use from its next start".replace("  ", " "), "ok")
+        qtutil.run_job(self._window._jobs, lambda: auto_update(notify=self.said.emit), on_done=done, on_fail=lambda why: self.said.emit(f"[WARNING] {why}"))
 
     def _line(self, text):
         """Into the log; what went wrong, and the last word of a task, is told as well."""
@@ -200,6 +219,10 @@ class DeviceActions(QObject):
     # ---- Wi-Fi ----
     def discover(self) -> None:
         if self._searching:
+            return
+        watch = self._window._devices
+        if watch is not None and watch.busy():       # (the search would start a server of its own in between)
+            self._window.notify("The adb server is busy: try again in a moment", "warn")
             return
         self._searching = True
         window = self._window

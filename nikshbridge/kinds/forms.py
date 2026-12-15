@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import re
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QComboBox, QCompleter, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
 from ..gui.localshell import available_shells
@@ -121,7 +121,33 @@ class AdbForm(QGroupBox):
         self.device.currentIndexChanged.connect(self._sync)
         self._watch = None
         self._names = {}                        # serial -> name, as last seen
+        self._server = ""                       # what there is to say of adb itself
+        self._offer_recent()
         self._sync()
+
+    _RECENT = (("address", "recent_network_hosts"), ("server", "recent_remote_hosts"))
+
+    def _offer_recent(self):
+        """The addresses typed before, while typing."""
+        try:
+            from ..adb.gui import settings
+        except ImportError:
+            return
+        for field, key in self._RECENT:
+            known = [str(x) for x in settings.get(key) or [] if x]
+            if known:
+                completer = QCompleter(known, self)
+                completer.setCaseSensitivity(Qt.CaseInsensitive)
+                completer.setFilterMode(Qt.MatchContains)
+                getattr(self, field).setCompleter(completer)
+
+    def remember(self):
+        """What was typed, for the next time."""
+        from ..adb.gui import settings
+        for field, key in self._RECENT:
+            text = getattr(self, field).text().strip()
+            if text and getattr(self, field).isVisibleTo(self):
+                settings.update({key: [text, *[x for x in settings.get(key) or [] if x != text]][:10]})
 
     # ---- the devices on this PC ----
     def watch(self):
@@ -134,7 +160,16 @@ class AdbForm(QGroupBox):
             return
         self._watch = DeviceWatch(self)
         self._watch.changed.connect(self.show_devices)
+        self._watch.server.connect(self._say_server)
         self._watch.start()
+
+    def _say_server(self, state, words):
+        """That adb is being fetched or started, or why there is none: else the form just stays without devices."""
+        if state == "starting":
+            from ..adb.tools import adb_available
+            words = "adb starts…" if adb_available() else "adb is fetched from Google, once…"
+        self._server = "" if state == "ready" else words
+        self._sync()
 
     def end(self):
         watch, self._watch = self._watch, None
@@ -171,6 +206,8 @@ class AdbForm(QGroupBox):
                         "page before that one.",
             self._ADDRESS: "The device and this PC have to be in the same network, with debugging over the network switched on.",
         }.get(how, ""))
+        if self._server:
+            self.hint.setText(" ".join(x for x in (self._server, self.hint.text()) if x))
         self.hint.setVisible(bool(self.hint.text()))
         self.changed.emit()
 

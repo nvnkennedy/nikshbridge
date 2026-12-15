@@ -122,9 +122,12 @@ class SettingsDialog(QDialog):
             content.setObjectName("startPart")       # (the box shows through)
             inner.addWidget(content)
             column.addWidget(box)
-        self._add_page("SSH and Serial", ssh)
-        if "ssh" not in kinds.parts_on():
-            self.nav.item(self.nav.count() - 1).setHidden(True)
+        with_ssh = "ssh" in kinds.parts_on()
+        self._add_page("SSH and Serial" if with_ssh else "Sessions", ssh)
+        if not with_ssh:                         # (how logs are saved and sessions opened is for every kind)
+            for box in ssh.findChildren(QGroupBox):
+                if box.title() in ("Jump host", "Saved machines"):
+                    box.hide()
         if not self._embedded:          # first-run shortcuts / docs are the app's own
             self._add_page("Startup", self._page_startup())
         from .about import about_html

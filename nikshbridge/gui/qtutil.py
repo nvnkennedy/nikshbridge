@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import sys
 import threading
 import time
 import warnings
@@ -133,7 +134,8 @@ def wait_parked(timeout: float) -> bool:
     """Wait up to *timeout* seconds in all for the parked workers to finish;
     whether they all did. For the way out, once the event loop has ended."""
     deadline = time.monotonic() + max(0.0, timeout)
-    for thread in list(_PARKED):
+    pages = sys.modules.get("nikshbridge.adb.gui.qtutil")        # (the ADB pages park theirs themselves)
+    for thread in [*_PARKED, *(pages._parked if pages is not None else ())]:
         try:
             if not thread.wait(max(0, int((deadline - time.monotonic()) * 1000))):
                 return False

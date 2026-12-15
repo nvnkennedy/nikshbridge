@@ -32,6 +32,8 @@ import tempfile
 import time
 import zipfile
 
+from .wholefile import writing
+
 FORMATS = ("txt", "log", "html", "ansi", "rtf", "zip")
 DEFAULT_FORMAT = "html"
 EXTENSIONS = {"txt": ".txt", "log": ".log", "html": ".html", "ansi": ".ansi", "rtf": ".rtf",
@@ -377,16 +379,16 @@ def export(path: str, fmt: str, items, page: Page, *, newline: str = "") -> None
         write_zip(items, path, page, title)
         return
     if fmt == "html":
-        with open(path, "w", encoding="utf-8", newline="") as out:
+        with writing(path, "w", encoding="utf-8", newline="") as out:
             write_html(items, out, page, title)
     elif fmt == "ansi":
-        with open(path, "w", encoding="utf-8", newline="") as out:
+        with writing(path, "w", encoding="utf-8", newline="") as out:
             write_ansi(items, out, page)
     elif fmt == "rtf":
-        with open(path, "w", encoding="ascii", newline="") as out:
+        with writing(path, "w", encoding="ascii", newline="") as out:
             write_rtf(items, out, page)
     else:
-        with open(path, "w", encoding="utf-8", newline=newline) as out:
+        with writing(path, "w", encoding="utf-8", newline=newline) as out:
             write_plain(items, out)
 
 
