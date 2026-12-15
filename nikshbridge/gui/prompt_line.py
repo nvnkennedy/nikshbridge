@@ -2,7 +2,7 @@
 
 ``cat`` of such a file leaves the cursor behind its last character. Some shells
 (QNX's ksh) then write a carriage return and their prompt, over the line's first
-characters: "VCPU_REVISION=…" reads "# PU_REVISION=…". The prompt is given a line of
+characters: "BUILD_REVISION=…" reads "# ILD_REVISION=…". The prompt is given a line of
 its own instead, where that is certainly what happened:
 
 * the user pressed Enter, and output has come since;

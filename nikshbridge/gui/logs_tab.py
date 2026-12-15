@@ -83,6 +83,11 @@ class _Marker(str):
     """A line NikShBridge adds itself (output was skipped): shown under any filter."""
 
 
+def _counted(lines) -> int:
+    """How many of *lines* are the log's own (the status counts those)."""
+    return sum(type(line) is not _Marker for line in lines)
+
+
 class _SourceDelegate(QStyledItemDelegate):
     """A row of the command list: the command, and why it cannot be picked.
     Painted only: the item's own text stays the command (what is typed is
@@ -572,7 +577,7 @@ class LogsTab(QWidget):
             return
         shown = self._matching(lines)
         if shown:
-            self._count += len(shown)
+            self._count += _counted(shown)
             if len(self._pending) + len(shown) >= _VIEW_LINES:
                 # these alone push everything shown now out of the view: start
                 # it afresh rather than lay out lines that are dropped at once
@@ -681,7 +686,7 @@ class LogsTab(QWidget):
         snapshot, end = self._scan
         start = max(0, end - _SCAN_LINES)
         matched = self._matching(snapshot[start:end])
-        self._count += len(matched)
+        self._count += _counted(matched)
         room = _VIEW_LINES - self._older_count - len(self._pending)
         if matched and room > 0:
             matched = matched[-room:]

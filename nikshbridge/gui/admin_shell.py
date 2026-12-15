@@ -22,10 +22,9 @@ import re
 
 
 def _system_root() -> str:
-    """Windows' own folder."""
-    root = os.environ.get("SystemRoot") or os.environ.get("windir")
-    if root or os.name != "nt":
-        return root or ""
+    """Windows' own folder, as Windows says it: not by a variable that another program may have set, for what gets administrator rights."""
+    if os.name != "nt":
+        return ""
     import ctypes
     found = ctypes.create_unicode_buffer(260)
     return found.value if ctypes.windll.kernel32.GetSystemWindowsDirectoryW(found, 260) else r"C:\Windows"
