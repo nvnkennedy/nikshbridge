@@ -67,3 +67,35 @@ def test_no_text_or_command_names_an_old_tool():
                         and not re.search("ADB Central (/|or) Shell Central", node.value):      # (taking over from both, by their names)
                     found.append(f"{name}:{node.lineno} {node.value[:60]!r}")
     assert not found, "\n".join(found)
+
+
+def test_an_unknown_word_opens_no_window(capsys):
+    """Who forgets "adb" gets told, not a window."""
+    from nikshbridge.__main__ import main
+    assert main(["devices"]) == 2 and "nikshbridge adb devices" in capsys.readouterr().err
+    assert main(["copy-id"]) == 2 and "nikshbridge ssh copy-id" in capsys.readouterr().err
+    assert main(["nonsense"]) == 2
+
+
+def test_the_parts_can_be_set_by_a_host_and_by_command():
+    from nikshbridge.gui import settings, settings_api
+    before = settings.get("parts")
+    try:
+        parts = next(f for group in settings_api.schema()["sections"] for f in group["fields"] if f["key"] == "parts")
+        assert [c["value"] for c in parts["choices"]] == ["adb", "ssh"]
+        assert settings_api.apply({"parts": ["ssh", "adb"]})["ok"] and settings.get("parts") == ["adb", "ssh"]
+        assert not settings_api.apply({"parts": ["what"]})["ok"] and settings.get("parts") == ["adb", "ssh"]
+        assert settings_api.apply({"parts": None})["ok"] and settings.get("parts") is None
+    finally:
+        settings.save({"parts": before})
+
+
+def test_the_advice_of_the_ssh_engine_names_commands_that_exist():
+    import re
+    from pathlib import Path
+
+    import nikshbridge.ssh.engine as engine
+    for path in Path(engine.__file__).parent.glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        assert not re.findall(r"shellcentral[- ](?:setup\b|install-ssh-remote|gui)", text), path.name
+        assert "without a download" not in text and "no download" not in text, path.name

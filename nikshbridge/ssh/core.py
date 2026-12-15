@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import threading
 import weakref
 
 from ..worker import Remote, Worker, WorkerGone, beside
 
-IN_WORKERS = os.environ.get("NIKSHBRIDGE_WORKERS") != "0"
+IN_WORKERS = (os.environ.get("NIKSHBRIDGE_WORKERS") != "0"
+              # another built program that shows the widget cannot be started as our worker: there the engines run in its process
+              and not (getattr(sys, "frozen", False) and not getattr(sys, "_nikshbridge_program", False)))
 
 
 def _own(obj, name, value):
@@ -89,7 +92,8 @@ class _SSHHandler(_Session):
         return result
 
     def detect_os(self):
-        _own(self, "_os", self._ask("detect_os"))
+        found = self._ask("detect_os")
+        _own(self, "_os", found if isinstance(found, str) else "")        # (a worker that ended answers with its error)
         return self._os
 
     @property

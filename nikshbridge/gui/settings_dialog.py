@@ -5,7 +5,7 @@ table lives in its own MachinesDialog opened from a button.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QDialog, QGroupBox, QScrollArea, QVBoxLayout, QHBoxLayout, QFormLayout,
+from PySide6.QtWidgets import (QMessageBox, QDialog, QGroupBox, QScrollArea, QVBoxLayout, QHBoxLayout, QFormLayout,
                                QComboBox, QSpinBox, QFontComboBox, QCheckBox,
                                QDialogButtonBox, QLabel, QLineEdit, QPushButton,
                                QTableWidget, QTableWidgetItem, QHeaderView, QWidget,
@@ -348,8 +348,13 @@ class SettingsDialog(QDialog):
         return self._font_setting if family == self._font_shown else family
 
     def accept(self):
-        for _title, page in self._own_pages:
-            page.save()
+        for title, page in self._own_pages:
+            try:
+                page.save()
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Settings", f"The page {title} could not be saved: the settings file is in use or cannot be written."
+                                                      f"\n\n{exc}")
+                return
         super().accept()
 
     def result_settings(self) -> dict:

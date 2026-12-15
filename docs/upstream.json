@@ -209,7 +209,9 @@
       ["\"shellcentral.__version__\"", "\"nikshbridge.__version__\""],
       ["SHELLCENTRAL_PASSWORD", "NIKSHBRIDGE_PASSWORD"],
       ["SHELLCENTRAL_JUMP_PASSWORD", "NIKSHBRIDGE_JUMP_PASSWORD"],
-      ["Installing shellcentral (pip)", "Installing nikshbridge (pip)"]
+      ["Installing shellcentral (pip)", "Installing nikshbridge (pip)"],
+      ["shellcentral-setup", "nikshbridge ssh setup-server"],
+      ["shellcentral install-ssh-remote", "nikshbridge ssh install-ssh-remote"]
     ],
     "map": [
       ["EMBEDDING.md", "docs/HOSTS.md", "docs_words"],

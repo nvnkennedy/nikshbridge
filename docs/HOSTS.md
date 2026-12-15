@@ -269,7 +269,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `sessions` | — | `[{"session", "name", "kind", "state"}, …]` |
 | `current_session` | — | `{"session"}` (or `null`) |
 | `saved_session_names` | — | `["…", …]` |
-| `saved_sessions` | — | `[{"name", "kind", "host", "device", "username", "port"}, …]`: the saved sessions without their passwords. `kind` is `ssh`, `serial` or `serial_over_ssh`; `null` where a field does not apply |
+| `saved_sessions` | — | `[{"name", "kind", "host", "device", "username", "port"}, …]`: the saved sessions without their passwords. `kind` is `ssh`, `serial`, `serial_over_ssh`, `adb` or `local`; `null` where a field does not apply |
 | `save_session` | `kind`, `name`, the arguments of `connect_ssh`, `open_serial`, `open_serial_over_ssh` or (kind `adb`) `open_device`, optional `overwrite` (default false) | `{"name"}` — saved and in the Sessions panel, not opened. No password is stored (giving one is refused) and the password vault is not changed. A name in use is refused unless `overwrite`; a session with a stored password is not overwritten by one for another machine or user, which that password would then be sent to, and a free name is refused when the vault still has a password under it |
 | `rename_session` | `session`, `name` | `{}` — another name on an open tab; `session_renamed` follows. A saved session keeps its name |
 | `send` | `session`, and `text` *or* `data_base64` | `{}` — type into the terminal (raw bytes base64-encoded, e.g. `"Aw=="` for Ctrl-C). An SSH / serial session must be connected |
@@ -311,7 +311,7 @@ answered with a `ProtocolError`.
 | Event | Fields | When |
 |---|---|---|
 | `ready` | `protocol`, `version`, `pid`, `window` (NikShBridge's own handle), `embedded_in`, `hosting` (`child`, `owned`, `frameless` or `null`), `features`, `crash_log` (the file a native crash is recorded in, or `null`) | it is up and listening |
-| `session_opened` | `session`, `name`, `kind` (`ssh`, `serial`, `local`), `state` | a tab opened, from a request or by the user |
+| `session_opened` | `session`, `name`, `kind` (`ssh`, `serial`, `local`, `adb`), `state` | a tab opened, from a request or by the user |
 | `session_connected` | `session` | the link is up (again after an automatic reconnect) |
 | `session_disconnected` | `session`, `message` | the link dropped; an SSH tab retries by itself for 30 s |
 | `session_failed` | `session`, `message` | it could not connect, or could not be opened at all |
@@ -701,8 +701,8 @@ One open tab. It stays valid after the tab closes (its `state` is then
 | | |
 |---|---|
 | `name` | The tab's name. |
-| `kind` | `"ssh"`, `"serial"` or `"local"`. |
-| `state` | `"connecting"`, `"connected"`, `"disconnected"`, `"failed"` or `"closed"` for SSH and serial; `"open"` or `"closed"` for a local terminal. |
+| `kind` | `"ssh"`, `"serial"`, `"adb"` or `"local"`. |
+| `state` | `"connecting"`, `"connected"`, `"disconnected"`, `"failed"` or `"closed"` for SSH, serial and ADB; `"open"` or `"closed"` for a local terminal. |
 | `widget` | The tab's page (a `QWidget`). |
 | `terminal` | The terminal widget, or `None` for a tab without one. |
 | `handler` | The live connection: an `SSHHandler` (SSH, serial over SSH) or a `SerialHandler` (local serial), or `None` until it has connected. Use it to run commands or move files over the same connection: `session.handler.run("uptime")`. It is in safe mode (calls return an `OperationResult` instead of raising) and its calls block, so make them from a worker thread. |

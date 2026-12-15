@@ -2032,9 +2032,9 @@ class SSHHandler:
                         f"banner — so that port is open but is NOT an SSH server. "
                         f"Most likely OpenSSH Server is not installed or not running "
                         f"on {host} (Windows has no SSH server by default). On that "
-                        f"machine: run `shellcentral-setup` (or 'Set up SSH server' in "
-                        f"NikShBridge), which installs and starts the one Shell "
-                        f"Central brings along, without a download. Otherwise {port} is "
+                        f"machine: run `nikshbridge ssh setup-server` (or 'Set up SSH server' in "
+                        f"NikShBridge), which installs and starts "
+                        f"Microsoft's OpenSSH. Otherwise {port} is "
                         f"the wrong port or a firewall is intercepting it. Confirm "
                         f"with:  ssh -p {port} {user}@{host}")
             return ""  # SSH port is actually open; failure was something else
@@ -2045,9 +2045,9 @@ class SSHHandler:
                        if self._jump_for else "")
             return (f" Port {port} is closed but Remote Desktop (3389) is open: "
                     f"'{host}' is up and no SSH server is listening there.{jumping} "
-                    f"NikShBridge brings an SSH server along, no download needed: "
-                    f"run `shellcentral-setup` on {host}, or install it from here "
-                    f"with `shellcentral install-ssh-remote --host {host} --user "
+                    f"NikShBridge can set up an SSH server there: "
+                    f"run `nikshbridge ssh setup-server` on {host}, or install it from here "
+                    f"with `nikshbridge ssh install-ssh-remote --host {host} --user "
                     f"ADMIN` if WinRM is enabled there. If its SSH server uses "
                     f"another port, set that port.")
         return (f" Neither SSH ({port}) nor RDP (3389) is reachable on '{host}' - "
@@ -2068,8 +2068,8 @@ class SSHHandler:
             reachable = True
         elif rdp_open:
             verdict = (f"SSH port {port} CLOSED but RDP (3389) OPEN - host is up with "
-                       f"no SSH server. Run `shellcentral-setup` on it (no download "
-                       f"needed), or set the port its SSH server uses.")
+                       f"no SSH server. Run `nikshbridge ssh setup-server` on it, "
+                       f"or set the port its SSH server uses.")
             reachable = False
         else:
             verdict = (f"Neither {port} nor 3389 reachable - host unreachable "

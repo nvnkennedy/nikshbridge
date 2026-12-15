@@ -29,7 +29,7 @@ SCHEMA_VERSION = 1
 NOT_SETTINGS = ("local_browser_dir",)
 
 _TYPES = ("bool", "int", "float", "text", "choice", "file", "folder", "font", "secret",
-          "list")
+          "list", "choices")
 _TEXT_LIMIT = 1024
 
 
@@ -76,9 +76,10 @@ def _sections():
                     "always tabs. Pinned: always side by side.",
                     choices=[{"value": value, "label": label}
                              for value, label in settings_mod.SESSIONS_LAYOUTS]),
-             _field("parts", "Parts in use", "list",
+             _field("parts", "Parts in use", "choices",
                     "Which kinds of session are offered besides Console: \"adb\" and \"ssh\" "
-                    "(SSH and Serial). None: not chosen yet, all of them."),
+                    "(SSH and Serial). null: not chosen yet, all of them.",
+                    choices=[{"value": "adb", "label": "ADB"}, {"value": "ssh", "label": "SSH and Serial"}]),
              _field("sessions_shown", "Show the Sessions panel beside the page", "bool",
                     "As its handle and Ctrl+B leave it."),
              _field("term_font", "Terminal font", "font",
@@ -250,6 +251,13 @@ def _check(field: dict, value):
         if kind == "font" and not value.strip():
             return "needs a font name", None
         return None, value if kind == "secret" else value.strip()
+    if kind == "choices":                    # any number of them, or null
+        if value is None:
+            return None, None
+        allowed = [c["value"] for c in field["choices"]]
+        if not isinstance(value, list) or any(v not in allowed for v in value):
+            return f"must be a list of: {', '.join(map(str, allowed))}", None
+        return None, [v for v in allowed if v in value]
     if kind == "list":
         if not isinstance(value, list):
             return "must be a list", None

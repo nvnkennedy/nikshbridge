@@ -190,7 +190,7 @@ def enable_openssh_via_winrm(
         raise WinRMTimeoutError(
             f"{exc} Add-WindowsCapability waits for Windows Update (or a "
             f"capability source), which locked-down networks block; the offline "
-            f"install (shellcentral install-ssh-remote) needs neither. If the source "
+            f"install (nikshbridge ssh install-ssh-remote) needs neither. If the source "
             f"is only slow, give it longer: enable_openssh_via_winrm(..., "
             f"command_timeout=SECONDS).") from None
     except WinRMError:
@@ -622,7 +622,7 @@ def enable_openssh_via_winrm_offline(
         raise WinRMUnreachableError(
             f"WinRM is not reachable on {host} (port {winrm_port}), so the SSH server "
             f"cannot be installed from here. Connect to {host} with Remote Desktop and "
-            f"run `shellcentral-setup` there.")
+            f"run `nikshbridge ssh setup-server` there.")
 
     _secret = password if isinstance(password, Secret) else Secret(raw_pw)
 
@@ -678,7 +678,7 @@ def enable_openssh_via_winrm_offline(
             except WinRMTimeoutError as exc:
                 raise WinRMTimeoutError(
                     f"{exc} To wait longer, pass command_timeout=SECONDS "
-                    f"(shellcentral install-ssh-remote --timeout SECONDS).") from None
+                    f"(nikshbridge ssh install-ssh-remote --timeout SECONDS).") from None
             said = (result.std_out or b"").decode("utf-8", "replace").strip()
             lines = said.splitlines()
             for line in lines:

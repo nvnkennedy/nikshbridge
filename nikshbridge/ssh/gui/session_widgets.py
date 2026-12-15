@@ -122,8 +122,8 @@ def _close_handler(handler, logs=()):
     once the Logs page's workers have ended their commands on the target, which
     they do over this connection (*logs*: LogsTab.end_stream's Events)."""
     if handler is not None:
-        closer = ((lambda: handler.disconnect(sticky=True)) if isinstance(handler, SSHHandler)
-                  else getattr(handler, "disconnect", None) or getattr(handler, "close", None))
+        # (asked there, never here: the question goes to the worker, and this may be the window's thread)
+        closer = ((lambda: handler.disconnect(sticky=True)) if isinstance(handler, SSHHandler) else lambda: handler.close())
         if closer is not None:
             def close():
                 deadline = time.monotonic() + _LOG_END_WAIT
@@ -1577,7 +1577,7 @@ class SerialSessionWidget(StripPage):
                     pass
             if handler is not None:
                 closer = ((lambda: handler.disconnect(sticky=True)) if isinstance(
-                    handler, SSHHandler) else getattr(handler, "disconnect", None) or handler.close)
+                    handler, SSHHandler) else lambda: handler.close())
                 try:
                     closer()
                 except Exception:

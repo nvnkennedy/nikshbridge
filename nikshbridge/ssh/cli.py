@@ -1072,6 +1072,8 @@ def _setting_value(field: dict, text: str):
             return int(text) if kind == "int" else float(text)
         except ValueError:
             raise _UsageError(f"{field['key']} must be a number, not {text!r}.") from None
+    if kind == "choices":                    # "adb,ssh", "" for none of them, "null" for not chosen
+        return None if text.strip().lower() in ("null", "none") else [word.strip() for word in text.split(",") if word.strip()]
     if kind == "list":
         try:
             return json.loads(text)

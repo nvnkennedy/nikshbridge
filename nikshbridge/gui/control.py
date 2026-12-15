@@ -850,7 +850,14 @@ def end_process(widget: NikShBridgeWidget, wait: float = _QUIT_WAIT) -> None:
             widget.hide()            # not a frozen, unpainted window while it waits
     except RuntimeError:
         pass
+    window = widget._win
     widget.shutdown(wait=wait)
+    if "nikshbridge.adb.gui.session" in sys.modules:
+        from ..adb.gui.session import finish
+        try:
+            finish(window)           # recordings on their way to this PC, and adb's server if the settings say so
+        except RuntimeError:         # (the host has deleted the window)
+            pass
     embed_mod._quit_wait_done()
     if isinstance(native, NativeParent):
         QApplication.exit(0)         # (quit() closes every window first: see put_away)

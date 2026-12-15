@@ -358,7 +358,7 @@ def verdicts(report: dict) -> tuple:
             "scrcpy: GitHub can't be used for updates here"
             + (" (winget downloads scrcpy from GitHub too, so it helps only when GitHub's API "
                "alone is the problem)" if winget else "")
-            + "; a scrcpy downloaded by hand and named in Settings › Tools still runs.")
+            + "; a scrcpy downloaded by hand and named in Settings › ADB still runs.")
     adb_ok = bool(google and _reaches(google))
     lines.append("adb: updates from Google can work here." if adb_ok else
                  "adb: Google's list can't be read here"

@@ -75,8 +75,8 @@ put `--` before the words to send them exactly as written.
 | `--json` | Machine-readable output (see below). |
 | `-V`, `--version` | Print the NikShBridge version. |
 
-`doctor`, `fetch-tools`, `upgrade-tools`, `update`, `version`, `tools`, `self-update`,
-`shortcut`, `gui` and `deploy-serve` don't talk to a device, so of these options they take only
+`doctor`, `fetch-tools`, `upgrade-tools`, `update`, `version`, `tools`
+and `deploy-serve` don't talk to a device, so of these options they take only
 `--json` (before or after the command name, like everything else).
 
 ## Output and exit codes
@@ -93,7 +93,7 @@ Commands that return data print it as JSON (`devices`, `info`, `shell`, `adb`,
 `push`, `pull`, `ls`, `stat`, `packages`, `displays`, `getprop`, `battery`,
 `health`, `build-info`, `call-log`, `sms`, `phone-support`, `targets list`,
 `forward --list`, `doctor`, `fetch-tools`, `upgrade-tools`, `update`, `version`,
-`tools status`, `self-update` …).
+`tools status` …).
 Actions print `{"ok": true, "message": "…"}` (so do the `targets` actions, and
 `forward` / `reverse` once Ctrl+C has removed the rule); commands that return a
 value (`pair`, `disconnect`, `restart-server`, `connect` …) print
@@ -127,7 +127,6 @@ step failed), and `logcat` streams plain lines.
 | `NIKSHBRIDGE_AUDIO_PIPE=0` | `nikshbridge adb audio`: scrcpy records to a file NikShBridge reads as it grows, not into a pipe. |
 | `ANDROID_ADB_SERVER_PORT` | adb's own variable: moves the local adb server off port 5037. NikShBridge follows it everywhere the default port applies (its server checks, the device list and `--adb-port 5037`). |
 | `VISUAL`, `EDITOR` | The editor `nikshbridge adb edit` opens. |
-| `NIKSHBRIDGE_API_TOKEN` | The token of the control API that `nikshbridge adb gui --api-port` starts (otherwise it makes one and writes it to the handshake file). NikShBridge removes it from its environment, so nothing it starts inherits it. |
 
 ---
 
@@ -138,7 +137,7 @@ Report whether adb and scrcpy were found, and where; the running adb server
 (its port, adb release, protocol and executable — asked without starting one),
 with a warning when it is another adb's that NikShBridge's adb would keep
 restarting; and which NikShBridge runs, with a warning when this Python has a
-different copy installed (the one shortcuts and `self-update` use). When
+different copy installed (the one the shortcuts use). When
 `NIKSHBRIDGE_ADB` or `NIKSHBRIDGE_SCRCPY` names no executable it says so instead of
 pointing to a download. With `--json` it prints the whole diagnosis as one
 object (`adb_server` and `nikshbridge adb` hold the new parts; `adb_error` and
@@ -190,9 +189,9 @@ whose own folder may be read-only). The new copy is swapped in
 while the adb server keeps running, so no device is dropped: the server runs
 the new adb from its next start, every new adb command and every new scrcpy at
 once. The newest copy is the one that runs: of NikShBridge's own (its tools
-folder's, winget's) and the one a path in Settings › Tools names, the newest
+folder's, winget's) and the one a path in Settings › ADB names, the newest
 release, so an update takes over from an older copy chosen in Settings (and a
-newer one chosen there runs instead of NikShBridge's). Settings › Tools › "Use
+newer one chosen there runs instead of NikShBridge's). Settings › ADB › "Use
 exactly this copy" keeps the Settings one whatever else is newer. A release
 older than the one installed is never installed.
 
@@ -221,9 +220,9 @@ so it helps when GitHub's API is the problem, not when GitHub itself is blocked.
 NikShBridge does the same by itself **once a day** (an hour later after a check
 that could not reach Google or GitHub): the window at start and every hour
 (also embedded in another program), and `scrcpy` and `audio` before they start.
-Off with Settings › Tools › "Keep adb and scrcpy up to date by themselves", or
+Off with Settings › ADB › "Keep both at their newest release", or
 `NIKSHBRIDGE_AUTO_FETCH=0`. A tool whose path is set on purpose (`NIKSHBRIDGE_ADB`,
-`NIKSHBRIDGE_SCRCPY`, or Settings › Tools with "Use exactly this copy") is not
+`NIKSHBRIDGE_SCRCPY`, or Settings › ADB with "Use exactly this copy") is not
 updated by itself; `update` still updates NikShBridge's own copy and says that the
 chosen path is used instead.
 

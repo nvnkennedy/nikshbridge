@@ -3373,7 +3373,7 @@ class MirrorPanel(QWidget):
 
     @classmethod
     def apply_audio_setting(cls, root, enabled: bool) -> None:
-        """Settings › Screen › Audio was changed and saved: every screen panel
+        """Settings › ADB › Audio was changed and saved: every screen panel
         under *root* takes it, as its speaker button would (a running screen
         is started again with it, in place)."""
         for panel in root.findChildren(cls):
@@ -4712,7 +4712,7 @@ class MirrorPanel(QWidget):
             "Paused while other screens run. It starts again when this page shows.")
         self.log.emit(
             f"[INFO] screen of display {spec.get('display_id') or 0} paused: it is out of sight "
-            f"and at most {screen_limit.limit()} screens run at once (Settings › Screen)")
+            f"and at most {screen_limit.limit()} screens run at once (Settings › ADB)")
 
     def is_paused(self) -> bool:
         """True for a screen that was paused to make room for another."""
@@ -4753,7 +4753,7 @@ class MirrorPanel(QWidget):
             text = f"Paused: {run}, the most at once. It starts again when one of them stops."
         else:
             text = (f"Not started: {run}, the most at once. Stop one, or raise "
-                    "Settings › Screen › Screens at once.")
+                    "Settings › ADB › Screens at once.")
         if record:
             self._clear_cancelled_record_start()
         self._refresh_buttons()
@@ -5604,7 +5604,7 @@ class MirrorPanel(QWidget):
         self._refresh_buttons()
 
     def _lighten(self, opts) -> None:
-        """Settings › Screen › Lighter video: the third and later embedded
+        """Settings › ADB › Lighter video: the third and later embedded
         screens ask the device for a smaller picture, fewer times a second."""
         if not settings_mod.get("lighter_screens", True):
             return
@@ -5621,7 +5621,7 @@ class MirrorPanel(QWidget):
             self.log.emit(
                 "[INFO] from the third screen on, screens start with lighter video "
                 f"(less resolution, never below {screen_limit.LIGHTER_SHORT_EDGE} lines, and "
-                f"{opts.max_fps} frames a second); Settings › Screen turns that off")
+                f"{opts.max_fps} frames a second); Settings › ADB turns that off")
 
     def _scrcpy_needs_installing(self) -> bool:
         """True when no scrcpy can be found and NikShBridge can download one.
