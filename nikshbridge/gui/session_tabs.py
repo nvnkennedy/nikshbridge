@@ -19,7 +19,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QSizePolicy, QStackedLayout,
                                QTabBar, QToolButton, QWidget)
 
-from . import glyphs
+from . import glyphs, qtutil
 
 ROW_HEIGHT = 32
 COMPACT_ROW_HEIGHT = 28
@@ -356,8 +356,8 @@ class TabRow(QWidget):
     def changeEvent(self, event):  # noqa: N802 - Qt API
         super().changeEvent(event)
         if event.type() in (QEvent.StyleChange, QEvent.FontChange) and hasattr(self, "tools"):
-            self._named = None               # (another font: measured again)
-            self._fit_quick()
+            self._named = None               # (another font: measured again, once Qt is through with every widget: the button
+            qtutil.single_shot(0, self, self._fit_quick)     # gets a style of its own there, which must not happen in between)
 
     def _fit_quick(self) -> None:
         room = self.width() - self._fit_inset() - self._needed() - self.tools.layout().spacing()
