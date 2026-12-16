@@ -307,7 +307,7 @@ class LocalTerminalWidget(StripPage):
         last = len(screen.history.top) + screen.cursor.y
         for at in range(last, max(-1, last - 400), -1):
             line, below = screen.row_text(at), at + 1
-            while len(line) == len(line.rstrip()) and below <= last and len(line) < 1000:     # (a long folder goes on in the next row)
+            while ">" not in line and re.match(r"(?:PS )?(?:[A-Za-z]:\\|\\\\)", line) and below <= last and len(line) < 1000:     # (a long one goes on below)
                 line, below = line + screen.row_text(below), below + 1
             found = re.match(r"(?:PS )?([A-Za-z]:\\[^<>|\"*?]*|\\\\[^<>|\"*?]+)>", line)
             if found and os.path.isdir(found.group(1)):

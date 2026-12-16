@@ -48,6 +48,18 @@ def test_it_starts_where_the_shell_is(page, gui, tmp_path):
     assert gui(lambda: os.path.normcase(page._folder_now()) == os.path.normcase(str(there)), 20), page._folder_now()
 
 
+@pytest.mark.parametrize("columns", range(20, 60, 3))
+def test_a_folder_in_several_rows_is_found_wherever_it_breaks(page, tmp_path, columns):
+    """Also where the row ends with a space of the folder's name."""
+    there = tmp_path / "one two three four five"
+    there.mkdir()
+    for prompt in (f"PS {there}> ", f"{there}>"):
+        page.term.screen.reset()
+        page.term.screen.resize(10, columns)
+        page.term.stream.feed(prompt.encode())
+        assert page._folder_now() == str(there), (columns, prompt)
+
+
 def test_a_console_that_is_administrator_already_says_so(gui, monkeypatch):
     from nikshbridge.gui.local_terminal import LocalTerminalWidget
     monkeypatch.setattr(admin_shell, "is_admin", lambda: True)
