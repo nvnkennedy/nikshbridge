@@ -152,9 +152,10 @@ class _Teller:
             self._emit = None
 
 
-def _widget_gone(lives: list, teller: "_Teller", *_args) -> None:
+def _widget_gone(lives: list, *_args, teller: Optional["_Teller"] = None) -> None:
     """The widget was deleted with NikShBridge still in it."""
-    teller.close()
+    if teller is not None:
+        teller.close()
     for life in lives:
         client = life.end()
         if client is not None and client.is_running and not client.asked_to_end:
@@ -236,7 +237,7 @@ class NikShBridgeHost(QtWidgets.QWidget):
         self._settle.timeout.connect(self._apply_minimum)
         self._result.connect(self._on_result)
         self._tell = _Teller(self._result.emit)
-        self.destroyed.connect(functools.partial(_widget_gone, self._lives, self._tell))
+        self.destroyed.connect(functools.partial(_widget_gone, self._lives, teller=self._tell))
         app = QtWidgets.QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._on_quit)
