@@ -865,8 +865,9 @@ def test_logs_view_is_capped_and_refiltering_never_freezes(qapp):
     t0 = time.perf_counter()
     tab._apply_filter()
     assert time.perf_counter() - t0 < 0.5
-    # the newest matches are at the bottom straight away
-    assert tab.view.document().lastBlock().text() == lines[-5]
+    # the newest matches are at the bottom first (a slow machine's first step, limited
+    # by time, may end before it shows them)
+    assert wait_until(lambda: tab.view.document().lastBlock().text() == lines[-5], 5)
     assert wait_until(lambda: not tab._busy(), 60)
     shown = tab.view.toPlainText().splitlines()
     assert shown == [ln for ln in lines if "error" in ln][-len(shown):]

@@ -18,6 +18,14 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget  # noqa: E402
 
 
+def alpha(browser):
+    """What is in the remote alpha.txt; None while it is being replaced (Windows)."""
+    try:
+        return (browser.root / "alpha.txt").read_text()
+    except PermissionError:
+        return None
+
+
 def wait_until(predicate, timeout=15.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -695,7 +703,7 @@ def test_open_copies_a_remote_file_and_sends_its_saves_back(browser, monkeypatch
         fh.write("alpha, saved on this PC")
     browser._copies.check()                          # changed…
     browser._copies.check()                          # …and settled: saved
-    assert wait_until(lambda: (browser.root / "alpha.txt").read_text()
+    assert wait_until(lambda: alpha(browser)
                       == "alpha, saved on this PC")
     assert wait_until(lambda: not copy.saving)
     assert not answer.asked
@@ -875,8 +883,7 @@ def test_a_save_waiting_on_a_dropped_look_up_is_sent_after_a_reconnect(browser, 
     assert held and copy.saving                  # its look-up never answers
     monkeypatch.setattr(browser.remote, "stamp_of", real)
     browser.remote.rebound.emit()                # the reconnect: asked again
-    assert wait_until(lambda: (browser.root / "alpha.txt").read_text()
-                      == "saved while the link died")
+    assert wait_until(lambda: alpha(browser) == "saved while the link died")
     assert wait_until(lambda: not copy.saving)
 
 
@@ -901,7 +908,7 @@ def test_a_cancelled_save_back_is_reported_and_the_next_one_goes(browser, monkey
     assert wait_until(lambda: not browser.busy)
     monkeypatch.setattr(sb._TransferThread, "_download", original)
     _save(browser, copy, "the next save")
-    assert wait_until(lambda: (browser.root / "alpha.txt").read_text() == "the next save")
+    assert wait_until(lambda: alpha(browser) == "the next save")
 
 
 def test_keeping_the_remote_change_asks_again_at_the_next_save(browser, monkeypatch, answer):
