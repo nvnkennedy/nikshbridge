@@ -244,3 +244,32 @@ def test_a_device_that_leaves_is_told_also_without_a_terminal(gui, device):
         hidden.shutdown()
         hidden.deleteLater()
         assert qtutil.wait_parked(15)
+
+
+def test_a_host_may_delete_the_widget_while_nikshbridge_starts(tmp_path):
+    """In a process of its own: what a worker thread says to a widget Qt is deleting ended the whole host program."""
+    import subprocess
+    code = """
+import time, shiboken6
+from PySide6.QtWidgets import QApplication
+from nikshbridge import embed_qt
+app = QApplication([])
+def launch(parent, on_event=None, **options):
+    end = time.time() + 0.02
+    while time.time() < end:
+        on_event({"event": "log", "text": "x"})
+    raise embed_qt.NikShBridgeError("no")
+embed_qt.NikShBridgeProcess.launch = staticmethod(launch)
+for i in range(400):
+    host = embed_qt.NikShBridgeHost(autostart=False)
+    host.start()
+    time.sleep(0.0005 * (i % 12))
+    shiboken6.delete(host)
+    if i % 20 == 0:
+        app.processEvents()
+time.sleep(0.3)
+print("alive", flush=True)
+import os; os._exit(0)
+"""
+    done = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, NIKSHBRIDGE_HOME=str(tmp_path)), capture_output=True, text=True, timeout=120)
+    assert "alive" in done.stdout, done.stderr[-800:]

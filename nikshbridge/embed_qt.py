@@ -130,8 +130,31 @@ def _close(client: NikShBridgeProcess) -> None:
         pass
 
 
-def _widget_gone(lives: list, *_args) -> None:
+class _Teller:
+    """What the worker threads say to the widget, until it goes. A signal of a widget
+    Qt is deleting ends the whole program, with no error to catch: while one is on its
+    way the deletion waits, and after it nothing is said any more."""
+
+    def __init__(self, emit):
+        self._emit = emit
+        self._lock = threading.Lock()
+
+    def __call__(self, item) -> None:
+        with self._lock:
+            if self._emit is not None:
+                try:
+                    self._emit(item)
+                except (RuntimeError, TypeError):   # (gone another way)
+                    self._emit = None
+
+    def close(self) -> None:
+        with self._lock:
+            self._emit = None
+
+
+def _widget_gone(lives: list, teller: "_Teller", *_args) -> None:
     """The widget was deleted with NikShBridge still in it."""
+    teller.close()
     for life in lives:
         client = life.end()
         if client is not None and client.is_running and not client.asked_to_end:
@@ -212,7 +235,8 @@ class NikShBridgeHost(QtWidgets.QWidget):
         self._settle.setInterval(self.SETTLE_MS)
         self._settle.timeout.connect(self._apply_minimum)
         self._result.connect(self._on_result)
-        self.destroyed.connect(functools.partial(_widget_gone, self._lives))
+        self._tell = _Teller(self._result.emit)
+        self.destroyed.connect(functools.partial(_widget_gone, self._lives, self._tell))
         app = QtWidgets.QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._on_quit)
@@ -237,13 +261,10 @@ class NikShBridgeHost(QtWidgets.QWidget):
         life = self._life = _Life()
         self._lives.append(life)
         self._early = []
-        parent, emit, options = int(self.winId()), self._result.emit, self._options
+        parent, say, options = int(self.winId()), self._tell, self._options
 
         def tell(kind, value):
-            try:
-                emit((life, kind, value))
-            except (RuntimeError, TypeError):   # the widget has gone (PySide6: either)
-                pass
+            say((life, kind, value))
 
         def on_event(message):          # on the client's callback thread, in order
             tell("event", message)
