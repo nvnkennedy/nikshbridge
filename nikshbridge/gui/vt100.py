@@ -839,14 +839,16 @@ class Vt100Terminal(QWidget):
         self.update()
         event.accept()
 
-    def inputMethodQuery(self, query):  # noqa: N802 - Qt API
-        if query == Qt.ImCursorRectangle:
-            return QRect(self.screen.cursor.x * self.cw, (self.screen.cursor.y + self._view_offset) * self.ch, self.cw, self.ch)
-        if query == Qt.ImFont:
-            return self._font
-        if query == Qt.ImHints:
-            return int(Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase)
-        return super().inputMethodQuery(query)
+    def _answer_input_method(self, event) -> None:
+        """Windows (an input method) asks where the cursor is, as a terminal takes the keyboard. Answered here, in the event: as a value
+        handed back by inputMethodQuery(), a question left without an answer ended the whole program."""
+        cursor = self.screen.cursor
+        answers = ((Qt.ImEnabled, True), (Qt.ImHints, int((Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase).value)), (Qt.ImFont, self._font),
+                   (Qt.ImCursorRectangle, QRect(cursor.x * self.cw, (cursor.y + self._view_offset) * self.ch, self.cw, self.ch)))
+        for query, value in answers:
+            if event.queries() & query:
+                event.setValue(query, value)
+        event.accept()
 
     def wheelEvent(self, event):
         dy = event.angleDelta().y()
@@ -1120,6 +1122,9 @@ class Vt100Terminal(QWidget):
         # Accepting ShortcutOverride claims the key for keyPressEvent.
         if event.type() == QEvent.ShortcutOverride and self._claims(event):
             event.accept()
+            return True
+        if event.type() == QEvent.InputMethodQuery:
+            self._answer_input_method(event)
             return True
         return super().event(event)
 

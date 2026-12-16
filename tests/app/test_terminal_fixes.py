@@ -239,3 +239,42 @@ def test_where_the_output_is_cut_makes_no_difference(seed):
     one, other = screen(data, whole=True, cols=30, rows=8), screen(data, cols=30, rows=8)
     assert one.display == other.display and (one.cursor.x, one.cursor.y, one.in_alt_screen) == (other.cursor.x, other.cursor.y, other.in_alt_screen)
     assert [tuple(r) for r in one.history.top] == [tuple(r) for r in other.history.top]
+
+
+def test_a_question_of_the_input_method_is_answered(term):
+    from PySide6.QtCore import QEvent, QRect
+    from PySide6.QtGui import QInputMethodQueryEvent
+    assert "inputMethodQuery" not in vars(Vt100Terminal)                 # (a question it has no answer for ended the program)
+    asked = QInputMethodQueryEvent(Qt.ImQueryAll | Qt.ImQueryInput | Qt.ImEnabled)
+    assert asked.type() == QEvent.InputMethodQuery and QApplication.sendEvent(term, asked) and asked.isAccepted()
+    assert asked.value(Qt.ImEnabled) is True and isinstance(asked.value(Qt.ImCursorRectangle), QRect)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows' own input methods")
+def test_a_terminal_takes_the_keyboard_on_real_windows(tmp_path):
+    """On Windows itself, not on the tests' platform without windows: in a process of its own, out of sight."""
+    import subprocess
+    import sys
+    code = """
+import time
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget
+from nikshbridge.gui.vt100 import Vt100Terminal
+app = QApplication([])
+host = QWidget(); host.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint); host.setWindowOpacity(0.0)
+line = QVBoxLayout(host); field = QLineEdit(); term = Vt100Terminal(send_fn=lambda data: None); line.addWidget(field); line.addWidget(term)
+host.setGeometry(0, 0, 400, 300); host.show()
+for _ in range(5):
+    for widget in (field, term):
+        widget.setFocus()
+        app.inputMethod().update(Qt.ImQueryAll)
+        end = time.time() + 0.05
+        while time.time() < end: app.processEvents()
+from PySide6.QtGui import QInputMethodQueryEvent
+for query in Qt.InputMethodQuery:
+    app.sendEvent(term, QInputMethodQueryEvent(query))
+print("alive")
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="windows", NIKSHBRIDGE_HOME=str(tmp_path))
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, creationflags=0x08000000)
+    assert done.returncode == 0 and "alive" in done.stdout, done.stderr[-600:]
