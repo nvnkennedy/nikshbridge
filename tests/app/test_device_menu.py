@@ -133,8 +133,11 @@ def test_sharing_holds_the_sessions_and_says_what_became_of_it(window, monkeypat
     lines = []
     ok, _why = actions.share(False, lines.append)
     assert ok and calls == ["share"] and "kept out" in lines[-1]
-    assert window._devices.run_task(lambda: (True, ""), "The adb server restarts")
+    import threading
+    go_on = threading.Event()
+    assert window._devices.run_task(lambda: (go_on.wait(20), ""), "The adb server restarts")
     assert not window._devices.run_task(lambda: (True, ""), "twice")
+    go_on.set()
     wait(qapp, lambda: window._devices._starter is None, "the task does not end")
 
 
