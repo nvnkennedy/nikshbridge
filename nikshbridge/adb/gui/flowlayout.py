@@ -209,11 +209,13 @@ class ToolbarFlowLayout(FlowLayout):
 
     def _labelled(self, item):
         """The button of *item* that may show its icon alone, or None: one with
-        an icon and a label (its label stays its tooltip)."""
+        an icon and a label (its label stays its tooltip), unless it is to
+        keep its label whatever the room ("keepsLabel": it wraps instead)."""
         from PySide6.QtWidgets import QAbstractButton
 
         widget = item.widget()
-        if not isinstance(widget, QAbstractButton) or widget.icon().isNull():
+        if (not isinstance(widget, QAbstractButton) or widget.icon().isNull()
+                or widget.property("keepsLabel")):
             return None
         if self._is_tool(widget):
             if widget.property("flowStyle") is not None:

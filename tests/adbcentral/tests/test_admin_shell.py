@@ -149,3 +149,17 @@ def test_a_terminal_that_is_administrator_already_says_so(qapp, monkeypatch):
     assert not page.btn_admin.isEnabled() and "runs as administrator" in page.btn_admin.toolTip()
     page.close_panel()
     page.deleteLater()
+
+
+def test_the_button_keeps_its_word_and_costs_the_window_no_width(qapp, page):
+    """It wraps to the next row: the page needs no more width than without it."""
+    page.resize(300, 500)
+    page.show()
+    qapp.processEvents()
+    toolbar = page.btn_admin.parentWidget()
+    assert page.btn_admin.isVisible() and page.btn_admin.text() == "Admin"
+    assert toolbar.rect().contains(page.btn_admin.geometry())
+    with_it = toolbar.minimumSizeHint().width()
+    page.btn_admin.hide()
+    page._toolbar_row.invalidate()
+    assert with_it <= max(toolbar.minimumSizeHint().width(), page.btn_admin.sizeHint().width() + 20)

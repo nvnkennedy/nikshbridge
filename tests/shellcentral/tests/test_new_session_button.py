@@ -17,6 +17,8 @@ from shellcentral.gui import theme  # noqa: E402
 @pytest.fixture(params=["dark", "light", "inherit"])
 def slot(qapp, request):
     from shellcentral.gui import NikShBridgeWidget
+    left = qapp.styleSheet()                 # (a desktop window of an earlier test's)
+    qapp.setStyleSheet("")
     host = QWidget()
     column = QVBoxLayout(host)
     column.setContentsMargins(0, 0, 0, 0)
@@ -29,6 +31,7 @@ def slot(qapp, request):
     yield host
     host.shell.shutdown(wait=5)
     host.deleteLater()
+    qapp.setStyleSheet(left)
 
 
 def box(win):

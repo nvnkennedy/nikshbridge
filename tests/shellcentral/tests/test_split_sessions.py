@@ -469,7 +469,7 @@ def test_a_local_terminal_lends_its_terminal_page(window):
         assert {"Restart", "Ctrl-C", "Clear", "Save output"} <= set(_icons(pane))
         stand_in = layout.itemAt(1).widget()
         assert isinstance(stand_in, sv.LentPage)
-        assert pane.title.text() == "Local · Terminal"
+        assert pane.title.text() == f"{local.shell_name} · Terminal"
         window._close_split_tab(split)
         assert layout.itemAt(1).widget() is local.term_page
         assert layout.stretch(1) == 1 and not local.toolbar.isHidden()
