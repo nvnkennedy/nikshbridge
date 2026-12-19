@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
@@ -25,7 +26,9 @@ from adbcentral.exceptions import ScrcpyError
 @pytest.fixture
 def stand_in(monkeypatch):
     """``scrcpy`` is a Python child running the code given to the returned
-    function; what the listing started it with is in ``.commands``."""
+    function; what the listing started it with is in ``.commands``.  Only
+    adbcentral.scrcpy gets the stand-in: ``scrcpy.subprocess`` is the module
+    every other part of this process uses too."""
     real = subprocess.Popen
     commands = []
 
@@ -35,7 +38,10 @@ def stand_in(monkeypatch):
                 commands.append(list(cmd))
                 super().__init__([sys.executable, "-c", code], **kw)
 
-        monkeypatch.setattr(scrcpy.subprocess, "Popen", StandIn)
+        own = types.ModuleType("subprocess")
+        own.__dict__.update(vars(subprocess))
+        own.Popen = StandIn
+        monkeypatch.setattr(scrcpy, "subprocess", own)
 
     monkeypatch.setattr(scrcpy, "find_scrcpy", lambda path=None: "scrcpy")
     use.commands = commands
@@ -43,15 +49,32 @@ def stand_in(monkeypatch):
 
 
 def _alive(pid):
-    return pid in (proctree.snapshot() or {})
+    procs = proctree.snapshot()
+    assert procs, "the process list could not be read"  # (Linux reads it with ps)
+    return pid in procs
+
+
+def test_the_stand_in_is_scrcpys_alone(stand_in):
+    """Anything else the process starts runs what it asks for.  Linux lists
+    the processes with ps: run as the stand-in, every look left an "adb client"
+    behind, and the process list came back empty, so the test below could not
+    see whether the client had ended."""
+    stand_in("print('scrcpy stand-in')")
+    done = subprocess.run([sys.executable, "-c", "print('not scrcpy')"],
+                          capture_output=True, text=True, timeout=30)
+    assert done.stdout.strip() == "not scrcpy"
+    assert os.getpid() in (proctree.snapshot() or {})
 
 
 def test_the_timeout_holds_while_an_adb_client_keeps_the_output_open(stand_in, tmp_path):
     """The stand-in's child is scrcpy's adb client: it inherits the output and
-    outlives scrcpy unless it is ended with it."""
+    outlives scrcpy unless it is ended with it.  The stand-in starts slowly, as
+    Python does on a PC that is busy: with 2 s for the listing it was ended
+    before it had started its client and named it."""
     note = tmp_path / "client.pid"
     stand_in(
         "import subprocess, sys, time\n"
+        "time.sleep(3)\n"  # (a busy PC)
         "client = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
         f"open({str(note)!r}, 'w').write(str(client.pid))\n"
         "print('INFO: scrcpy-server: 1 file pushed', flush=True)\n"
@@ -61,8 +84,8 @@ def test_the_timeout_holds_while_an_adb_client_keeps_the_output_open(stand_in, t
     try:
         started = time.monotonic()
         with pytest.raises(ScrcpyError, match="timed out"):
-            scrcpy.list_displays("HU1", timeout=2.0)
-        assert time.monotonic() - started < 15  # before: when the client ended, a minute later
+            scrcpy.list_displays("HU1", timeout=10.0)
+        assert time.monotonic() - started < 30  # before: when the client ended, a minute later
         client = int(note.read_text())
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and _alive(client):
