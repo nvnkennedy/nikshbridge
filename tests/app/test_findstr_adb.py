@@ -26,7 +26,7 @@ def _shell(name):
     return found
 
 
-@pytest.mark.parametrize("name", ["dash", "bash", "mksh", "ksh"])
+@pytest.mark.parametrize("name", ["dash", "bash", "mksh"])      # (not ksh93, a Mac's ksh: it has no `local`; Android's shell is mksh)
 @pytest.mark.parametrize("typed, shown", [
     ("findstr trace-icc", ["trace-icc one"]),
     ("findstr /I trace-icc", ["trace-icc one", "TRACE-ICC two"]),
