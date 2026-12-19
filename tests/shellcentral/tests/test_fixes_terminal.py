@@ -793,8 +793,11 @@ class FakeLogHandler:
             if stop_event is not None and stop_event.is_set():
                 return
             yield line
-        if self.delay:
-            time.sleep(self.delay)
+        if self.delay:                   # (stopped, it ends as a real stream does: else run alone, its thread outlived the run)
+            if stop_event is not None:
+                stop_event.wait(self.delay)
+            else:
+                time.sleep(self.delay)
 
 
 def test_a_one_shot_log_command_parks_its_thread(qapp, monkeypatch):
