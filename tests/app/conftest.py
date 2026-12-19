@@ -93,3 +93,23 @@ def _pypi_is_not_asked(monkeypatch):
     """Nothing reaches the network: PyPI "does not answer" (the version note, Check for updates) unless a test gives its own answer."""
     from nikshbridge import update
     monkeypatch.setattr(update, "latest_or_why", lambda timeout=5.0: ("", "unreachable"))
+
+
+def parked_report():
+    """What the parked workers do, for a wait for them that failed (GitHub's Mac: one never ends, 19.12., cause not found):
+    each one's name, and the stack of every Python thread."""
+    import threading
+    import traceback
+    from nikshbridge.gui import qtutil
+    pages = sys.modules.get("nikshbridge.adb.gui.qtutil")
+    lines = []
+    for thread in [*qtutil._PARKED, *(pages._parked if pages is not None else ())]:
+        try:
+            lines.append(f"parked: {type(thread).__name__} {thread.objectName()!r} running={thread.isRunning()}")
+        except RuntimeError:
+            lines.append("parked: (its C++ object is gone)")
+    names = {t.ident: t.name for t in threading.enumerate()}
+    for ident, frame in sys._current_frames().items():
+        lines.append(f"--- thread {names.get(ident, ident)}")
+        lines.extend(line.rstrip() for line in traceback.format_stack(frame)[-10:])
+    return "\n".join(lines)

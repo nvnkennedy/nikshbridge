@@ -32,7 +32,8 @@ def window(qapp, device):  # noqa: F811
     made.deleteLater()
     spin(qapp, seconds=0.2)
     from nikshbridge.adb.gui import qtutil as adb_qtutil
-    assert qtutil.wait_parked(15) and adb_qtutil.wait_parked(15) is not False       # (as the program does at its end)
+    from conftest import parked_report
+    assert qtutil.wait_parked(15) and adb_qtutil.wait_parked(15) is not False, parked_report()   # (as the program does at its end)
 
 
 def rows(window, kind):
@@ -588,7 +589,8 @@ def test_the_windows_workers_are_kept_until_they_end(window, qapp):  # noqa: F81
     window.close()
     assert not qtutil.wait_parked(0.1)
     go_on.set()
-    assert qtutil.wait_parked(10) and not done
+    from conftest import parked_report
+    assert qtutil.wait_parked(10) and not done, parked_report()
 
 
 def test_a_quick_command_goes_to_a_prompt_only(window, qapp, monkeypatch):  # noqa: F811

@@ -701,7 +701,8 @@ def test_wifi_and_pairing(device):
 def test_no_thread_of_qt_is_left(qapp):
     """(the last one in this file: what a session started has ended)"""
     from nikshbridge.adb.gui import qtutil as adb_qtutil
-    assert qtutil.wait_parked(10) and adb_qtutil.wait_parked(10) and qtutil.wait_for_teardowns(10)
+    from conftest import parked_report
+    assert qtutil.wait_parked(10) and adb_qtutil.wait_parked(10) and qtutil.wait_for_teardowns(10), parked_report()
     assert QThread.currentThread().isRunning()
 
 
