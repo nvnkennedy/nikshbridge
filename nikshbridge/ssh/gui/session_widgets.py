@@ -461,6 +461,7 @@ class SshSessionWidget(StripPage):
         self._tabs = None                  # Tab completion (see tab_completion.py)
         self.term.on_reconnect = self._manual_reconnect   # Shift+R when disconnected
         self._connecting = True            # the first connect: until it is through or failed
+        self._early = b""                  # typed before the first shell is there: it goes to it then
         self._sync_reconnect()
         self._connect()
 
@@ -752,6 +753,10 @@ class SshSessionWidget(StripPage):
         # (before connected: what a host sends from that signal counts as typed,
         # and no setup line goes in after it)
         self._start_tab_completion(handler)
+        # what was typed before the first shell was there goes to it now
+        early, self._early = self._early, b""
+        if early and not was_reconnect:
+            self._send(early)
         # only now: a host that sends its first line from this signal (as
         # EMBEDDING.md shows) had it dropped while there was no writer yet
         self.connected.emit(True, f"{'Reconnected' if was_reconnect else 'Connected'} to {host}")
@@ -993,6 +998,7 @@ class SshSessionWidget(StripPage):
 
     def _on_fail(self, msg):
         self._connecting = False
+        self._early = b""                  # (never sent later to a shell that opens another time)
         self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
         self._sync_reconnect()
         self.status.setText("Connect failed")
@@ -1017,9 +1023,12 @@ class SshSessionWidget(StripPage):
 
     def _send(self, data: bytes):
         """Queue input for the shell; never blocks. Ctrl-C is an interrupt: what
-        is still queued (the rest of a paste) is dropped and it goes first."""
+        is still queued (the rest of a paste) is dropped and it goes first.
+        Before the first shell is there what is typed waits for it (Ctrl-C drops it)."""
         writer = self._writer
         if writer is None:
+            if self._connecting and not _TERMINAL_REPLY.fullmatch(data):
+                self._early = b"" if data == b"\x03" else (self._early + data)[:4096]
             return
         if not _TERMINAL_REPLY.fullmatch(data):
             self._ls_input_seen = True       # typed: the start line is not typed now
@@ -1239,6 +1248,8 @@ class SerialSessionWidget(StripPage):
         self._engine_log = _EngineLog(self.log, session.get("name", ""))
         self._write_gate = qtutil.SignalGate(self.log)   # the writer thread's errors
         self._writer = None            # sends keystrokes / pastes off the GUI thread
+        self._early = b""              # typed before the port first opened: it goes there then
+        self._never_open = True
 
         # its one page, Terminal, on the page bar at the left
         lay = QHBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(0)
@@ -1307,6 +1318,13 @@ class SerialSessionWidget(StripPage):
     def _ask_ssh_setup(self, host):
         self.ssh_setup_asked.emit(host, login_for(self._cfg, host))
 
+    def _send_early(self):
+        """The port is open: what was typed before it first opened goes there."""
+        first, self._never_open = self._never_open, False
+        early, self._early = self._early, b""
+        if first and early:
+            self._send(early)
+
     def _start_reader(self, read_fn):
         self.reader = ReaderThread(read_fn)
         # the port going away (unplugged, bridge ended, link dropped) used to
@@ -1353,6 +1371,7 @@ class SerialSessionWidget(StripPage):
                               on_error=self._on_write_error, chunk=512,
                               name="serial-input")
         self._start_reader(read_fn)
+        self._send_early()
         # only now: what a host sends from this signal reaches the port
         self.connected.emit(True, f"Serial {dev} open")
 
@@ -1484,6 +1503,7 @@ class SerialSessionWidget(StripPage):
         self._writer = Writer(_channel_writer(chan), on_error=self._on_write_error,
                               name="serial-bridge-input")
         self._start_reader(_channel_reader(chan))
+        self._send_early()
         # only now: what a host sends from this signal reaches the port
         self.connected.emit(True, f"Serial over SSH: {dev}")
         # match the remote PTY to our terminal so the conpty doesn't pad the
@@ -1518,6 +1538,7 @@ class SerialSessionWidget(StripPage):
     def _on_fail(self, msg):
         if self._closed:
             return
+        self._early, self._never_open = b"", False      # (never sent later, when it opens another time)
         from PySide6.QtWidgets import QMessageBox
         self.status.setText("Open failed")
         self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
@@ -1548,9 +1569,12 @@ class SerialSessionWidget(StripPage):
     def _send(self, data: bytes):
         """Native input (via_ssh -> raw SSH bridge channel; local -> the port),
         queued for the writer thread: never blocks. Ctrl-C drops what is still
-        queued and goes first."""
+        queued and goes first. Before the port first opened what is typed waits
+        for it (Ctrl-C drops it)."""
         writer = self._writer
         if writer is None:
+            if self._never_open and not _TERMINAL_REPLY.fullmatch(data):
+                self._early = b"" if data == b"\x03" else (self._early + data)[:4096]
             return
         if not _TERMINAL_REPLY.fullmatch(data):
             self.term.user_sent(data)

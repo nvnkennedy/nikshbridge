@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -1471,6 +1472,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "saved":
             self.session_list.setCurrentItem(item)
+            if self._asked_again(("saved", item.data(Qt.UserRole))):
+                self._keyboard_to_page()     # (Enter held down or pressed again: the one that opens)
+                return
             if item.data(ROLE_PINNED):       # (a click on it opened it already)
                 self._open_found("pinned", item.data(Qt.UserRole))
             else:
@@ -1483,6 +1487,14 @@ class MainWindow(QMainWindow):
             from .sessions_panel import ROLE_SHELL
             self._sessions_panel.shell_asked(item.data(ROLE_SHELL), False)
         # (a click opens a row of Connected or Recent: SessionsPanel._on_clicked)
+
+    def _asked_again(self, key) -> bool:
+        """The same row asked for again within 2 s (Enter held down or pressed
+        again, a double-click): it opens once. Each ask moves the 2 s on."""
+        from .sessions_panel import SessionsPanel
+        now = time.monotonic()
+        last, self._last_ask = getattr(self, "_last_ask", None), (key, now)
+        return last is not None and last[0] == key and now - last[1] < SessionsPanel.TWIN_S
 
     def _on_open_row(self, page):
         """An open session's row: its tab to the front (or the Split tab, while

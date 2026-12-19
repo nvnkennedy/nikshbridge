@@ -361,11 +361,16 @@ class SessionsPanel(QFrame):
     shells = ()                          # [(label, opens as administrator too)]
     _shell_last = ("", False, 0.0)
 
+    TWIN_S = 2.0                         # the same row asked for again within this: one session
+
     def shell_asked(self, label: str, admin: bool) -> None:
-        """One click opens it; a double-click is one click here."""
+        """One click opens it; a double-click is one click here, and so is the
+        same row asked for again within 2 s (Enter held down or pressed again:
+        one session). Each ask moves the 2 s on."""
         now = time.monotonic()
         last, self._shell_last = self._shell_last, (label, admin, now)
-        if last[0] != label or now - last[2] >= QApplication.doubleClickInterval() / 1000.0:
+        # (with or without the shield: a double-click on it is one ask, as administrator)
+        if last[0] != label or now - last[2] >= max(self.TWIN_S, QApplication.doubleClickInterval() / 1000.0):
             self.open_shell.emit(label, admin)
 
     _front = None

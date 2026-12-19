@@ -1,0 +1,133 @@
+"""Typing after a reconnect and right after opening (findings 17.12.: "after reconnect sometimes, the typing does not work";
+"typing come into view after opening immediately" = what is typed right after a session opens shows late or is lost).
+
+A reconnect asked for while the link still answers (Reconnect, Shift+R, a host's reconnect) drops the old reader; its late
+"closed" must not be taken for the new connection's end. Keys typed before the first shell is there go to it once it is."""
+
+import time
+
+import pytest
+
+from nikshbridge.ssh.gui.session_widgets import SshSessionWidget
+from test_worker_sessions import session, text_of  # noqa: F401  (the fixture)
+
+
+def _after_last(widget):
+    text = text_of(widget.term)
+    return text[text.rfind("[reconnected]"):]
+
+
+def _settle(gui, seconds):
+    end = time.monotonic() + seconds
+    gui(lambda: time.monotonic() >= end, seconds + 5)
+
+
+def test_a_reconnect_asked_while_the_link_answers_stays_connected_and_takes_typing(session, gui):
+    widget = session()
+    assert gui(lambda: "$" in text_of(widget.term))
+    for round_ in range(3):
+        widget._manual_reconnect()
+        assert gui(lambda: not widget._reconnecting and widget._writer is not None, 30), f"round {round_}: no reconnect"
+        _settle(gui, 1.5)            # (a late "closed" of the dropped reader comes within this)
+        text = text_of(widget.term)
+        after = text[text.rfind("[reconnected]"):]
+        assert not widget._reconnecting and "connection lost" not in after, f"round {round_}: {after[-300:]!r}"
+        widget._send(f"typed{round_}\r".encode())     # (the made-up server's shell echoes what it gets)
+        assert gui(lambda: f"typed{round_}" in _after_last(widget)), f"round {round_}: typing went nowhere"
+
+
+def test_a_dropped_link_comes_back_once_and_takes_typing(session, gui, ssh_server):
+    widget = session()
+    assert gui(lambda: "$" in text_of(widget.term))
+    ssh_server.transports[0].close()                 # the link goes away under the shell
+    assert gui(lambda: "[reconnected]" in text_of(widget.term), 40)
+    _settle(gui, 1.5)
+    text = text_of(widget.term)
+    assert text.count("[reconnected]") == 1 and "connection lost" not in text[text.rfind("[reconnected]"):]
+    widget._send(b"after\r")
+    assert gui(lambda: "after" in _after_last(widget))
+
+
+def test_keys_typed_before_the_first_shell_reach_it(gui, ssh_session):
+    widget = SshSessionWidget(ssh_session, "good", "")
+    widget.resize(900, 600)
+    widget.show()
+    try:
+        widget._send(b"early\r")                     # (at once: nothing is connected yet)
+        assert gui(lambda: "early" in text_of(widget.term), 30), text_of(widget.term)[-300:]
+    finally:
+        worker = widget.handler.worker if widget.handler is not None else None
+        widget.close_session()
+        if worker is not None:
+            gui(lambda: not worker.alive)
+        widget.deleteLater()
+
+
+def test_ctrl_c_before_the_first_shell_drops_what_was_typed_ahead(gui, ssh_session):
+    widget = SshSessionWidget(ssh_session, "good", "")
+    widget.resize(900, 600)
+    widget.show()
+    try:
+        widget._send(b"never\r")
+        widget._send(b"\x03")
+        assert gui(lambda: widget._writer is not None and "$" in text_of(widget.term), 30)
+        _settle(gui, 1.0)
+        assert "never" not in text_of(widget.term)
+    finally:
+        worker = widget.handler.worker if widget.handler is not None else None
+        widget.close_session()
+        if worker is not None:
+            gui(lambda: not worker.alive)
+        widget.deleteLater()
+
+
+def _serial_not_open_yet(monkeypatch):
+    from PySide6.QtCore import QThread
+    from nikshbridge.ssh.gui import session_widgets as sw
+
+    class NoOpen(QThread):
+        ok = sw._SerialConnectThread.ok
+        fail = sw._SerialConnectThread.fail
+
+        def __init__(self, *args):
+            super().__init__()
+
+        def start(self):
+            pass
+    monkeypatch.setattr(sw, "_SerialConnectThread", NoOpen)
+    return sw.SerialSessionWidget({"name": "s", "device": "COM9", "baud": 115200})
+
+
+class _Port:
+    def __init__(self):
+        self.written = bytearray()
+
+    def write_bytes(self, data, safe=None):
+        self.written += data
+        return len(data)
+
+    def read_available(self):
+        time.sleep(0.02)
+        return b""
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("ctrl_c", [False, True])
+def test_keys_typed_before_a_serial_port_opens_reach_it(gui, monkeypatch, ctrl_c):
+    from nikshbridge.gui import qtutil
+    widget = _serial_not_open_yet(monkeypatch)
+    try:
+        widget._send(b"ver\r")                       # (the port is not open yet)
+        if ctrl_c:
+            widget._send(b"\x03")
+        port = _Port()
+        widget._on_open_local(port)
+        assert gui(lambda: bytes(port.written) == (b"" if ctrl_c else b"ver\r"), 3) or not ctrl_c, bytes(port.written)
+        _settle(gui, 0.3)
+        assert bytes(port.written) == (b"" if ctrl_c else b"ver\r")
+    finally:
+        widget.close_session()
+        qtutil.wait_for_teardowns(5)
+        widget.deleteLater()
