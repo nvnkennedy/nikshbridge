@@ -210,6 +210,21 @@ class _NoNative:
     def in_front(self, own, host):
         return False                     # (cannot tell: the keyboard stays where it is)
 
+    def root(self, handle):
+        return 0
+
+    def raise_above(self, handle):
+        pass
+
+    def watch_foreground(self, callback):
+        pass
+
+    def foreground(self):
+        return 0
+
+    def is_above(self, upper, lower):
+        return False
+
     def quiet_parent(self, own):
         pass
 
@@ -322,6 +337,41 @@ class _Win32:
 
     def owner(self, own):
         return self._u.GetWindow(own, 4) or 0                # GW_OWNER
+
+    def raise_above(self, handle):
+        """*handle* (a window of ours) to the top of the windows that are not
+        topmost, without taking the keyboard or the front."""
+        flags = 0x0001 | 0x0002 | 0x0010                     # NOSIZE | NOMOVE | NOACTIVATE
+        self._u.SetWindowPos(handle, None, 0, 0, 0, 0, flags)    # (None: HWND_TOP)
+
+    def is_above(self, upper, lower):
+        """Whether top-level window *upper* is above *lower* in the z-order."""
+        above, steps = lower, 0
+        while above and steps < 2000:
+            above = self._u.GetWindow(above, 3)              # GW_HWNDPREV
+            if above == upper:
+                return True
+            steps += 1
+        return False
+
+    def watch_foreground(self, callback):
+        """*callback(window)* each time a window of another program comes to the
+        front (a message to this thread; that program is asked nothing)."""
+        from ctypes import wintypes
+        ct = self._ct
+        kind = ct.WINFUNCTYPE(None, ct.c_void_p, wintypes.DWORD, wintypes.HWND, wintypes.LONG,
+                              wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
+
+        def heard(_hook, _event, window, what, _child, _thread, _time):
+            if window and what == 0:                         # OBJID_WINDOW
+                callback(int(window))
+        function = kind(heard)
+        hook = self._u.SetWinEventHook
+        hook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, kind, wintypes.DWORD,
+                         wintypes.DWORD, wintypes.DWORD]
+        hook.restype = ct.c_void_p
+        # EVENT_SYSTEM_FOREGROUND, all processes but this one (OUTOFCONTEXT | SKIPOWNPROCESS)
+        self._foreground_hook = (hook(0x0003, 0x0003, None, function, 0, 0, 0x0002), function)
 
     def process(self, handle):
         pid = self._dword()
@@ -517,6 +567,48 @@ class NativeParent(QObject):
         self._tick()
         widget.show()
         self._timer.start(_FOLLOW_MS)
+        # a click on the host put our dialogs behind its window
+        self._native.watch_foreground(self._host_in_front)
+
+    def _open_dialogs(self):
+        """Our visible dialogs (not our window in the host)."""
+        found = []
+        for widget in QApplication.topLevelWidgets():
+            try:
+                if (widget is not self.widget and widget.isVisible()
+                        and (widget.windowFlags() & Qt.WindowType_Mask) == Qt.Dialog):
+                    found.append(int(widget.winId()))
+            except RuntimeError:         # (a window being deleted)
+                continue
+        return found
+
+    def _keep_dialogs_above(self):
+        """A click on the host's window while it was already the one in front
+        moves it up with no event of its own: while the host (or we) is in front,
+        an open dialog of ours that it covers goes above it again."""
+        dialogs = self._open_dialogs()
+        if not dialogs:
+            return
+        host_root = self._native.root(self.handle)
+        front = self._native.foreground()
+        if not host_root or (self._native.root(front) != host_root and front not in dialogs):
+            return
+        for dialog in dialogs:
+            if self._native.is_above(host_root, dialog):
+                self._native.raise_above(dialog)
+
+    def _host_in_front(self, front):
+        """The host's window came to the front: our open dialogs go above it again
+        (without the keyboard), as a dialog of the host's own would stay. Owning
+        them from the host's window did not keep them there, and makes the host
+        wait for this program when it comes to the front."""
+        if self._gone or not front:
+            return
+        host_root = self._native.root(self.handle)
+        if not host_root or self._native.root(front) != host_root:
+            return
+        for dialog in self._open_dialogs():
+            self._native.raise_above(dialog)
 
     @property
     def own(self) -> int:
@@ -533,6 +625,7 @@ class NativeParent(QObject):
             self._timer.stop()
             self.gone.emit()
             return
+        self._keep_dialogs_above()
         if self._manual is not None:
             x, y, width, height = self._manual
         elif self.follow:

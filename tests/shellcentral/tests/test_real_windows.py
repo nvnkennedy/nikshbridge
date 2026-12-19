@@ -71,8 +71,7 @@ def test_a_host_window(tmp_path, hosting, scale):
     assert None not in seen["resize_s"] + seen["move_s"], seen
     assert seen["in_front"] and seen["host_kept_focus"] is True, seen
     assert seen["enter_opens"] == 1, seen          # Enter after a host's open: no second
-    # (NikShBridge's dialogs behind the host after a click on it, child hosting: not
-    # solved, measured only - see dialog_in_front_after_host_click)
+    assert seen["dialog_in_front_after_host_click"] is True, seen   # (above the host's window)
     relation = seen["relation"]
     assert relation["child"] is (hosting == "child")
     if hosting == "owned":

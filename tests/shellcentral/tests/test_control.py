@@ -751,3 +751,49 @@ def test_each_open_request_of_the_client_lets_shell_central_to_the_front(monkeyp
     client.open_local_terminal(focus=False)
     assert len(allowed) == 5 and sent[-1] == ("open_local_terminal", {"focus": False})
 
+
+
+def test_the_hosts_window_in_front_raises_our_open_dialogs(qapp):
+    """Child hosting: a click on the host put NikShBridge's dialog behind the
+    host's window (real windows). When the host's window comes to the front, our
+    visible dialogs are raised above it, without taking the keyboard; another
+    program in front, a hidden dialog or our window in the host: nothing."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QDialog, QWidget
+    from shellcentral.gui import control
+    raised = []
+
+    class Native:
+        def root(self, handle):
+            return {500: 77, 501: 77, 900: 99}.get(handle, handle)
+
+        def raise_above(self, handle):
+            raised.append(handle)
+
+    inside, shown, hidden = QWidget(), QDialog(), QDialog()
+    for widget in (inside, shown, hidden):
+        widget.winId()
+    shown.show()
+    try:
+        stub = SimpleNamespace(_gone=False, widget=inside, handle=500, _native=Native())
+        stub._open_dialogs = lambda: control.NativeParent._open_dialogs(stub)
+        control.NativeParent._host_in_front(stub, 501)          # the host's window
+        assert raised == [int(shown.winId())]
+        control.NativeParent._host_in_front(stub, 900)          # another program
+        assert raised == [int(shown.winId())]
+        # the host already in front, clicked: no event; the follow tick sees it above
+        front, above = [501], [True]
+        stub._native.foreground = lambda: front[0]
+        stub._native.is_above = lambda upper, lower: above[0]
+        control.NativeParent._keep_dialogs_above(stub)
+        assert raised == [int(shown.winId())] * 2
+        above[0] = False                                        # the dialog is on top
+        control.NativeParent._keep_dialogs_above(stub)
+        front[0] = 900                                          # another program in front
+        above[0] = True
+        control.NativeParent._keep_dialogs_above(stub)
+        assert raised == [int(shown.winId())] * 2
+    finally:
+        for widget in (inside, shown, hidden):
+            widget.close()
+            widget.deleteLater()
