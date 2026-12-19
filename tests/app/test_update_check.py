@@ -9,6 +9,8 @@ import pytest
 
 from nikshbridge import update
 
+_ASK = update.latest_or_why              # (the real one: the conftest makes PyPI "not answer" for every other test)
+
 
 def _reply(payload):
     class Reply(io.BytesIO):
@@ -22,21 +24,21 @@ def _reply(payload):
 
 def test_pypi_answers_its_version(monkeypatch):
     monkeypatch.setattr(update.urllib.request, "urlopen", lambda *a, **k: _reply({"info": {"version": "1.0.1"}}))
-    assert update.latest_or_why() == ("1.0.1", "")
+    assert _ASK() == ("1.0.1", "")
 
 
 def test_not_on_pypi_is_not_a_network_fault(monkeypatch):
     def missing(*_a, **_k):
         raise urllib.error.HTTPError(update.PYPI_JSON, 404, "Not Found", {}, None)
     monkeypatch.setattr(update.urllib.request, "urlopen", missing)
-    assert update.latest_or_why() == ("", "not_listed")
+    assert _ASK() == ("", "not_listed")
 
 
 def test_no_network_is_said_so(monkeypatch):
     def away(*_a, **_k):
         raise urllib.error.URLError("no route")
     monkeypatch.setattr(update.urllib.request, "urlopen", away)
-    assert update.latest_or_why() == ("", "unreachable")
+    assert _ASK() == ("", "unreachable")
 
 
 @pytest.mark.parametrize("why, words", [("not_listed", "not on PyPI yet"), ("unreachable", "Couldn't reach PyPI")])

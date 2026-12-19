@@ -56,6 +56,9 @@ DEFAULTS = {
     "local_browser_dir": "",
     "open_docs_first_run": False,
     "make_shortcut_first_run": True,
+    "update_note": True,            # at the start, once a day: a quiet note when a newer NikShBridge is out (never in a host)
+    "update_note_asked_at": 0,      # when PyPI was last asked for it (time.time())
+    "update_note_hidden_for": "",   # the version whose note was closed with x
     # shared jump host (the RDP/Windows machine) — entered once in Settings and
     # reused by every session that uses "Via jump host". Password -> OS vault.
     "jump_host": "",

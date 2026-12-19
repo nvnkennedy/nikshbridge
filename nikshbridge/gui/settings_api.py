@@ -26,7 +26,7 @@ SCHEMA_VERSION = 1
 
 # settings.DEFAULTS keys that are not settings a user chooses: what the window
 # remembers by itself. Every other key is in the schema (a test checks).
-NOT_SETTINGS = ("local_browser_dir",)
+NOT_SETTINGS = ("local_browser_dir", "update_note_asked_at", "update_note_hidden_for")
 
 _TYPES = ("bool", "int", "float", "text", "choice", "file", "folder", "font", "secret",
           "list", "choices")
@@ -166,6 +166,8 @@ def _sections():
              _field("make_shortcut_first_run",
                     "Keep the Desktop and Start-menu shortcuts", "bool",
                     "", applies="next_start", scope="host"),
+             _field("update_note", "Say when a newer NikShBridge is out", "bool",
+                    "At the start, at most once a day, a quiet note in the status bar", applies="next_start", scope="host"),
          ]},
     ] + _of_the_parts()
 

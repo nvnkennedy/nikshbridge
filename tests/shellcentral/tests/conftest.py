@@ -158,3 +158,10 @@ def _openssh_is_there(monkeypatch, tmp_path_factory):
     """Nothing is fetched from the network: Microsoft's files count as there (tests/app/test_openssh.py tests the fetching)."""
     from nikshbridge.ssh import openssh
     monkeypatch.setattr(openssh, "missing", list)
+
+
+@pytest.fixture(autouse=True)
+def _pypi_is_not_asked(monkeypatch):
+    """Nothing reaches the network: PyPI "does not answer" (the version note, Check for updates) unless a test gives its own answer."""
+    from nikshbridge import update
+    monkeypatch.setattr(update, "latest_or_why", lambda timeout=5.0: ("", "unreachable"))

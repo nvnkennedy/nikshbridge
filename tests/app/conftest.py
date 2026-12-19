@@ -88,3 +88,10 @@ def _close_question_answered(monkeypatch):
     except ImportError:
         return
     monkeypatch.setattr(main_window, "_ask", lambda box, close: True)
+
+
+@pytest.fixture(autouse=True)
+def _pypi_is_not_asked(monkeypatch):
+    """Nothing reaches the network: PyPI "does not answer" (the version note, Check for updates) unless a test gives its own answer."""
+    from nikshbridge import update
+    monkeypatch.setattr(update, "latest_or_why", lambda timeout=5.0: ("", "unreachable"))

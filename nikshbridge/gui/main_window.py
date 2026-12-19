@@ -2055,6 +2055,10 @@ class MainWindow(QMainWindow):
         self._summary.clicked.connect(lambda: self._sessions_by_key(True))
         for chip in (self._adb_chip, *self._chips()):
             bar.addPermanentWidget(chip)
+        if not self.embedded:            # (a host updates its tools: no note there)
+            from .version_note import VersionNote
+            self._version_note = VersionNote(self)
+            bar.addPermanentWidget(self._version_note)
 
     def _chips(self):
         adb = getattr(self, "_adb_chip", None)
@@ -3190,6 +3194,9 @@ class MainWindow(QMainWindow):
         # and the taskbar otherwise falls back to the python feather).
         if not getattr(self, "_taskbar_icon_set", False):
             self._taskbar_icon_set = True
+            note = getattr(self, "_version_note", None)
+            if note is not None:         # (a moment after the start: the window is there first)
+                qtutil.single_shot(3000, self, note.start)
             try:
                 self._apply_app_icon()       # current theme's icon variant
             except Exception:
@@ -3230,6 +3237,9 @@ class MainWindow(QMainWindow):
         waiting, and the application keeps running. Safe to call twice. What was
         asked before and comes after (a click queued for later) opens nothing."""
         self._is_shut = True
+        note = getattr(self, "_version_note", None)
+        if note is not None:
+            note.close_jobs()
         pauser = getattr(self, "_adb_pause", None)
         if pauser is not None:
             pauser.close()               # (the gate opens: nothing stays paused after the window)

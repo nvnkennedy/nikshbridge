@@ -572,6 +572,8 @@ def test_closing_the_window_during_an_update_check_does_not_abort(qapp, monkeypa
     from shellcentral.gui.main_window import MainWindow
     release = threading.Event()
     monkeypatch.setattr(update, "latest_version", lambda: release.wait(20) and "0.0.1")
+    # (NikShBridge's check asks latest_or_why, to tell "not on PyPI yet" from "no answer")
+    monkeypatch.setattr(update, "latest_or_why", lambda timeout=5.0: (release.wait(20) and "0.0.1", ""))
     win = MainWindow()
     win.check_updates()
     thread = win._update_thread
