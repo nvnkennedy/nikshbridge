@@ -82,7 +82,7 @@ def _until(done, seconds=10):
     return done()
 
 
-def test_a_unit_that_is_off_is_not_asked_by_adb_and_is_back_at_once(qapp):
+def test_a_unit_that_is_off_is_not_asked_by_adb_and_is_back_at_once(qapp):  # noqa: F811
     unit = _Unit()
     waiting = _thread(unit)
     waiting.start()
@@ -96,7 +96,7 @@ def test_a_unit_that_is_off_is_not_asked_by_adb_and_is_back_at_once(qapp):
     unit.off()
 
 
-def test_a_connection_adb_still_holds_is_dropped_first(qapp):
+def test_a_connection_adb_still_holds_is_dropped_first(qapp):  # noqa: F811
     unit = _Unit()
     unit.stale = True
     unit.on()
@@ -108,7 +108,7 @@ def test_a_connection_adb_still_holds_is_dropped_first(qapp):
     unit.off()
 
 
-def test_the_wait_has_no_end_and_says_once_that_it_is_long(qapp):
+def test_the_wait_has_no_end_and_says_once_that_it_is_long(qapp):  # noqa: F811
     unit = _Unit()
     waiting = _thread(unit, timeout=0.2)
     waiting.start()
@@ -121,7 +121,7 @@ def test_the_wait_has_no_end_and_says_once_that_it_is_long(qapp):
     unit.off()
 
 
-def test_asked_to_it_tries_at_once_and_ends_when_cancelled(qapp):
+def test_asked_to_it_tries_at_once_and_ends_when_cancelled(qapp):  # noqa: F811
     unit = _Unit()
     waiting = _thread(unit, poll_interval=30)
     waiting.start()
@@ -140,7 +140,7 @@ def test_asked_to_it_tries_at_once_and_ends_when_cancelled(qapp):
 
 
 # ---- the session around it ----
-def _gone(qapp, opened, device):
+def _gone(qapp, opened, device):  # noqa: F811
     tab = opened().ready()
     device.unplug()
     tab.says("connection lost")
@@ -151,7 +151,7 @@ def _gone(qapp, opened, device):
     return tab, asked
 
 
-def test_shift_r_in_the_terminal_asks_at_once_while_the_session_waits(qapp, opened, device):
+def test_shift_r_in_the_terminal_asks_at_once_while_the_session_waits(qapp, opened, device):  # noqa: F811
     tab, asked = _gone(qapp, opened, device)
     QTest.keyClick(tab.page.term, Qt.Key_R, Qt.ShiftModifier)
     wait(qapp, lambda: asked == [1], f"Shift+R did not ask: {tab.lines}")
@@ -160,7 +160,7 @@ def test_shift_r_in_the_terminal_asks_at_once_while_the_session_waits(qapp, open
     wait(qapp, lambda: tab.links[-1][0] is True, tab.lines, 40)
 
 
-def test_shift_r_from_elsewhere_in_the_session_asks_too(qapp, opened, device):
+def test_shift_r_from_elsewhere_in_the_session_asks_too(qapp, opened, device):  # noqa: F811
     tab, asked = _gone(qapp, opened, device)
     button = tab.page.page_bar.reboot_button
     button.setFocus()
@@ -170,7 +170,7 @@ def test_shift_r_from_elsewhere_in_the_session_asks_too(qapp, opened, device):
     wait(qapp, lambda: tab.links[-1][0] is True, tab.lines, 40)
 
 
-def test_a_long_wait_offers_reconnect_and_goes_on(qapp, opened, device):
+def test_a_long_wait_offers_reconnect_and_goes_on(qapp, opened, device):  # noqa: F811
     tab, asked = _gone(qapp, opened, device)
     tab.page._rc.long.emit()             # (as after 180 s)
     wait(qapp, lambda: "Still waiting" in tab.page.status.text(), tab.page.status.text())
@@ -182,7 +182,7 @@ def test_a_long_wait_offers_reconnect_and_goes_on(qapp, opened, device):
     tab.ready()
 
 
-def test_an_unplugged_device_is_asked_soon_a_rebooting_one_after_a_moment(qapp, opened, device, monkeypatch):
+def test_an_unplugged_device_is_asked_soon_a_rebooting_one_after_a_moment(qapp, opened, device, monkeypatch):  # noqa: F811
     made = []
     real = dt._ReconnectThread.__init__
 
@@ -203,7 +203,7 @@ def test_an_unplugged_device_is_asked_soon_a_rebooting_one_after_a_moment(qapp, 
     assert made[-1]["initial_delay"] == 3.0
 
 
-def test_a_capital_r_typed_at_a_live_prompt_is_a_letter(qapp, opened, device):
+def test_a_capital_r_typed_at_a_live_prompt_is_a_letter(qapp, opened, device):  # noqa: F811
     tab = opened().ready()
     tab.type("echo one\r")
     tab.says("\none")

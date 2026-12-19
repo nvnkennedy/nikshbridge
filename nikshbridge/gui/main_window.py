@@ -3196,9 +3196,21 @@ class MainWindow(QMainWindow):
         if retry is not None:
             retry.stop()
 
+    def adb_pause(self):
+        """The pause of the ADB part for a host program (adb.gui.host_pause), made at the first ask."""
+        pauser = getattr(self, "_adb_pause", None)
+        if pauser is None:
+            from ..adb.gui.host_pause import AdbPause
+            pauser = self._adb_pause = AdbPause(self, watch_of=lambda: getattr(self, "_devices", None),
+                                                log=self.log_panel.append)
+        return pauser
+
     def shut_down(self):
         """Close every session and stop all background work: no questions, no
         waiting, and the application keeps running. Safe to call twice."""
+        pauser = getattr(self, "_adb_pause", None)
+        if pauser is not None:
+            pauser.close()               # (the gate opens: nothing stays paused after the window)
         for w in self._all_sessions():
             self._close_session_widget(w)
         for split in self._split_tabs():     # (one that held no session's page)

@@ -332,6 +332,19 @@ class EmbeddedSession(QObject):
 # ---- a session as the window and sessions.json describe it ----
 # One function per way to open one; save_session() writes what they return, so a
 # saved session opens exactly as the same call without saving would.
+def _give_labels(page, labels: dict) -> None:
+    """An open session gets the parts of its name a host gave (labels.LABELS); its tab's hover follows."""
+    given = {key: value for key, value in labels.items() if value}
+    described = getattr(page, "session", None)
+    if not given or not isinstance(described, dict):
+        return
+    described.update(given)
+    window = page.window() if hasattr(page, "window") else None
+    sync = getattr(window, "_sync_pin_buttons", None)
+    if callable(sync):
+        sync()                           # (the tab's hover: the unit, where it goes, when it opened)
+
+
 def _with_labels(description: dict, labels: dict) -> dict:
     """*description* with the parts of its name a host gave (labels.LABELS)."""
     description.update({key: value for key, value in labels.items() if value})
@@ -550,17 +563,23 @@ class NikShBridgeWidget(QWidget):
                                               first_page=first_page, name=name, quick_commands=quick_commands,
                                               console=console, link=link, project=project, hu=hu))
 
-    def open_saved(self, name: str) -> Optional[EmbeddedSession]:
+    def open_saved(self, name: str, *, console: Optional[str] = None, link: Optional[str] = None,
+                   project: Optional[str] = None, hu: Optional[str] = None) -> Optional[EmbeddedSession]:
         """Open a session saved in NikShBridge, with its stored passwords. ``KeyError``
         if there is none by that name; ``None`` if the user declined to take over
         a serial port that is already open. With Settings › Defaults › "A saved
         session that is open" set to go to it, a session of that name already
-        open comes to the front and is returned (nothing new opens)."""
+        open comes to the front and is returned (nothing new opens). *console*,
+        *link*, *project* and *hu* are the parts of its name (labels.py) for this
+        open session: its hover and a saved log's name; the saved one is not changed."""
         self._require_running()
         self._reload_saved()
         if not self._win.store.exists(name):
             raise KeyError(name)
-        return self._sessions.get(self._win.open_session_named(name))
+        page = self._win.open_session_named(name)
+        if page is not None:
+            _give_labels(page, dict(console=console, link=link, project=project, hu=hu))
+        return self._sessions.get(page)
 
     def _reload_saved(self) -> None:
         """Re-read sessions.json if it changed: the desktop app or another widget

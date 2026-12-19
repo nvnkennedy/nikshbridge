@@ -526,6 +526,16 @@ class NikShBridgeProcess:
         return self.call("open_serial_over_ssh", device=device, host=host,
                          **self._opening(options))["session"]
 
+    def pause(self, reason: str = "", timeout_s: float = 600.0) -> dict:
+        """The ADB part lets go of adb and scrcpy until :meth:`resume` (a flash, an update of their files); SSH and serial sessions go
+        on. Returns once it is so, ``{"paused", "reason", "timeout_s", "server", "running"}`` (up to about two minutes); raises
+        NikShBridgeError with the reason when it could not ("refused: a recording runs on …")."""
+        return self.call("pause", reason=reason, timeout_s=timeout_s, timeout=150.0)
+
+    def resume(self) -> dict:
+        """End :meth:`pause`: ``{"paused": False, "server", "error"}``; fine without a pause."""
+        return self.call("resume", timeout=90.0)
+
     def open_device(self, serial: str = "", **options) -> str:
         """Open a phone or head unit over ADB; options as NikShBridgeWidget.open_device (host, port, first_page, …)."""
         return self.call("open_device", serial=serial, **self._opening(options))["session"]

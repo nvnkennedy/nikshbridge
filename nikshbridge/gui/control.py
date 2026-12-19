@@ -71,7 +71,7 @@ FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessio
             "rename_session", "ui", "min_size", "menus", "waiting_for_user",
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
             "toasts", "devices", "pages", "screens", "busy", "open_focus", "open_twin",
-            "session_labels")
+            "session_labels", "adb_pause")
 _END_LIMIT = 15.0               # s the way out may take on top of the host's wait
 _SAVE_LIMIT = 600.0             # s a recording may take to be saved on top of that
 _saving = threading.Event()      # ... while one is
@@ -1236,6 +1236,9 @@ class ControlBridge(QObject):
         row = next((r for r in self.widget.main_window.session_rows()
                     if r["page"] is session.widget), None)
         more = {"address": row["address"], "busy": row["busy"]} if row else {}
+        # what it connects to, for a host's own questions (its close dialog, a port it frees, a reconnect): no secret
+        more.update({key: described[key] for key in ("host", "port", "user", "device", "baud", "via_ssh", "server_host")
+                     if described.get(key) not in (None, "")})
         facts = dict({"session": sid, "name": session.name, "kind": session.kind,
                       "state": session.state}, **labels_mod.of(described), **more)
         return dict(facts, serial=session.serial) if session.kind == "adb" else facts
@@ -1353,16 +1356,18 @@ class ControlBridge(QObject):
         return self._open(self.widget.open_device, options.pop("serial") or "",
                           how=_how(focus, twin), **options)
 
-    def cmd_open_saved(self, rid, name, focus=True, twin=False):
+    def cmd_open_saved(self, rid, name, focus=True, twin=False, console=None, link=None, project=None, hu=None):
         if name not in self.widget.saved_session_names():
             raise ProtocolError(f"no saved session named {name!r}")
+        parts = _open_args({key: value for key, value in dict(console=console, link=link, project=project, hu=hu).items()
+                            if value is not None})
         # Settings › "A saved session that is open": go to it. The answer is
         # that session's own id; it comes to the front, and nothing new opens.
         sid = self._open_session_to_go_to(name)
         if sid is not None:
-            self._later(self.widget.open_saved, name)
+            self._later(lambda: self.widget.open_saved(name, **parts))
             return {"session": sid}
-        return self._open(self.widget.open_saved, name, how=_how(focus, twin))
+        return self._open(self.widget.open_saved, name, how=_how(focus, twin), **parts)
 
     def _open_session_to_go_to(self, name):
         page = self.widget.main_window.open_page_to_go_to(name)
@@ -1808,6 +1813,42 @@ class ControlBridge(QObject):
                              "unsaved_editors": editors} if detail else fine)
         self._later(run, on_skip=shut_down)
         return _LATER
+
+    def cmd_pause(self, rid, reason="", timeout_s=600):
+        """The ADB part lets go of adb and scrcpy until ``resume`` (a flash, an update of their files); SSH and serial sessions go on.
+        Answered once it is so: ``{"paused", "reason", "timeout_s", "server", "running"}``; an error says why it could not ("refused:
+        a recording runs on …"), and then everything goes on as before. A pause nobody ends ends by itself after *timeout_s*."""
+        if not isinstance(reason, str):
+            raise ProtocolError(f"reason must be a string, not {_shown(reason)}")
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)):
+            raise ProtocolError(f"timeout_s must be a number of seconds, not {_shown(timeout_s)}")
+        pauser = self._pauser()
+
+        def run():
+            pauser.pause(reason, timeout_s, lambda answer: self.reply(rid, answer),
+                         lambda why: self.reply(rid, error=ProtocolError(why)))
+        self._later(run, on_skip=lambda: self.reply(rid, error=ProtocolError("pause: NikShBridge has shut down")))
+        return _LATER
+
+    def cmd_resume(self, rid):
+        """End a ``pause``: the adb server starts, the ADB sessions and the device list come back. ``{"paused": false, "server",
+        "error"}``; fine without a pause."""
+        pauser = self._pauser()
+
+        def run():
+            pauser.resume(lambda answer: self.reply(rid, answer), why="the host asked")
+        self._later(run, on_skip=lambda: self.reply(rid, error=ProtocolError("resume: NikShBridge has shut down")))
+        return _LATER
+
+    def _pauser(self):
+        from .. import kinds
+        if "adb" not in kinds.parts_on():
+            raise ProtocolError("the ADB part is switched off (the setting \"parts\")")
+        pauser = self.widget.main_window.adb_pause()
+        if not getattr(pauser, "_heard_by_host", False):
+            pauser._heard_by_host = True
+            pauser.told.connect(lambda event, facts: self.send_event(event, **facts))
+        return pauser
 
     def cmd_shutdown(self, rid, wait=_QUIT_WAIT):
         self._later(self.finish, _wait(wait))

@@ -210,7 +210,9 @@ def test_an_ssh_session_over_the_channel(bridge, ssh_server):
                                                "name": "loop", "kind": "ssh",
                                                "state": "connecting",
                                                "address": f"u@127.0.0.1:{ssh_server.port}",
-                                               "busy": []}
+                                               "busy": [],
+                                               # NikShBridge's own, for a host's rows: what it connects to
+                                               "host": "127.0.0.1", "port": ssh_server.port, "user": "u"}
     rid = bridge.request("send_line", session=sid, text="too early")
     assert "connecting" in out.reply(rid)["error"]
     assert wait_until(lambda: out.events("session_connected"))

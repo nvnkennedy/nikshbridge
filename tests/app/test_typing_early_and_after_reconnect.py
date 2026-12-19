@@ -25,7 +25,7 @@ def _settle(gui, seconds):
     gui(lambda: time.monotonic() >= end, seconds + 5)
 
 
-def test_a_reconnect_asked_while_the_link_answers_stays_connected_and_takes_typing(session, gui):
+def test_a_reconnect_asked_while_the_link_answers_stays_connected_and_takes_typing(session, gui):  # noqa: F811
     widget = session()
     assert gui(lambda: "$" in text_of(widget.term))
     for round_ in range(3):
@@ -39,7 +39,7 @@ def test_a_reconnect_asked_while_the_link_answers_stays_connected_and_takes_typi
         assert gui(lambda: f"typed{round_}" in _after_last(widget)), f"round {round_}: typing went nowhere"
 
 
-def test_a_dropped_link_comes_back_once_and_takes_typing(session, gui, ssh_server):
+def test_a_dropped_link_comes_back_once_and_takes_typing(session, gui, ssh_server):  # noqa: F811
     widget = session()
     assert gui(lambda: "$" in text_of(widget.term))
     ssh_server.transports[0].close()                 # the link goes away under the shell

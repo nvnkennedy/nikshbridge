@@ -36,3 +36,17 @@ def test_an_adb_terminal_saves_under_the_parts_of_its_name(monkeypatch):
     finally:
         page.close_session()
         page.deleteLater()
+
+
+def test_a_saved_session_opened_by_a_host_takes_the_parts_of_its_name(monkeypatch):
+    """A host opens saved sessions too (findings 18.12. #3): the parts of the name it gives are the open session's, for its hover and
+    a saved log's name; the saved session itself is not changed."""
+    import inspect
+    from nikshbridge.gui import control
+    taken = inspect.signature(embed.NikShBridgeWidget.open_saved).parameters
+    assert {"console", "link", "project", "hu"} <= set(taken)
+    assert {"console", "link", "project", "hu"} <= set(inspect.signature(control.ControlBridge.cmd_open_saved).parameters)
+    page = type("Page", (), {})()
+    page.session = {"name": "Unit", "type": "ssh", "host": "10.0.0.2"}
+    embed._give_labels(page, dict(console="QNX", link="VLAN", project="proj1", hu=None))
+    assert labels.of(page.session) == {"console": "QNX", "link": "VLAN", "project": "proj1"}

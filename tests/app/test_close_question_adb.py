@@ -43,3 +43,32 @@ def test_an_adb_session_is_a_row_of_its_own_with_what_runs(window, monkeypatch):
     assert rows["Phone"]["busy"] == ["Phone, a recording runs"]
     assert rows["Unit"]["kind"] == "ADB" and rows["Unit"]["address"] == "192.168.1.20:5555"
     assert rows["Unit"]["now"] == "waiting for the device" and rows["Unit"]["busy"] == []
+
+
+def test_a_hosts_rows_carry_what_it_connects_to(window, monkeypatch):
+    """A host's own closing question, a COM port it frees during a flash and a unit's reconnect read these (rows of `sessions`)."""
+    from nikshbridge.gui import control
+
+    class _Ssh:
+        session_kind = "ssh"
+
+        def __init__(self):
+            self.session = {"name": "Unit", "type": "ssh", "host": "10.0.0.2", "port": 2222, "user": "root", "console": "QNX"}
+
+    class _Serial:
+        session_kind = "serial"
+        via_ssh = False
+
+        def __init__(self):
+            self.session = {"name": "COM13", "type": "serial", "device": "COM13", "baud": 115200}
+    ssh, serial = _Ssh(), _Serial()
+    monkeypatch.setattr(window, "_all_sessions", lambda: [ssh, serial])
+    bridge = type("Bridge", (), {})()
+    bridge.widget = type("Widget", (), {"main_window": window})()
+    for page, kind in ((ssh, "ssh"), (serial, "serial")):
+        session = type("S", (), {"widget": page, "name": page.session["name"], "kind": kind, "state": "connected", "serial": None})()
+        row = control.ControlBridge._describe(bridge, "s1", session)
+        if kind == "ssh":
+            assert (row["host"], row["port"], row["user"], row["console"]) == ("10.0.0.2", 2222, "root", "QNX")
+        else:
+            assert (row["device"], row["baud"]) == ("COM13", 115200) and "host" not in row
