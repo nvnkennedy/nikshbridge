@@ -17,7 +17,7 @@ _END_S = 5.0                 # its end waits this long for scrcpy's exit code
 def device_rows(watch) -> list:
     """The devices of *watch* (the window's :class:`~nikshbridge.adb.gui.devices.DeviceWatch`)."""
     return [{"serial": d.serial, "name": d.name, "state": d.state, "connection": d.how, "ready": d.ready, "hint": d.hint}
-            for d in (watch.devices() if watch is not None else ())]
+            for d in (watch.all_devices() if watch is not None else ())]      # (a host keeps one row per way)
 
 
 def show_screen(page, start: bool, display=None) -> None:

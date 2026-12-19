@@ -804,7 +804,7 @@ class MainWindow(QMainWindow):
         saved = next((s for s in self.store.sessions if _is_device(s, serial)), None)
         if saved is not None:
             return self.open_session_named(saved["name"])
-        found = {d.serial: d for d in self._devices.devices()} if getattr(self, "_devices", None) is not None else {}
+        found = {d.serial: d for d in self._devices.all_devices()} if getattr(self, "_devices", None) is not None else {}
         device = found.get(serial)
         if device is not None and not device.ready:
             self.notify(f"{device.name}: {device.hint}", "warn")
@@ -814,7 +814,7 @@ class MainWindow(QMainWindow):
     def _device_session(self, serial) -> dict:
         """A session for the connected device *serial*: by its address where it is there over the network."""
         from ..adb.gui.devices import address_of
-        found = next((d for d in self._devices.devices() if d.serial == serial), None) if getattr(self, "_devices", None) is not None else None
+        found = next((d for d in self._devices.all_devices() if d.serial == serial), None) if getattr(self, "_devices", None) is not None else None
         host, port = address_of(serial)
         where = {"host": host, "port": port, "serial": ""} if host else {"serial": serial}
         return dict({"name": self.store.unique_name(found.name if found is not None else serial), "type": "adb"}, **where)
@@ -901,8 +901,8 @@ class MainWindow(QMainWindow):
         busy = {s.get("serial") or (_address(s) if s.get("host") else "") for s in sessions if s.get("type") == "adb"}
         watch = getattr(self, "_devices", None)
         # (one that is saved says it in its saved row)
-        found = [d for d in watch.devices() if d.serial not in busy
-                 and not any(_is_device(s, d.serial) for s in self.store.sessions)] if watch is not None else []
+        found = [d for d in watch.devices() if not ({d.serial, *d.also} & busy)
+                 and not any(_is_device(s, w) for s in self.store.sessions for w in (d.serial, *d.also))] if watch is not None else []
         icon = glyphs.kind_icon("adb")
         waiting = [(d["serial"], d["name"], icon, f"{d['serial']} · adb starts…", f"{d['name']} ({d['serial']})\nIt was connected the last time; adb is looking")
                    for d in (watch.last_time() if watch is not None else ())

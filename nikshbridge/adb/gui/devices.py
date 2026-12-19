@@ -11,6 +11,7 @@ does not call it.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import threading
@@ -39,7 +40,8 @@ class Found(NamedTuple):
     serial: str
     name: str            # its model, as a person writes it
     state: str           # adb's word: "device" (ready), "unauthorized", "offline", "recovery" ...
-    how: str             # "USB", "Wi-Fi", "Emulator"
+    how: str             # "USB", "Wi-Fi", "Emulator"; "USB · Wi-Fi" for one phone there both ways (see merged)
+    also: tuple = ()     # the serials of the same phone's other ways (M1)
 
     @property
     def ready(self) -> bool:
@@ -67,6 +69,72 @@ def describe(device) -> Found:
     how = ("Emulator" if serial.startswith("emulator-") else "Wi-Fi" if is_mdns_serial(serial) or is_network_serial(serial) else "USB")
     name = (device.model or device.product or device.device or "").replace("_", " ").strip()
     return Found(serial, name or serial, device.state, how)
+
+
+# M1: a phone there by cable and by wireless debugging is one entry. One phone = the same serial of its own over both ways:
+# the cable's serial, the "adb-SERIAL-xxxxxx" of an mDNS name, and for an address the phone's ro.serialno, asked once.
+_own_serials: dict = {}          # address serial -> the phone's own serial ("" when it did not say)
+_MDNS_TAIL_RE = re.compile(r"-[^-]*\._adb(?:-tls-connect)?\._tcp\.?$", re.IGNORECASE)
+
+
+def own_serial(found) -> str:
+    """The phone's own serial behind *found*'s way to it (its adb serial where that is all there is to know)."""
+    serial = found.serial
+    if is_mdns_serial(serial):
+        inner = _MDNS_TAIL_RE.sub("", serial)
+        return inner[4:] if inner.lower().startswith("adb-") and len(inner) > 4 else serial
+    if is_network_serial(serial):
+        return _own_serials.get(serial) or serial
+    return serial
+
+
+def merged(found: list) -> list:
+    """*found* with one entry per phone: the ready way first and, both ready, the cable (a new session takes it); the
+    others in ``also``. ``how`` names the ready ways ("USB · Wi-Fi")."""
+    groups, order = {}, []
+    for f in found:
+        key = own_serial(f) if f.how != "Emulator" else f.serial
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(f)
+    out = []
+    for key in order:
+        ways = groups[key]
+        if len(ways) == 1:
+            out.append(ways[0])
+            continue
+        ways = sorted(ways, key=lambda f: (not f.ready, f.how != "USB"))
+        first = ways[0]
+        hows = list(dict.fromkeys(f.how for f in ways if f.ready)) or [first.how]
+        out.append(first._replace(how=" · ".join(hows), also=tuple(f.serial for f in ways[1:])))
+    return out
+
+
+def _ask_own_serial(serial: str) -> str:
+    """The phone *serial* (an address) says its own serial, through adb's server (no adb process, 3 s at most)."""
+    import socket
+    with socket.create_connection(("127.0.0.1", local_adb_port()), timeout=3.0) as sock:
+        if not adb_request(sock, f"host:transport:{serial}") or not adb_request(sock, "shell:getprop ro.serialno"):
+            return ""
+        data = b""
+        while len(data) < 200:
+            part = sock.recv(200)
+            if not part:
+                break
+            data += part
+    text = data.decode("ascii", "replace").strip()
+    return text if text and len(text) < 64 and " " not in text else ""
+
+
+def look_up_own_serial(serial: str) -> str:
+    """Ask the phone at the address *serial* its own serial, once (its answer, also none, is kept)."""
+    if serial not in _own_serials:
+        try:
+            _own_serials[serial] = _ask_own_serial(serial)
+        except Exception:                        # (gone, or not a phone that answers: it stays an entry of its own)
+            _own_serials[serial] = ""
+    return _own_serials[serial]
 
 
 class _Tracker(QThread):
@@ -300,7 +368,11 @@ class DeviceWatch(QObject):
                 pass
 
     def devices(self) -> list:
-        """The devices now, as :class:`Found`."""
+        """The devices now, as :class:`Found`: one entry per phone (M1, see :func:`merged`)."""
+        return merged(self.all_devices())
+
+    def all_devices(self) -> list:
+        """Every way adb lists, one entry each (a host's rows; a look-up by serial)."""
         return [describe(d) for d in self._devices]
 
     # ---- adb's server ----
@@ -399,6 +471,9 @@ class DeviceWatch(QObject):
             self._last_time = []
         self._remember()
         for d in devices:
+            if d.serial not in before and d.state == "device" and is_network_serial(d.serial) \
+                    and not is_mdns_serial(d.serial) and d.serial not in _own_serials:
+                self._ask_serial(d.serial)
             if d.serial not in before:
                 found = describe(d)
                 self.log.emit(f"[INFO] Device: {found.name} ({d.serial}, {found.how}){'' if found.ready else ': ' + found.hint}")
@@ -413,6 +488,21 @@ class DeviceWatch(QObject):
             self._show()
         else:
             self._gone.start()
+
+    def _ask_serial(self, serial) -> None:
+        """M1: ask the phone at an address its own serial (off the window's thread), then show the list again."""
+        jobs = self.__dict__.setdefault("_serial_jobs", [])
+        job = FunctionThread(lambda: look_up_own_serial(serial))
+        jobs.append(job)
+
+        def _done(*_):
+            if job in jobs:
+                jobs.remove(job)
+            if self._tracker is not None:
+                self._show()
+        job.done.connect(_done)
+        job.fail.connect(_done)
+        job.start()
 
     def _show(self) -> None:
         self._gone.stop()
