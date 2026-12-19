@@ -1,0 +1,18 @@
+# Changes
+
+## 1.0.0 (21.12.2026)
+
+The first release: one window for the console of this PC, phones and head units over ADB, Linux and QNX boards over SSH, and serial
+ports. It joins ADB Central (up to 1.6.1) and Shell Central (up to 1.5.1), with their fixes.
+
+- Sessions: Console, ADB, SSH and Serial as tabs with the same terminal; pages side by side; saved and pinned sessions in one list,
+  in folders (one level); a phone on cable and Wi-Fi is one entry.
+- Terminals: what is typed while a session opens goes to it in order, and Ctrl+C drops it; nothing typed while a connection is lost is
+  sent later; a key held down elsewhere does not repeat into a terminal that just opened; `findstr` in a device's terminal.
+- Connections: one line per state with its time (lost, reconnected and how long it was away, closed); Shift+R reconnects; an ADB
+  session waits for its device for as long as it is open; a quiet SSH link is found when typing gets no answer.
+- A COM port that another program holds: that program is named, and it is asked to close only when you click.
+- The window: one window (a second start brings it forward); in a narrow window the list of sessions lies over the page; the taskbar
+  icon follows Windows' light or dark taskbar; a quiet note at the start when a newer version is out (Settings › Startup).
+- Inside another program: the window can live in a host program, which can pause the ADB part (adb and scrcpy are let go and taken
+  back) and asks before a session is closed; see docs/HOSTS.md.

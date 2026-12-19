@@ -19,7 +19,10 @@ Open what you need with **New session**. Every session is a tab with the same ki
 | **SSH** | Terminal, Files (SFTP), Logs of the target; jump hosts, keys, old ciphers |
 | **Serial** | A COM port of this PC, or one of another machine over SSH |
 
-- Saved and pinned sessions of all four kinds are in one list.
+- Saved and pinned sessions of all four kinds are in one list, in folders if you like (right-click › Move to folder, or drag).
+- A phone on a cable and on wireless debugging at once is one entry.
+- In a device's terminal, `ps -A | findstr word` works as it does after `adb shell` in PowerShell.
+- A second start brings the open window to the front.
 - Each SSH and serial connection runs in a process of its own. When one crashes or hangs, the window and the other sessions go on.
 - Everything is also there as commands and as a Python library.
 
