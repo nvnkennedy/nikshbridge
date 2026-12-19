@@ -33,9 +33,35 @@ _LEAVES = re.compile(r"(?:^|[$#>%;&|]\s*|\s)(?:exit|logout)(?:\s+\d+)?\s*;?\s*$"
 _PROMPT = re.compile(r"(?:(\d+)\|)?([\w.-]+(?:@[\w.-]+)?):(/(?!/)\S*|~\S*) [$#](?:\s|$)")
 
 
+# ``| findstr word`` as in a Windows shell, where the pipe runs on this PC: here it runs on the device, which has grep (ADB Central
+# cbc133a). /i /v /n /x /r, /c:"text" (as it is), several words: any of them. A function of the device's shell, in its memory only
+# (no file on the device); another shell (su) does not have it.
+FINDSTR = (
+    "command -v findstr >/dev/null 2>&1 || findstr() { "
+    "local o= p= c= r= w= l=\"$(printf '\\nx')\"; l=\"${l%x}\"; "
+    "while [ $# -gt 0 ]; do case \"$1\" in /[iI]) o=\"$o -i\";; /[vV]) o=\"$o -v\";; "
+    "/[nN]) o=\"$o -n\";; /[xX]) o=\"$o -x\";; /[rR]) r=1;; "
+    "/[cC]:*) p=\"$p${p:+$l}${1#/?:}\"; c=1;; /[a-zA-Z]) ;; *) break;; esac; shift; done; "
+    "if [ -z \"$p\" ]; then [ $# -gt 0 ] || "
+    "{ echo 'findstr [/i] [/v] [/n] [/x] [/c:\"text\"] words [files]' >&2; return 2; }; "
+    "set -f; for w in $1; do p=\"$p${p:+$l}$w\"; done; set +f; shift; fi; "
+    "[ -n \"$c\" ] && [ -z \"$r\" ] && o=\"$o -F\"; grep $o -e \"$p\" \"$@\"; }"
+)
+MARK = b"nikshbridge-ready"          # the setup line's mark; typed, it reads nikshbridge''-ready, so its echo is not it
+HIDE_S = 3.0                         # no mark within this: what came is shown as it is (nothing is lost)
+
+
+def setup_line(clear: bool = True) -> bytes:
+    """The line typed at a fresh shell's first prompt: findstr, then the mark, then (*clear*: a console of Windows) a clean screen,
+    so that the console and the terminal start from the same place after what was hidden."""
+    return (" " + FINDSTR + "; echo nikshbridge''-ready" + ("; printf '\\033[H\\033[2J'" if clear else "") + "\r").encode("utf-8")
+
+
 class DeviceShell(LocalShell):
     """``adb [-H -P] -s SERIAL shell`` as a process with a console of its own. What a shell on this PC started ends with it; here that could
     be adb's server, so only the adb client is ended."""
+
+    hidden = None                        # [what came, until when] while its setup line's echo is hidden (each shell its own)
 
     def __init__(self, handler, cols: int, rows: int):
         super().__init__()
@@ -239,7 +265,8 @@ class ShellPage(QWidget):
         keeps = settings_mod.get("history_limit_mb")
         if isinstance(keeps, int) and not isinstance(keeps, bool):
             self.term.keeps = keeps * 1024 * 1024 or 1 << 50
-        self._early = b""                       # typed before the shell was there
+        self._early = b""                       # typed while the first shell opens
+        self._pending = None                    # typed since, until its first prompt: goes after the setup line, in order
         self._folder = self._back_to = ""       # the last prompt's folder; the one a fresh shell is to go to
         self.term.resized.connect(self._on_resize)
         self.term.on_reconnect = self._reconnect_key
@@ -299,24 +326,36 @@ class ShellPage(QWidget):
         reader = self.reader = ReaderThread(shell.read)
         reader.closed.connect(lambda r=reader: self._on_end(r))
         reader.start()
-        self.term.set_source(lambda maxn=262144: self._watched(reader.pull(maxn)), reader.take_dropped)
+        self.term.set_source(lambda maxn=262144, sh=shell: self._watched(reader.pull(maxn), sh), reader.take_dropped)
         self._on_resize(self.term.cols, self.term.rows)
         folder, self._back_to = self._back_to, ""
         early, self._early = self._early, b""
         if folder and folder not in ("/", "~"):
             import shlex
             early = f"cd {shlex.quote(folder)}\r".encode() + early
-        if early:
-            self._at_first_prompt(shell, early, 40)
+        self._pending = bytearray(early)
+        self._at_first_prompt(shell, 80)
 
-    def _at_first_prompt(self, shell, data, tries) -> None:
-        """Type *data* once the fresh shell shows its prompt."""
-        if shell is not self.shell or tries <= 0:
+    FIRST_PROMPT_TRIES = 80              # x 150 ms: what waits for the first prompt waits this long at most
+
+    def _at_first_prompt(self, shell, tries) -> None:
+        """At the fresh shell's first prompt: the setup line (findstr), then what was typed meanwhile, in order. Nothing is typed
+        blind: no prompt of a shell (a login, a menu), no setup line, and what waited is not sent (the log says so)."""
+        if shell is not self.shell:
             return
         if self.at_prompt():
-            self._send(data)
-        else:
-            qtutil.single_shot(150, self, lambda: self._at_first_prompt(shell, data, tries - 1))
+            pending, self._pending = bytes(self._pending or b""), None
+            shell.hidden = [bytearray(), time.monotonic() + HIDE_S]
+            self.writer.send(setup_line(clear=bool(shell.console)))
+            if pending:
+                self._send(pending)
+            return
+        if tries <= 0:
+            dropped, self._pending = self._pending, None
+            if dropped:
+                self.log.emit("[WARNING] adb shell: no prompt came; what was typed before it was not sent")
+            return
+        qtutil.single_shot(150, self, lambda: self._at_first_prompt(shell, tries - 1))
 
     def _on_open_failed(self, why: str) -> None:
         thread, self._opening = self._opening, None
@@ -348,6 +387,9 @@ class ShellPage(QWidget):
         reader, self.reader = self.reader, None
         writer, self.writer = self.writer, None
         shell, self.shell = self.shell, None
+        self._pending = None
+        if shell is not None and shell.hidden is not None:
+            shell.hidden[1] = 0.0                # (what it held is shown: its source is drained to the end)
         if reader is not None:
             reader.stop()
             qtutil.park_thread(reader)
@@ -408,14 +450,35 @@ class ShellPage(QWidget):
         self.term.notice(f"\r\n\x1b[{colour}m[{text}]\x1b[0m{tail}\r\n".encode("utf-8"))
         self.term.reconnect_armed = armed
 
-    def _watched(self, data: bytes) -> bytes:
-        """Output on its way to the terminal: a line in which the device refuses a change is offered help (at most once a minute)."""
+    def _watched(self, data: bytes, shell=None) -> bytes:
+        """Output on its way to the terminal: a line in which the device refuses a change is offered help (at most once a minute).
+        At the start of a shell, what comes up to the setup line's mark is not shown."""
+        if shell is not None and shell.hidden is not None:
+            data = self._unhidden(data, shell)
         if data and time.monotonic() - self._refused_at >= self.ACCESS_NOTICE_S:
             line = refusal_line(strip_ansi(data[-8192:].decode("utf-8", "replace")))
             if line:
                 self._refused_at = time.monotonic()
                 self._refusal_gate.emit(line)
         return data
+
+    def _unhidden(self, data: bytes, shell) -> bytes:
+        """What *shell* sent since its setup line is held until its mark; then the mark is left out and all after it is shown.
+        A Windows console sends the mark and the clean screen in one piece, with no line end between them."""
+        held, until = shell.hidden
+        held += data
+        k = held.find(MARK)
+        if k >= 0:
+            shell.hidden = None
+            rest = bytes(held[k + len(MARK):])
+            if shell.console:
+                return rest
+            rest = rest[2:] if rest.startswith(b"\r\n") else rest[1:] if rest.startswith(b"\n") else rest
+            return b"\r\x1b[K" + rest              # (no clean screen here: the prompt takes the first prompt's line again)
+        if time.monotonic() >= until or len(held) > 65536:
+            shell.hidden = None                 # (no mark, or the shell ended: what came is shown as it came)
+            return bytes(held)
+        return b""
 
     # ---- what the session tells it ----
     def reconnect(self, text: str = "reconnected") -> None:
@@ -474,12 +537,18 @@ class ShellPage(QWidget):
     def _send(self, data: bytes) -> None:
         """Queue input for the shell; never blocks."""
         writer, shell = self.writer, self.shell
+        if writer is not None and self._pending is not None:      # (the first prompt is not there yet: after the setup line, in order)
+            if data != b"\x03":
+                self._pending = (self._pending + data)[:4096]
+                return
+            self._pending = bytearray()          # (Ctrl+C drops what waits, and goes to the shell as ever)
         if writer is None or shell is None:
-            if self._opening is not None and not self._paused:
+            if self._opening is not None and not self._paused and not self._was_open:
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]        # (goes to the shell with its first prompt)
             elif not self._nowhere_said and not self._closed:
-                self._nowhere_said = True          # (once per loss: a new shell says it again)
-                why = "the shell is closed" if self._shut or not self._paused else "it waits for the device"
+                self._nowhere_said = True          # (once per loss: a new shell says it again; nothing typed meanwhile is sent later)
+                why = ("the shell opens again" if self._opening is not None and not self._paused
+                       else "the shell is closed" if self._shut or not self._paused else "it waits for the device")
                 self.log.emit(f"[WARNING] adb shell: what is typed goes nowhere - {why}; Shift+R reconnects")
             return
         if b"\r" in data or b"\n" in data or b"\x04" in data:

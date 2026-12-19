@@ -84,6 +84,7 @@ def shell():
     data = read()
     gone_ends_us()
     number = 0
+    time.sleep(data.get("first_prompt_s", 0))       # (a device slow to show its first prompt)
     while True:
         out(f"{number}|" * bool(number) + data.get("prompt", "fake:/ $ "))
         number = 0
@@ -95,6 +96,15 @@ def shell():
             continue
         if not line:
             return 0
+        change(lines=read().get("lines", []) + [line.rstrip("\r\n")[:60]])
+        if "findstr()" in line:                 # (NikShBridge's setup line: a shell runs it and prints its mark)
+            change(setups=read().get("setups", 0) + 1)
+            if read().get("setup_exits"):
+                out("this shell refuses it\n")
+                return 3
+            if not read().get("no_mark"):
+                out("nikshbridge-ready\n\x1b[H\x1b[2J")
+            continue
         word, _, rest = line.strip().partition(" ")
         if word == "exit":
             return int(rest or 0)
@@ -287,6 +297,26 @@ class FakeDevice:
                 except (PermissionError, ValueError):    # (its adb writes it this moment)
                     time.sleep(0.02)
         return [c for c in found if verb is None or (c["args"] and c["args"][0] == verb)]
+
+    def setups(self) -> int:
+        """How many setup lines (findstr) the shells were given."""
+        for _ in range(100):
+            try:
+                with open(self.file, encoding="utf-8") as fh:
+                    return json.load(fh).get("setups", 0)
+            except (PermissionError, ValueError):    # (its shell writes it this moment)
+                time.sleep(0.02)
+        raise OSError("the fake device's file stays in use")
+
+    def lines(self) -> list:
+        """The lines the shells read, in order (the first 60 characters of each)."""
+        for _ in range(100):
+            try:
+                with open(self.file, encoding="utf-8") as fh:
+                    return json.load(fh).get("lines", [])
+            except (PermissionError, ValueError):
+                time.sleep(0.02)
+        raise OSError("the fake device's file stays in use")
 
     def shells(self) -> list:
         """The interactive shells started, with their pids."""
