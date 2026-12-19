@@ -14,7 +14,7 @@ import types
 
 import pytest
 
-from adbcentral import devices, tools, toolsdl
+from adbcentral import devices, scrcpy, tools, toolsdl
 
 
 class _Launcher:
@@ -425,6 +425,83 @@ def test_a_loopback_only_listener_is_told_apart(monkeypatch):
     # (a real all-interfaces bind would pop a firewall prompt on Windows)
     monkeypatch.setattr(socket, "create_connection", lambda *a, **k: socket.socket())
     assert devices._listens_on_all_interfaces(5037) is True
+
+
+# ---- this PC's own addresses, found without waiting on its own name -------------
+@pytest.fixture
+def own_name(monkeypatch):
+    """The look-up of this PC's own name hangs until the test ends (on GitHub's
+    macOS it never came back, 19.12.), or fails with ``fail``; every other
+    look-up is the real one."""
+    world = types.SimpleNamespace(release=threading.Event(), asked=0, fail=False)
+    real, name = socket.getaddrinfo, socket.gethostname()
+
+    def getaddrinfo(host, *args, **kwargs):
+        if host != name:
+            return real(host, *args, **kwargs)
+        world.asked += 1
+        if world.fail:
+            raise socket.gaierror("no such name")
+        world.release.wait(60)
+        return []
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket, "getfqdn", lambda host="": name)
+    monkeypatch.setattr(scrcpy, "_OWN_NAME", {"lookup": None, "since": 0.0, "ips": frozenset()})
+    yield world
+    world.release.set()
+    lookup = scrcpy._OWN_NAME["lookup"]
+    if lookup is not None:
+        lookup.join(5)
+
+
+def _within(seconds, ask):
+    """What *ask* returned, in a list; empty when it had not returned after *seconds*."""
+    got = []
+    worker = threading.Thread(target=lambda: got.append(ask()), daemon=True)
+    worker.start()
+    worker.join(seconds)
+    return got
+
+
+def test_a_mac_whose_own_name_never_resolves_is_still_answered(monkeypatch, own_name):
+    """macOS has no 127.0.0.2, so the shared check falls back to this PC's LAN
+    addresses: asked by the PC's own name, that look-up never came back on
+    GitHub's Mac, and the worker asking hung for good."""
+    monkeypatch.setattr(tools, "is_adb_server_alive", lambda **kw: True)
+    monkeypatch.setattr(devices, "_listens_on_all_interfaces", lambda port, timeout=0.5: None)
+
+    def refused(*args, **kwargs):  # a localhost-only server: no LAN address takes it
+        raise ConnectionRefusedError()
+
+    monkeypatch.setattr(socket, "create_connection", refused)
+    started = time.monotonic()
+    assert _within(10, devices.server_is_shared) == [False], "it waited for this PC's own name"
+    assert time.monotonic() - started < 5
+
+
+def test_a_look_up_still_hanging_is_not_asked_again(own_name):
+    """A PC asked every few seconds would gather one hung thread each time."""
+    for _ in range(3):
+        assert _within(5, devices._lan_addresses), "it waited for this PC's own name"
+    assert own_name.asked == 1
+
+
+def test_the_address_of_the_way_out_needs_no_name(own_name):
+    """The address a connection leaves this PC from counts even when the PC's own
+    name resolves to nothing (a UDP connect only picks the way: it sends nothing)."""
+    own_name.fail = True
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("10.255.255.255", 9))
+        way_out = probe.getsockname()[0]
+    except OSError:
+        pytest.skip("this PC has no way out")
+    finally:
+        probe.close()
+    if way_out.startswith(("127.", "0.")):
+        pytest.skip("this PC has no way out")
+    assert way_out in _within(5, devices._lan_addresses)[0]
 
 
 def _fake_platform_tools_download(monkeypatch, tmp_path, order, *, shared):

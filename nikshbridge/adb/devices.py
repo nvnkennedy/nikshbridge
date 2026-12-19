@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import sys
-import threading
 import time
 import subprocess
 from dataclasses import dataclass, field
@@ -319,46 +318,13 @@ def mdns_devices(
 # --------------------------------------------------------------------------- #
 # Shared adb server (expose THIS PC's devices to the network)
 # --------------------------------------------------------------------------- #
-_OWN_NAME = {"lookup": None, "ips": frozenset()}
-_OWN_NAME_LOCK = threading.Lock()
-
-
-def _own_name_addresses(wait: float) -> set:
-    """What this machine's own name resolves to, waited for *wait* seconds at most: on a Mac that look-up can hang for good
-    (GitHub's runner, 19.12.: the worker asking never ended, and every window's end waited for it). One look-up at a time; one
-    still hanging is not asked again (a PC asking every few seconds would gather a hung thread each time): its last answer counts."""
-    import socket
-
-    def lookup():
-        try:
-            ips = {info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
-        except Exception:
-            ips = set()
-        _OWN_NAME["ips"] = frozenset(ips)
-
-    with _OWN_NAME_LOCK:
-        asking = _OWN_NAME["lookup"]
-        if asking is None or not asking.is_alive():
-            asking = _OWN_NAME["lookup"] = threading.Thread(target=lookup, name="nikshbridge-own-name", daemon=True)
-            asking.start()
-    asking.join(wait)
-    return set(_OWN_NAME["ips"])
-
-
 def _lan_addresses(wait: float = 1.0) -> set:
-    """This machine's non-loopback IPv4 addresses (best-effort): the one its default way out leaves from (a UDP connect only
-    picks the way, it sends nothing and asks no name) and what its own name resolves to within *wait* seconds."""
-    import socket
+    """This machine's non-loopback IPv4 addresses (best-effort), its own name
+    waited for *wait* seconds at most (see :func:`scrcpy._own_addresses`)."""
+    from .scrcpy import _own_addresses
 
-    ips = set()
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(("10.255.255.255", 9))
-            ips.add(probe.getsockname()[0])
-    except OSError:
-        pass
-    ips |= _own_name_addresses(wait)
-    return {ip for ip in ips if ip and not ip.startswith(("127.", "0."))}
+    return {ip for ip in _own_addresses(wait)
+            if ":" not in ip and not ip.startswith(("127.", "0."))}
 
 
 def _lan_reachable(port: int, timeout: float = 2.0) -> Optional[bool]:

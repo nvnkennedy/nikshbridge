@@ -16,7 +16,11 @@ def _hanging_lookup(monkeypatch):
         raise OSError("no answer")
 
     import socket
+
+    from nikshbridge.adb import scrcpy
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    # (a look-up of its own each: the one of the test before may still be on its way out)
+    monkeypatch.setattr(scrcpy, "_OWN_NAME", {"lookup": None, "since": 0.0, "ips": frozenset()})
     return release, asked
 
 

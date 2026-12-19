@@ -226,7 +226,12 @@ def test_a_folder_is_swapped_while_a_program_in_it_runs(tmp_path, monkeypatch):
         new = tmp_path / "new"
         new.mkdir()
         (new / "scrcpy.exe").write_text("new")
-        time.sleep(0.5)
+        # running = its call is recorded (not a fixed 0.5 s: on a busy PC Python was still
+        # reading the stand-in's own file when the folder moved, and it ended with 1, 19.12.)
+        until = time.monotonic() + 30
+        while not fake.calls() and running.poll() is None and time.monotonic() < until:
+            time.sleep(0.05)
+        assert fake.calls(), "the stand-in never started"
         toolsdl._swap_dir(str(new), dest)
         with open(os.path.join(dest, "scrcpy.exe"), encoding="utf-8") as fh:
             assert fh.read() == "new"

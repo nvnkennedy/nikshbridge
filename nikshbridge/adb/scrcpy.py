@@ -34,10 +34,11 @@ TUNNEL_PORT_RANGE = f"{TUNNEL_PORT}:{TUNNEL_PORT_LAST}"
 TUNNEL_PORT_FIREWALL_RANGE = f"{TUNNEL_PORT}-{TUNNEL_PORT_LAST}"
 
 
-# resolve_host() and is_local_host() each do blocking name lookups —
-# gethostbyname, getaddrinfo(gethostname()) and getfqdn(), the last of which
-# does a reverse lookup and can stall for seconds on a misconfigured network.
-# mirror() calls them on the UI thread, so the answers are memoised briefly.
+# resolve_host() looks a name up (gethostbyname), which can stall for seconds
+# on a misconfigured network; is_local_host() asks it, then this PC's own
+# addresses (_own_addresses: its own name's look-up is waited for 1 s at most,
+# on a Mac it can hang for good).  mirror() calls them on the UI thread, so the
+# answers are memoised briefly.
 _HOST_TTL_S = 30.0
 _HOST_CACHE_MAX = 64
 
@@ -96,13 +97,60 @@ def resolve_host(host: Optional[str]) -> Optional[str]:
         return host  # let adb try; we did our best
 
 
+_OWN_NAME = {"lookup": None, "since": 0.0, "ips": frozenset()}
+_OWN_NAME_LOCK = threading.Lock()
+
+
+def _own_name_addresses(wait: float) -> set:
+    """What this machine's own name and its full name resolve to, waited for
+    *wait* seconds at most: on a Mac that look-up can hang for good (GitHub's
+    macOS, 19.12.: whatever asked never ended).  One look-up at a time, and each
+    is waited for *wait* seconds in all: one still hanging is neither started
+    again (a PC asked every few seconds would gather a hung thread each time)
+    nor waited for again; its last answer counts."""
+
+    def lookup():
+        found = set()
+        for name in (socket.gethostname, socket.getfqdn):
+            try:
+                found.update(info[4][0] for info in socket.getaddrinfo(name(), None))
+            except Exception:
+                pass
+            _OWN_NAME["ips"] = frozenset(found)
+
+    with _OWN_NAME_LOCK:
+        asking = _OWN_NAME["lookup"]
+        if asking is None or not asking.is_alive():
+            asking = _OWN_NAME["lookup"] = threading.Thread(
+                target=lookup, name="nikshbridge-own-name", daemon=True)
+            _OWN_NAME["since"] = time.monotonic()
+            asking.start()
+        left = _OWN_NAME["since"] + wait - time.monotonic()
+    asking.join(max(0.0, left))
+    return set(_OWN_NAME["ips"])
+
+
+def _own_addresses(wait: float = 1.0) -> set:
+    """This machine's own addresses (best-effort): the one its default way out
+    leaves from (a UDP connect only picks the way: it sends nothing and asks no
+    name) and what its own name resolves to within *wait* seconds."""
+    found = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("10.255.255.255", 9))
+            found.add(probe.getsockname()[0])
+    except OSError:
+        pass
+    return found | _own_name_addresses(wait)
+
+
 @_ttl_memo(_HOST_TTL_S)
 def is_local_host(host: Optional[str]) -> bool:
-    """True if *host* refers to THIS machine (localhost, 127.0.0.1, or one of this
-    machine's own IPs/hostname). When the "remote" adb server is actually local —
-    e.g. NikShBridge is running on the same PC the device is plugged into, just
-    addressed by its LAN IP — scrcpy must run LOCALLY (no network video tunnel),
-    which is exactly how running scrcpy directly there works."""
+    """True if *host* refers to THIS machine (localhost, 127.0.0.1, one of this
+    machine's own IPs, or a name resolving to one). When the "remote" adb server
+    is actually local — e.g. NikShBridge is running on the same PC the device is
+    plugged into, just addressed by its LAN IP — scrcpy must run LOCALLY (no
+    network video tunnel), which is exactly how running scrcpy directly there works."""
     if not host:
         return True
     h = resolve_host(host)  # strip :port, resolve name → IP
@@ -110,18 +158,7 @@ def is_local_host(host: Optional[str]) -> bool:
     # literal "localhost" can never reach this test
     if h in ("127.0.0.1", "::1", "0.0.0.0"):
         return True
-    try:
-        local = set()
-        name = socket.gethostname()
-        for n in (name, socket.getfqdn()):
-            try:
-                for info in socket.getaddrinfo(n, None):
-                    local.add(info[4][0])
-            except OSError:
-                pass
-        return h in local
-    except Exception:
-        return False
+    return h in _own_addresses()
 
 
 def _remote_server_host(host: Optional[str]) -> Optional[str]:
