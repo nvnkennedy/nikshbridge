@@ -62,6 +62,9 @@ def test_narrow_is_measured_from_the_least_widths(gui, window):
     window.resize(1600, 800)
     gui(lambda: False, 0.2)
     assert window._narrow() is False
+    window.toggle_sidebar(False)          # (shown, the panel and the page's least widths are the window's least: it gets no narrower)
+    gui(lambda: window._sessions_panel.isHidden(), 5)
+    gui(lambda: False, 0.3)
     window.resize(window._sessions_panel.minimumWidth() + 200, 800)
     gui(lambda: False, 0.2)
     assert window._narrow() is True
@@ -93,3 +96,14 @@ def test_inside_a_host_nothing_folds_the_host_owns_the_room(gui, window, monkeyp
     window.toggle_sidebar(True)
     pop = getattr(window, "_sessions_pop", None)
     assert (pop is None or not pop.isVisible()) and window._sessions_panel.isVisible()
+
+
+def test_a_page_that_would_like_more_room_does_not_make_the_window_narrow(gui, window, monkeypatch):
+    """(The built program, 19.12.: at 1024 px the panel folded, because the start page asked for its preferred ~830 px. The decision:
+    measured from the least widths.)"""
+    from PySide6.QtCore import QSize
+    page = window.centralWidget()
+    monkeypatch.setattr(page, "sizeHint", lambda: QSize(900, 600))
+    window.resize(1024, 700)
+    gui(lambda: False, 0.2)
+    assert window._narrow() is False

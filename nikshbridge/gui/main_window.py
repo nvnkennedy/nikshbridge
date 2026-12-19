@@ -1523,11 +1523,11 @@ class MainWindow(QMainWindow):
 
     def _narrow(self) -> bool:
         """Too narrow for the Sessions panel and the page side by side: the window is narrower than the handle, the
-        panel's least width and the width the page asks for (its size hint: its least, 243 px, would squeeze a terminal
-        to a strip) together. Measured, no fixed number: about 736 px with the start page."""
+        panel's least width and the page's least width together (as decided: their least widths, no fixed number; the
+        page's preferred width folded the panel at 1024 px in the built program)."""
         handle = getattr(self, "_sessions_handle", None)
         page = self.centralWidget()
-        least_page = max(page.minimumSizeHint().width(), page.sizeHint().width()) if page is not None else 0
+        least_page = page.minimumSizeHint().width() if page is not None else 0
         need = (handle.width() if handle is not None else 0) + self._sessions_panel.minimumWidth() + max(least_page, 1)
         return self.width() < need
 
