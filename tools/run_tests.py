@@ -54,6 +54,15 @@ def environment(home):
     return env
 
 
+def use_here(home):
+    """environment(*home*) for this process, a suite started without this script: the names it leaves out go as well (ANDROID_HOME
+    stayed, and the PC's adb with it)."""
+    env = environment(home)
+    for name in [n for n in os.environ if n not in env]:
+        del os.environ[name]
+    os.environ.update(env)
+
+
 def batches(places):
     for folder in places:
         path = (ROOT / folder).resolve()

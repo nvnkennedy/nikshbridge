@@ -13,6 +13,18 @@ import tempfile
 
 _HOME = tempfile.mkdtemp(prefix="nikshbridge-tests-")
 atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
+
+def _as_run_tests_has_it(home):
+    """Started without tools/run_tests.py (pytest on this folder or a file): its environment, so no adb of this PC is within reach."""
+    if os.environ.get("NIKSHBRIDGE_TESTS") != "1":
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("run_tests", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "tools", "run_tests.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.use_here(home)
+
+
+_as_run_tests_has_it(_HOME)
 os.environ["NIKSHBRIDGE_HOME"] = os.environ["SHELLCENTRAL_HOME"] = os.path.join(_HOME, ".nikshbridge")
 os.environ["SHELLCENTRAL_OPENED_DIR"] = os.path.join(_HOME, "opened")
 os.environ["HOME"] = os.environ["USERPROFILE"] = _HOME

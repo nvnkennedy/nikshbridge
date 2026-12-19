@@ -11,10 +11,8 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests", "
 if os.environ.get("NIKSHBRIDGE_TESTS") != "1":
     _home = tempfile.mkdtemp(prefix="nikshbridge-tests-")
     atexit.register(shutil.rmtree, _home, ignore_errors=True)
-    from run_tests import environment
-    os.environ.update(environment(_home))
-    for _name in [n for n in os.environ if n.startswith(("ADBCENTRAL", "SHELLCENTRAL"))]:
-        del os.environ[_name]
+    from run_tests import use_here
+    use_here(_home)
 
 import pytest  # noqa: E402
 

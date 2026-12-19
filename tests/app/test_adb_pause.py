@@ -83,17 +83,29 @@ def test_resume_without_a_pause_is_fine(qapp, pauser):  # noqa: F811
     assert error is None and answer["paused"] is False
 
 
+def _env(tmp_path, port):
+    import os
+    from pc_adb import no_adb_of_this_pc
+    return no_adb_of_this_pc(dict(os.environ, QT_QPA_PLATFORM="offscreen", NIKSHBRIDGE_HOME=str(tmp_path / "home"),
+                                  PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring", ANDROID_ADB_SERVER_PORT=str(port)))
+
+
+def test_the_real_program_takes_no_adb_of_this_pc(tmp_path, monkeypatch):
+    """The program started below runs no adb of this PC (pc_adb.py): ADB Central's did, with the developer's phone."""
+    from pc_adb import adb_of_this_pc, adb_taken
+    adb_of_this_pc(tmp_path / "pc", monkeypatch)
+    assert adb_taken(_env(tmp_path, 5041)) == [None, "5041"]
+
+
 def test_a_host_pauses_and_resumes_over_the_wire(tmp_path):
     """The commands a host sends (before a flash, before an update of adb and scrcpy): answered only once it is so, and told as events."""
-    import os
     import socket
     from nikshbridge.embed_client import NikShBridgeProcess
     free = socket.socket()
     free.bind(("127.0.0.1", 0))
     port = free.getsockname()[1]
     free.close()                             # (adb's port moved there: no adb server of this PC is reached)
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", NIKSHBRIDGE_HOME=str(tmp_path / "home"),
-               PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring", ANDROID_ADB_SERVER_PORT=str(port))
+    env = _env(tmp_path, port)
     heard = []
     client = NikShBridgeProcess.launch(None, env=env, timeout=90.0)
     try:

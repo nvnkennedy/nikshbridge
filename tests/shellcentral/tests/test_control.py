@@ -343,7 +343,15 @@ def _child_env():
     env = dict(os.environ)
     env["PYTHONPATH"] = ROOT + os.pathsep + env.get("PYTHONPATH", "")
     env["QT_QPA_PLATFORM"] = "offscreen"
-    return env
+    from pc_adb import no_adb_of_this_pc
+    return no_adb_of_this_pc(env)
+
+
+def test_a_child_takes_no_adb_of_this_pc(tmp_path, monkeypatch):
+    """The NikShBridge this file, test_embed_edges and test_embed_host start has an ADB part: it runs no adb of this PC (pc_adb.py)."""
+    from pc_adb import adb_of_this_pc, adb_taken
+    adb_of_this_pc(tmp_path, monkeypatch)
+    assert adb_taken(_child_env()) == [None, "5999"]
 
 
 def _launch(**kwargs):

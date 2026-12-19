@@ -32,7 +32,8 @@ def _env(tmp_path, scale):
     env["QT_ENABLE_HIGHDPI_SCALING"] = "0"
     env["QT_FONT_DPI"] = "96"
     env["QT_SCALE_FACTOR"] = str(scale / 100)
-    return env
+    from pc_adb import no_adb_of_this_pc
+    return no_adb_of_this_pc(env, tmp_path)
 
 
 def _run(tmp_path, hosting, scale, *more):

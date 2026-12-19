@@ -38,7 +38,15 @@ def child_env(tmp_path, settings=None):
                QT_QPA_PLATFORM="offscreen",
                PYTHONPATH=ROOT + os.pathsep + env.get("PYTHONPATH", ""))
     env.pop("SHELLCENTRAL_OPENED_DIR", None)
-    return env
+    from pc_adb import no_adb_of_this_pc
+    return no_adb_of_this_pc(env, tmp_path)
+
+
+def test_the_real_program_takes_no_adb_of_this_pc(tmp_path, monkeypatch):
+    """The program these tests start has an ADB part: it runs no adb of this PC (pc_adb.py)."""
+    from pc_adb import adb_of_this_pc, adb_taken
+    adb_of_this_pc(tmp_path / "pc", monkeypatch)
+    assert adb_taken(child_env(tmp_path)) == [None, "5999"]
 
 
 # A worker that outlives its window, as a closed tab's connect to a machine that

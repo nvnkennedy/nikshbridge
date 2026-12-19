@@ -64,9 +64,17 @@ def test_another_folder_is_another_window(gui, tmp_path, monkeypatch):
 
 
 def _env(tmp_path):
-    return dict(os.environ, QT_QPA_PLATFORM="offscreen", NIKSHBRIDGE_HOME=str(tmp_path / "home"),
-                PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring", ANDROID_ADB_SERVER_PORT="5998",
-                NIKSHBRIDGE_AUTO_FETCH="0")
+    from pc_adb import no_adb_of_this_pc
+    return no_adb_of_this_pc(dict(os.environ, QT_QPA_PLATFORM="offscreen", NIKSHBRIDGE_HOME=str(tmp_path / "home"),
+                                  PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring", ANDROID_ADB_SERVER_PORT="5998",
+                                  NIKSHBRIDGE_AUTO_FETCH="0"))
+
+
+def test_the_real_starts_take_no_adb_of_this_pc(tmp_path, monkeypatch):
+    """The program started below runs no adb of this PC (pc_adb.py): ADB Central's did, with the developer's phone."""
+    from pc_adb import adb_of_this_pc, adb_taken
+    adb_of_this_pc(tmp_path / "pc", monkeypatch)
+    assert adb_taken(_env(tmp_path)) == [None, "5998"]
 
 
 def _channel_up(name):
