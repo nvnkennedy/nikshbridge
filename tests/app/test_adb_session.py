@@ -159,9 +159,12 @@ def test_a_device_that_cannot_be_used_says_so_and_shift_r_tries_again(qapp, open
     from nikshbridge.adb.gui import device as logic
     real = logic.config_from_session
 
+    limit = [1]                              # (1 s for the try that is meant to fail; the one after Shift+R gets the ordinary time)
+
     def quick(session):
         config = real(session)
-        config.connect_timeout = 1
+        if limit[0]:
+            config.connect_timeout = limit[0]
         return config
     monkeypatch.setattr(logic, "config_from_session", quick)
     device.play(state="unauthorized")
@@ -171,7 +174,8 @@ def test_a_device_that_cannot_be_used_says_so_and_shift_r_tries_again(qapp, open
     tab.says("not connected")
     assert tab.page.term.reconnect_armed
     assert tab.page.page_bar.reconnect_button in tab.page.page_bar._offered()
-    device.play(state="device")
+    device.play(state="device", slow_s=1.5)    # (adb as slow as on a busy PC: the complete run of 19.12. failed here)
+    limit[0] = None
     tab.page.term.on_reconnect()
     tab.ready()
     assert tab.links[-1][0] is True
@@ -437,7 +441,10 @@ def test_open_and_close_twenty_times(qapp, opened, device):
     qtutil.wait_for_teardowns(15)
     if not spin(qapp, lambda: not device.left_running()):
         left = device.left_running()
-        raise AssertionError(f"still running: {[c for c in device.calls() if c['pid'] in left or c['ppid'] in left]}")
+        calls = [c for c in device.calls() if c["pid"] in left or c["ppid"] in left]
+        # (which one: pip's launcher (ppid) that the console ended, or the stand-in behind it (pid)? OPEN, 19.12.)
+        raise AssertionError(f"still running: {left}; launchers: {[c['ppid'] for c in calls if c['ppid'] in left]}, "
+                             f"stand-ins: {[c['pid'] for c in calls if c['pid'] in left]}; calls: {calls}")
     qtutil.wait_parked(10)
     wait(qapp, lambda: len([t for t in _own_threads() if "scrollback" not in t.name and "watch" not in t.name]) == 0, f"{_own_threads()}")
     from nikshbridge.adb.gui import devices
@@ -742,3 +749,16 @@ def test_no_command_names_the_old_tool(capsys):
                 yield from helps(sub)
     text = "\n".join(helps(build_parser()))
     assert "nikshbridge adb" in text and "adbcentral" not in text.lower() and "adb central" not in text.lower()
+
+
+def test_a_shell_that_opened_just_before_its_tab_closed_is_ended(qapp, opened, device):
+    """Its thread had opened it and ended, its "ok" still waited in the event queue, then the tab closed: the shell must end too
+    (the complete run of 19.12. and GitHub's Windows on 15.12.: an adb shell was left running after twenty opens and closes)."""
+    tab = opened()
+    term = tab.page.term_page
+    wait(qapp, lambda: term._opening is not None, "the shell did not start opening")
+    thread = term._opening
+    assert thread.wait(20000)                # opened; its "ok" is not handled yet (no event loop ran meanwhile)
+    assert thread.shell._proc is not None
+    tab.close()
+    wait(qapp, lambda: not device.left_running(), f"still running: {device.left_running()}")

@@ -195,6 +195,7 @@ def main():
         out(f"Successfully paired to {args[1]}\n" if code == "123456" else "Failed: wrong code\n")
         return 0
     if verb == "wait-for-device" or verb.startswith("wait-for"):
+        time.sleep(read().get("slow_s", 0))         # (adb as slow as on a busy PC)
         while state() != "device":
             time.sleep(0.05)
         return 0
