@@ -1506,7 +1506,7 @@ class MainWindow(QMainWindow):
         if show is None:
             show = not (self.sidebar_shown() or (pop is not None and pop.isVisible()))
         show = bool(show)
-        if show and self._narrow():
+        if show and not self.embedded and self._narrow():
             self._sessions_over_page()   # (too narrow for both side by side: over the page; nothing is remembered)
             return
         if not show and pop is not None and pop.isVisible():
@@ -1753,8 +1753,8 @@ class MainWindow(QMainWindow):
     def _follow_width(self) -> None:
         """M3: made narrow, the panel beside the page folds to its handle (still wanted: wide again, it comes back);
         the popup over the page folds when the window gets wide."""
-        if getattr(self, "_sidebar_by_host", False):
-            return
+        if self.embedded or getattr(self, "_sidebar_by_host", False):
+            return                       # (in a host the host owns the room and has its own setting for the panel)
         from . import settings as _s
         narrow, panel = self._narrow(), self._sessions_panel
         pop = getattr(self, "_sessions_pop", None)

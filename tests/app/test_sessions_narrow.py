@@ -78,3 +78,18 @@ def test_a_window_made_narrow_folds_the_panel_and_wide_again_brings_it_back(gui,
     narrow["on"] = False
     window._follow_width()
     assert window._sessions_panel.isVisible()
+
+
+def test_inside_a_host_nothing_folds_the_host_owns_the_room(gui, window, monkeypatch):
+    """(CI 50482181324: a host's 800 px slot counted as narrow on Linux and the tabs moved.) In a host the panel stays as the host
+    set it: the host has its own setting for it."""
+    window.toggle_sidebar(True)
+    assert gui(lambda: window._sessions_panel.isVisible(), 5)
+    monkeypatch.setattr(window, "embedded", True)
+    monkeypatch.setattr(window, "_narrow", lambda: True)
+    window._follow_width()
+    assert window._sessions_panel.isVisible()
+    window.toggle_sidebar(False)
+    window.toggle_sidebar(True)
+    pop = getattr(window, "_sessions_pop", None)
+    assert (pop is None or not pop.isVisible()) and window._sessions_panel.isVisible()
