@@ -1366,19 +1366,33 @@ class MainWindow(QMainWindow):
         self._refresh_home()
         self.theme_changed.emit(name)
 
+    _icon_mode = None                    # "light" / "dark": the taskbar's mode the icon was set for (hosted: none)
+    TASKBAR_LOOK_MS = 3000               # how often the taskbar's mode is looked at (a registry read)
+
     def _apply_app_icon(self, name=None):
-        """Set the window + taskbar icon to the current theme's variant (dark =
-        original artwork, light = generated light-tile variant). Hosted, those
-        icons are the host's."""
-        if name is None:
-            name = theme.current_name()
+        """Set the window + taskbar icon by Windows' taskbar mode: the light tile on a light taskbar, the dark one
+        on a dark taskbar (not by NikShBridge's own theme). It follows a change while NikShBridge runs. Hosted,
+        those icons are the host's."""
         if not self.embedded:
-            ic = theme.app_icon(name)
-            if ic is not None and not ic.isNull():
-                self.setWindowIcon(ic)
-                QApplication.instance().setWindowIcon(ic)
+            self._follow_taskbar(force=True)
+            timer = getattr(self, "_taskbar_timer", None)
+            if timer is None:
+                timer = self._taskbar_timer = QTimer(self)
+                timer.setInterval(self.TASKBAR_LOOK_MS)
+                timer.timeout.connect(self._follow_taskbar)
+                timer.start()
         if hasattr(self, "_theme_act"):
             self._theme_act.setIcon(self._theme_icon())
+
+    def _follow_taskbar(self, force=False) -> None:
+        mode = "light" if theme.taskbar_is_light() else "dark"
+        if self.embedded or (mode == self._icon_mode and not force):
+            return
+        ic = theme.app_icon(mode)
+        if ic is not None and not ic.isNull():
+            self.setWindowIcon(ic)
+            QApplication.instance().setWindowIcon(ic)
+        self._icon_mode = mode
 
     def check_updates(self):
         """Manually check PyPI for a newer version (Help menu). Runs the

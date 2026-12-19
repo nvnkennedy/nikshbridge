@@ -242,6 +242,24 @@ def icon_path(name: str = "dark", ext: str = "png") -> str:
     return os.path.join(_assets_dir(), f"{base}.{ext}")
 
 
+_PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+
+
+def taskbar_is_light() -> bool:
+    """Whether Windows shows a light taskbar ("Choose your mode": Light, or Custom with a light Windows mode). Elsewhere, and Windows 10
+    without the setting: dark. (As ADB Central reads it.)"""
+    import sys
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _PERSONALIZE) as key:
+            value, _kind = winreg.QueryValueEx(key, "SystemUsesLightTheme")
+        return bool(value)
+    except (OSError, ValueError):
+        return False
+
+
 def app_icon(name: str = "dark"):
     """QIcon for the app / taskbar in theme *name*: the dark tile, or the light
     one in a light theme (the ICO holds the small sizes, drawn bolder)."""
