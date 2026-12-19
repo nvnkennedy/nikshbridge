@@ -8,6 +8,7 @@ import time
 import pytest
 
 from shellcentral.gui import transfer_log as tl
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 
 # ------------------------------------------------------------------ transfer log
@@ -87,7 +88,6 @@ def test_folder_items_show_files_and_bytes_not_a_percentage():
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 
 
 def wait_until(predicate, timeout=20.0):
@@ -95,7 +95,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(25)
+        qt_pump(25)
     return predicate()
 
 
@@ -123,7 +123,7 @@ def browser(qapp, ssh, ssh_server, tmp_path):
     widget.close_browser()
     widget.close_browser()
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def remote_names(widget):

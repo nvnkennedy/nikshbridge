@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -17,12 +18,11 @@ from shellcentral.gui import ssh_setup  # noqa: E402
 
 
 def wait_until(cond, seconds=10.0):
-    from PySide6.QtTest import QTest
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if cond():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return bool(cond())
 
 

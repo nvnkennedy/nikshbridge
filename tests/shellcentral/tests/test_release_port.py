@@ -7,11 +7,11 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
-from PySide6.QtTest import QTest  # noqa: E402
 
 from shellcentral.gui import NikShBridgeWidget  # noqa: E402
 from shellcentral.gui import session_widgets as sw  # noqa: E402
@@ -24,7 +24,7 @@ def wait_until(cond, seconds=10.0):
     while time.monotonic() < end:
         if cond():
             return True
-        QTest.qWait(10)
+        qt_pump(10)
     return bool(cond())
 
 
@@ -90,7 +90,7 @@ def test_the_port_is_free_when_it_says_so_and_comes_back(session, ports):
     session.disconnected.connect(events.append)
     ports.slow.clear()
     session.release_port("flashing", lambda: events.append("free" if ports.owner is None else "?"))
-    QTest.qWait(50)
+    qt_pump(50)
     assert session.state == "disconnected" and "free" not in events and len(events) == 1
     ports.slow.set()
     assert wait_until(lambda: "free" in events)
@@ -105,7 +105,7 @@ def test_wanted_back_before_it_is_closed(session, ports):
     ports.slow.clear()
     session.release_port()
     session.reopen_port()
-    QTest.qWait(50)
+    qt_pump(50)
     assert ports.opened == 1
     ports.slow.set()
     assert wait_until(lambda: session.state == "connected" and ports.opened == 2)
@@ -149,10 +149,10 @@ def test_over_the_process_interface(ports, bridge):  # noqa: F811
     rid = bridge.request("open_serial", device="COM7")
     sid = bridge.out.reply(rid)["result"]["session"]
     assert wait_until(lambda: ports.owner is not None)
-    QTest.qWait(50)
+    qt_pump(50)
     ports.slow.clear()
     rid = bridge.request("release_port", session=sid, note="flashing")
-    QTest.qWait(50)
+    qt_pump(50)
     assert bridge.out.reply(rid) is None
     ports.slow.set()
     assert wait_until(lambda: bridge.out.reply(rid) is not None)

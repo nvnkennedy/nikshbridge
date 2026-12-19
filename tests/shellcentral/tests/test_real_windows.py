@@ -70,6 +70,8 @@ def test_a_host_window(tmp_path, hosting, scale):
         assert seen[key] is not None, (key, seen)
     assert None not in seen["resize_s"] + seen["move_s"], seen
     assert seen["in_front"] and seen["host_kept_focus"] is True, seen
+    assert seen["enter_opens"] == 1, seen          # Enter after a host's open: no second
+    assert seen["dialog_in_front_after_host_click"] is True, seen
     relation = seen["relation"]
     assert relation["child"] is (hosting == "child")
     if hosting == "owned":
@@ -132,3 +134,36 @@ def test_killing_the_host_leaves_no_process(tmp_path, hosting, scale):
         with open(target, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"killed_host": hosting, "scale": scale,
                                  "gone_s": round(time.monotonic() - begin, 2)}) + "\n")
+
+
+def test_a_program_asked_to_close_for_its_port_closes():
+    """port_holder.ask_to_close: the program's own windows get a close message, as
+    its close button sends (a Tk window stands in for a terminal program)."""
+    from shellcentral.gui import port_holder
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import tkinter; root = tkinter.Tk(); root.title('holder');"
+         " root.after(300, lambda: print('ready', flush=True)); root.mainloop()"],
+        stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == "ready"
+        assert port_holder.ask_to_close(child.pid) >= 1
+        child.wait(10)
+        assert not port_holder.is_running(child.pid)
+    finally:
+        if child.poll() is None:
+            child.kill()
+
+
+def test_the_dark_title_bar_is_set_on_a_real_window():
+    """title_bars.set_dark on a real dialog (Black theme: dark, White: light)."""
+    code = ("import sys; from PySide6.QtWidgets import QApplication, QDialog; "
+            "from shellcentral.gui import title_bars; app = QApplication(sys.argv[:1]); "
+            "d = QDialog(); d.show(); app.processEvents(); "
+            "print(title_bars.set_dark(int(d.winId()), True), "
+            "title_bars.set_dark(int(d.winId()), False), flush=True)")
+    env = dict(os.environ)
+    env.pop("QT_QPA_PLATFORM", None)
+    env["PYTHONPATH"] = ROOT
+    out = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT,
+                         capture_output=True, text=True, timeout=60)
+    assert out.stdout.split() == ["True", "True"], out.stdout + out.stderr

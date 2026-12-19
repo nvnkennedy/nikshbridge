@@ -11,6 +11,7 @@ import subprocess
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
@@ -20,12 +21,11 @@ from shellcentral.gui import log_sources  # noqa: E402
 
 
 def wait_until(predicate, timeout=20.0):
-    from PySide6.QtTest import QTest
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -397,8 +397,7 @@ def test_closing_the_session_ends_the_command_first(qapp, ssh_server):
         widget.show()
         tab = widget.logs_tab
         assert tab.cmd.itemText(0) == tab.cmd.currentText() == "slog2info -b app -w"
-        from PySide6.QtTest import QTest
-        QTest.qWait(300)
+        qt_pump(300)
         assert target.probes == []
         widget.inner.setCurrentWidget(tab)
         assert wait_until(lambda: len(target.probes) == 1)

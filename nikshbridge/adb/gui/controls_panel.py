@@ -44,7 +44,7 @@ _HOST_MARGINS = (12, 6, 12, 16)  # left, top, right, bottom around the sections
 
 # Explanations some connectivity toggles return when every method was refused
 # by the device (rather than raising); surface them as warnings, not success.
-_REFUSED_MARKERS = ("can't be", "permission-denied")
+_REFUSED_MARKERS = ("can't be", "permission-denied", "not confirmed")
 # A key, the typed text or a toggle that comes back False was refused by adb
 # or the device (offline, unauthorized, a timeout), not missing from it: the
 # "app may not be installed" hint is for the launchers only.
@@ -494,6 +494,8 @@ class ControlsPanel(QWidget):
             return f"[OK] {label}"
         if any(marker in text for marker in _REFUSED_MARKERS):
             return f"[WARNING] {label}: {text}"
+        if text.startswith("→"):  # (who took it: "Next track → com.x")
+            return f"[OK] {label} {text}"
         return f"[OK] {label}: {text}"
 
     def _slow_queue(self):

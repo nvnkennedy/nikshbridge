@@ -10,6 +10,7 @@ import sys
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -18,8 +19,7 @@ import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtGui import QShortcut  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QLineEdit, QMainWindow, QMessageBox,  # noqa: E402
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QLineEdit, QMainWindow, QVBoxLayout, QWidget)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -29,7 +29,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(25)
+        qt_pump(25)
     return predicate()
 
 
@@ -64,7 +64,7 @@ def host(qapp):
     yield window
     window.hide()
     window.deleteLater()
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 @pytest.fixture()
@@ -104,7 +104,7 @@ def window(qapp):
     win.shut_down()
     win.hide()
     win.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 # ------------------------------------------------------------------ the start page
@@ -409,7 +409,7 @@ def test_radio_rings_and_check_boxes_show_on_a_dark_host(app_look, embed, styles
     dlg = SessionDialog(turbo.main_window)
     dlg.show()
     try:
-        QTest.qWait(50)
+        qt_pump(50)
         radios = [r for r in dlg.findChildren(QRadioButton) if r.isVisible()]
         on = [r for r in radios if r.isChecked()]
         off = [r for r in radios if not r.isChecked()]
@@ -421,10 +421,10 @@ def test_radio_rings_and_check_boxes_show_on_a_dark_host(app_look, embed, styles
             assert accent_pixels(indicator_image(radio)) >= 30, radio.text()
         box = [b for b in dlg.findChildren(QCheckBox) if b.isVisible()][0]
         box.setChecked(False)
-        QTest.qWait(20)
+        qt_pump(20)
         assert visible(indicator_image(box), background) >= 20
         box.setChecked(True)
-        QTest.qWait(20)
+        qt_pump(20)
         assert accent_pixels(indicator_image(box)) >= 30
     finally:
         dlg.done(0)
@@ -439,7 +439,7 @@ def test_a_host_stylesheet_that_draws_indicators_keeps_its_own(app_look, embed):
     turbo = embed(theme="inherit")
     box = QCheckBox("x", turbo.main_window)
     box.show()
-    QTest.qWait(30)
+    qt_pump(30)
     image = indicator_image(box)
     magenta = sum(1 for y in range(image.height()) for x in range(image.width())
                   if image.pixelColor(x, y).name() == "#ff00ff")
@@ -467,7 +467,7 @@ def test_shellcentral_keeps_the_palette_and_font_of_the_host_window(app_look, ho
         w.show()
     radio.move(0, 40)
     box.move(0, 80)
-    QTest.qWait(30)
+    qt_pump(30)
     assert field.palette().color(QPalette.Base).name() == "#121212"
     assert field.font().pointSize() == 15 and radio.font().pointSize() == 15
     assert visible(indicator_image(radio), "#121212") >= 20
@@ -478,7 +478,7 @@ def test_shellcentral_keeps_the_palette_and_font_of_the_host_window(app_look, ho
                         (QPalette.Text, "#202020"), (QPalette.WindowText, "#202020")):
         light.setColor(role, QColor(color))
     host.setPalette(light)
-    QTest.qWait(30)
+    qt_pump(30)
     assert field.palette().color(QPalette.Base).name() == "#ffffff"
     assert visible(indicator_image(radio), "#ffffff") >= 20
 
@@ -489,7 +489,7 @@ def test_a_theme_of_its_own_gives_the_marks_back(app_look, embed):
     turbo = embed(theme="inherit")
     box = QCheckBox("x", turbo.main_window)
     box.show()
-    QTest.qWait(20)
+    qt_pump(20)
     assert box.property("shellcentral_indicator")
     turbo.set_theme("light")
     assert not box.property("shellcentral_indicator")
@@ -510,13 +510,13 @@ def test_a_host_stylesheet_set_later_still_wins(qapp, app_look, embed):
     turbo = embed(theme="inherit")
     box = QCheckBox("x", turbo.main_window)
     box.show()
-    QTest.qWait(30)
+    qt_pump(30)
     assert box.property("shellcentral_indicator")
     qapp.setStyleSheet(HOST_SHEET.replace("#c0c0c0", "#ff00ff"))
-    QTest.qWait(30)
+    qt_pump(30)
     assert magenta_pixels(indicator_image(box)) >= 20
     qapp.setStyleSheet("")                              # and back: NikShBridge's ring
-    QTest.qWait(30)
+    qt_pump(30)
     assert magenta_pixels(indicator_image(box)) == 0
     assert visible(indicator_image(box), "#121212") >= 20
 
@@ -536,7 +536,7 @@ def counting_box(window):
     box = Box("x", window)
     box.given = []
     box.show()
-    QTest.qWait(30)
+    qt_pump(30)
     assert box.property("shellcentral_indicator")
     return box
 
@@ -554,7 +554,7 @@ def test_marks_are_never_restyled_inside_the_hosts_own_restyle(qapp, app_look, e
         qapp.setStyleSheet(f"QLabel {{ color: {colour}; }}")
     box.inside = False
     assert box.given == []
-    QTest.qWait(30)
+    qt_pump(30)
     assert box.given == [False]                         # three restyles, one round
 
 
@@ -568,9 +568,9 @@ def test_the_same_style_is_not_given_again(qapp, app_look, embed):
     box.given.clear()
     for _ in range(5):
         QApplication.sendEvent(turbo.main_window, QEvent(QEvent.StyleChange))
-        QTest.qWait(5)
+        qt_pump(5)
     indicators.follow(turbo.main_window)
-    QTest.qWait(5)
+    qt_pump(5)
     assert box.given == []
 
 
@@ -581,12 +581,12 @@ def test_a_stylesheet_of_the_hosts_window_set_later_still_wins(app_look, host, e
     turbo = embed(theme="inherit")
     box = QCheckBox("x", turbo.main_window)
     box.show()
-    QTest.qWait(30)
+    qt_pump(30)
     host.setStyleSheet(HOST_SHEET.replace("#c0c0c0", "#ff00ff"))
-    QTest.qWait(30)
+    qt_pump(30)
     assert magenta_pixels(indicator_image(box)) >= 20
     host.setStyleSheet("")
-    QTest.qWait(30)
+    qt_pump(30)
     assert magenta_pixels(indicator_image(box)) == 0
     assert visible(indicator_image(box), "#121212") >= 20
 
@@ -599,7 +599,7 @@ def test_a_window_deleted_before_its_marks_are_restyled(qapp, app_look, embed):
     turbo.shutdown()
     turbo.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)    # ...and it is gone
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def test_the_marks_style_is_never_built_on_the_applications_own(qapp, app_look):
@@ -627,7 +627,7 @@ def test_a_host_style_of_its_own_is_left_alone(qapp, app_look, embed):
     turbo = embed(theme="inherit")
     box = QCheckBox("x", turbo.main_window)
     box.show()
-    QTest.qWait(30)
+    qt_pump(30)
     assert not box.property("shellcentral_indicator")
 
 
@@ -664,15 +664,15 @@ def test_the_style_behind_a_host_stylesheet_decides(qapp, app_look, embed):
     turbo = embed(theme="inherit")
     box = QCheckBox("x", turbo.main_window)
     box.show()
-    QTest.qWait(20)
+    qt_pump(20)
     assert not box.property("shellcentral_indicator")
     qapp.setStyleSheet("")
     qapp.setStyle(QStyleFactory.create("Windows"))
     qapp.setStyleSheet("QLabel { color: #e0e0e0; }")
-    QTest.qWait(20)
+    qt_pump(20)
     other = QCheckBox("y", turbo.main_window)
     other.show()
-    QTest.qWait(20)
+    qt_pump(20)
     assert other.property("shellcentral_indicator")
 
 
@@ -715,7 +715,7 @@ def test_an_empty_mark_over_a_see_through_background_is_not_solid(app_look, embe
     radio = QRadioButton("off", pad)
     radio.move(10, 10)
     radio.show()
-    QTest.qWait(30)
+    qt_pump(30)
     image = indicator_image(radio)             # (the button alone: no page under it)
     centre = image.pixelColor(image.width() // 2, image.height() // 2)
     from shellcentral.gui.theme import contrast
@@ -735,7 +735,7 @@ def test_a_box_polished_before_it_joins_the_window_gets_the_marks(app_look, embe
     box.sizeHint()                                      # polished on its own
     box.setParent(turbo.main_window)
     box.show()
-    QTest.qWait(20)
+    qt_pump(20)
     assert box.property("shellcentral_indicator")
 
 
@@ -997,7 +997,7 @@ def test_a_parentless_widget_the_host_forgot_is_kept_alive(qapp, ssh_server):
     handler, key = session.handler, id(turbo)
     del turbo
     gc.collect()
-    QTest.qWait(30)
+    qt_pump(30)
     assert key in embed._LIVE and session.state == "connected"
     embed._LIVE[key].shutdown()
     assert wait_until(lambda: not handler.is_connected)
@@ -1026,20 +1026,23 @@ def test_close_event_on_a_stand_alone_widget_shuts_it_down(qapp):
     turbo.close()
     assert turbo.is_shut_down
     turbo.deleteLater()
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def test_confirm_close_asks_only_with_sessions_shown(ssh_server, embed, monkeypatch):
     turbo = embed()
     asked = []
 
-    def answer(*_a, **_k):
-        asked.append(True)
-        return QMessageBox.No
-    monkeypatch.setattr(QMessageBox, "question", answer)
+    from shellcentral.gui import main_window as mw
+
+    def answer(box, close):
+        asked.append(box.text())
+        return False
+    monkeypatch.setattr(mw, "_ask", answer)
     assert turbo.confirm_close() is True and asked == []
     _connect(turbo, ssh_server)
-    assert turbo.confirm_close() is False and asked == [True]
+    assert turbo.confirm_close() is False and len(asked) == 1 and "1 session" not in asked[0]
+    assert "This session is open" in asked[0]
 
 
 def test_crash_guard_never_replaces_the_hosts_hook(embed, monkeypatch):
@@ -1129,11 +1132,12 @@ def test_the_embed_example_runs(qapp, ssh_server, monkeypatch):
         session = window.central.sessions()[0]
         assert wait_until(lambda: session.state == "connected")
     finally:
-        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+        from shellcentral.gui import main_window as mw
+        monkeypatch.setattr(mw, "_ask", lambda box, close: True)
         window.close()
     assert window.central.is_shut_down
     window.deleteLater()
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def test_the_library_demo_imports_and_connects(qapp, ssh_server):
@@ -1149,7 +1153,7 @@ def test_the_library_demo_imports_and_connects(qapp, ssh_server):
     assert wait_until(lambda: "echo hi" in demo.log.toPlainText())
     demo.close()
     demo.deleteLater()
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def test_split_view_menu_actions_skip_the_start_tab(window):

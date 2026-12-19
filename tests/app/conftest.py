@@ -76,3 +76,15 @@ def pytest_sessionfinish(session):
     for name in ("nikshbridge.gui.qtutil", "nikshbridge.adb.gui.qtutil"):
         if name in sys.modules:
             sys.modules[name].wait_parked(15)
+
+
+@pytest.fixture(autouse=True)
+def _close_question_answered(monkeypatch):
+    """The window's close question (Shell Central's: a box of its own, named sessions) is answered "close", as the fixtures here
+    meant with their QMessageBox.question -> Yes; a test that wants another answer patches main_window._ask itself. A box nobody
+    answers would wait for ever."""
+    try:
+        from nikshbridge.gui import main_window
+    except ImportError:
+        return
+    monkeypatch.setattr(main_window, "_ask", lambda box, close: True)

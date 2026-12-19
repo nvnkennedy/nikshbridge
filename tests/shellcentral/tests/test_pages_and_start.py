@@ -8,6 +8,7 @@ import json
 import os
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -276,14 +277,14 @@ def window(qapp):
     win.store._commit = keep_in_memory(win.store)
     win.resize(1200, 760)
     win.show()
-    QTest.qWait(20)
+    qt_pump(20)
     win.refresh_sessions()
     yield win
     win.toggle_sidebar(False)
     win.hide()
     win.store.sessions = before
     win.deleteLater()
-    QTest.qWait(30)
+    qt_pump(30)
     theme.set_active(None)
     settings.save({"sessions_shown": False})
 

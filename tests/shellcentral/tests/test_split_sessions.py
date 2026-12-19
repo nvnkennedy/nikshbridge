@@ -13,12 +13,12 @@ import socket
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QLabel, QMenu, QPushButton,  # noqa: E402
                                QSplitter, QToolButton)
 
@@ -30,7 +30,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -52,7 +52,7 @@ def window(qapp):
     win.hide()
     win.deleteLater()
     qtutil.wait_for_teardowns(10)
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def _ssh(window, server, name):
@@ -451,7 +451,7 @@ def test_embedding_keeps_listing_the_sessions_of_a_split(ssh_server, qapp):
         widget.shutdown()
         widget.deleteLater()
         qtutil.wait_for_teardowns(10)
-        QTest.qWait(50)
+        qt_pump(50)
 
 
 # --------------------------------------------------------------------------- #

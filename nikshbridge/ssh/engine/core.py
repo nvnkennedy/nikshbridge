@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import errno
 import hashlib
+import itertools
 import os
 import shlex
 import shutil
@@ -614,6 +615,52 @@ def _error_text(code: int) -> str:
     return os.strerror(code)
 
 
+class _StepClock(logging.Handler):
+    """When a sign-in's steps ended, from Paramiko's own lines on a log channel
+    of this connection's own: the SSH hello came ("Connected (version"), the
+    keys were switched ("Switch to new keys"), the password or key went through
+    ("Authentication (... successful"). What reaches the channel goes on to the
+    one it stands in for, as before, from that one's level up."""
+
+    MARKS = (("Connected (version", "ssh hello"), ("Switch to new keys", "keys"),
+             ("Authentication (", "password / key"))
+    _numbers = itertools.count(1)
+
+    def __init__(self, channel: str):
+        super().__init__(logging.DEBUG)
+        self.channel = f"{channel}.sc{next(self._numbers)}"
+        self.at: dict = {}
+        self._forward = logging.getLogger(channel)
+        logger = logging.getLogger(self.channel)
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        logger.addHandler(self)
+
+    def emit(self, record):
+        try:
+            message = record.getMessage()
+        except Exception:
+            return
+        for start, step in self.MARKS:
+            if step not in self.at and message.startswith(start):
+                self.at[step] = record.created
+        if record.levelno >= self._forward.getEffectiveLevel():
+            self._forward.handle(record)
+
+    def drop(self) -> None:
+        """The channel is not needed any more (one per connection made)."""
+        logger = logging.getLogger(self.channel)
+        logger.removeHandler(self)
+        logging.Logger.manager.loggerDict.pop(self.channel, None)
+
+
+def _channels_open(transport) -> int:
+    try:
+        return len(transport._channels.values())
+    except Exception:
+        return 0
+
+
 def _tcp_connect(host: str, port: int, timeout: Optional[float], *,
                  nodelay: bool = False, watch: Optional[_CancelWatch] = None):
     """socket.create_connection, but one a cancel stops within 0.1 s, and with
@@ -850,6 +897,11 @@ class SSHHandler:
         # string from the last handshake (see check)
         self._auth_method: Optional[str] = None
         self._last_banner = ""
+        # where the last sign-in's time went: [(step, seconds)] (tcp, ssh hello,
+        # keys, password / key), from a _StepClock on each client's log channel
+        self.last_connect_steps: list = []
+        self._clock: Optional[_StepClock] = None
+        self._tcp_times: Optional[tuple] = None
         # command_mode="auto": (host, way) once probed — way "exec" | "pty" | "login"
         self._way: Optional[tuple] = None
         self._way_lock = threading.Lock()
@@ -1191,8 +1243,10 @@ class SSHHandler:
                 and not self._supports_transport_factory()):
             self._apply_legacy_algorithms()
         client = paramiko.SSHClient()
-        if self._paramiko_log:
-            client.set_log_channel(self._paramiko_log)
+        if self._clock is not None:
+            self._clock.drop()
+        self._clock = _StepClock(self._paramiko_log or "paramiko.transport")
+        client.set_log_channel(self._clock.channel)
         if self.config.host_key_policy == "ignore":
             # Lab mode: don't load any known_hosts and accept whatever key the
             # server presents - even a CHANGED one. Use for reimaged / DHCP
@@ -1353,8 +1407,11 @@ class SSHHandler:
         """The TCP connection to the target (not through a jump host): one a
         cancel can interrupt, with TCP_NODELAY when the config asks for it."""
         cfg = self.config
-        return _tcp_connect(cfg.host, cfg.port, cfg.connect_timeout,
+        began = time.time()
+        sock = _tcp_connect(cfg.host, cfg.port, cfg.connect_timeout,
                             nodelay=cfg.tcp_nodelay, watch=watch)
+        self._tcp_times = (began, time.time())
+        return sock
 
     def _shut(self, client) -> None:
         """Close the client of a failed attempt, keeping the server's version
@@ -1771,12 +1828,30 @@ class SSHHandler:
                 with _CancelWatch(cancel) as watch:
                     # read by _connect_locked (under the lock: one connect at a time)
                     self._connect_watch = watch
-                    return self._connect_locked()
+                    self._tcp_times = None
+                    done = self._connect_locked()
+                    self.last_connect_steps = self._steps_of_the_sign_in()
+                    return done
             except BaseException:
                 self._close_jump()      # never leave a jump connection behind
                 raise
             finally:
                 self._connect_watch = outer
+
+    def _steps_of_the_sign_in(self) -> list:
+        """[(step, seconds)] of the connection just made: tcp, ssh hello, keys,
+        password / key ([] when it went through a jump host: no TCP of its own)."""
+        clock, tcp = self._clock, self._tcp_times
+        if clock is None or tcp is None:
+            return []
+        marks = [("tcp", tcp[1])] + [(step, clock.at.get(step)) for _s, step in
+                                     _StepClock.MARKS[:-1]] + [("password / key", time.time())]
+        steps, last = [], tcp[0]
+        for step, at in marks:
+            if at is not None:
+                steps.append((step, max(0.0, at - last)))
+                last = at
+        return steps
 
     def _connect_locked(self) -> "SSHHandler":
         cfg = self.config
@@ -2249,6 +2324,9 @@ class SSHHandler:
         session's too — close with it."""
         if sticky:
             self._gone.set()
+            clock, self._clock = self._clock, None
+            if clock is not None:
+                clock.drop()                 # (its log channel, one per connection)
         with self._conn_lock:
             self._closed = bool(sticky)
             self._close_jump()
@@ -3842,8 +3920,11 @@ class SSHHandler:
         except (paramiko.SSHException, EOFError, OSError) as exc:
             if state["expired"]:
                 raise too_late() from exc
+            told = str(exc or type(exc).__name__)
+            if "opening channel" in told.lower():
+                told += f" ({_channels_open(t)} channels open on this connection)"
             raise SSHTransferError(
-                f"Could not start SFTP on {self.config.host}: {exc or type(exc).__name__}"
+                f"Could not start SFTP on {self.config.host}: {told}"
                 f" (is an SFTP server enabled on that machine?)") from exc
         finally:
             if timer is not None:

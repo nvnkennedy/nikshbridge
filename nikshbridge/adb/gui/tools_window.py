@@ -203,6 +203,33 @@ class _ToolCard(QFrame):
             self.error.show()
 
 
+def check_lines(report: dict, updating: bool = False) -> list:
+    """One log line per tool for what a check found (Check for updates said
+    nothing of a tool that was the newest).  *updating*: what is outdated or
+    missing is updated next."""
+    lines = []
+    for tool in TOOLS:
+        entry = (report or {}).get(tool) or {}
+        state, have, newest = entry.get("state"), entry.get("version"), entry.get("latest")
+        if state == "up-to-date":
+            lines.append(f"[OK] {tool} {have} is the newest")
+        elif state == "update-available":
+            then = " — updating…" if updating else " — Update in the adb & scrcpy window"
+            lines.append(f"[INFO] {tool} {newest} is out (you have {have}){then}")
+        elif state == "not-found":
+            then = f" — installing {newest}…" if updating and newest else ""
+            lines.append(f"[INFO] {tool} is not on this PC{then}")
+        elif state == "older-in-use":
+            lines.append(f"[INFO] {tool} {have} runs (a path set on purpose); {newest} is out")
+        elif state == "not-downloadable":
+            lines.append(f"[INFO] {tool} {have or ''}: no download for this PC".replace("  ", " "))
+        else:
+            why = entry.get("error") or "not read"
+            lines.append(f"[WARNING] {tool} {have or ''}: its newest release could not be read "
+                         f"({why})".replace("  ", " "))
+    return lines
+
+
 class ToolsWindow(QDialog):
     """See the module.  One per main window (``MainWindow.open_tools_window``)."""
 
@@ -294,6 +321,9 @@ class ToolsWindow(QDialog):
         try:
             self.show_report(report)
             if then_update:
+                if callable(self._log):  # (Check for updates: what it found, in the log)
+                    for line in check_lines(report, updating=True):
+                        self._log(line)
                 outdated = self._outdated()
                 if outdated:
                     self.update_tools(outdated)

@@ -14,15 +14,15 @@ import time
 import pytest
 
 from shellcentral.gui.localshell import LocalShell
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 
 def wait_until(predicate, timeout=20.0):
-    from PySide6.QtTest import QTest
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -285,7 +285,6 @@ def test_a_save_result_is_not_wiped_by_the_live_status(qapp, tmp_path, monkeypat
     """While live, "● live — N lines" was re-set every 50 ms tick, new lines or
     not: "saved N lines to …" flashed for < 50 ms, and a failed save went
     unreported."""
-    from PySide6.QtTest import QTest
     from shellcentral.gui import logs_tab
     monkeypatch.setattr(logs_tab, "_NOTE_SECONDS", 1.0, raising=False)
     tab = logs_tab.LogsTab()
@@ -298,12 +297,12 @@ def test_a_save_result_is_not_wiped_by_the_live_status(qapp, tmp_path, monkeypat
         assert wait_until(lambda: tab.statusrow.text() == "● live — 3 lines")
         tab._save_to(str(tmp_path / "log.txt")).join(10)
         assert wait_until(lambda: tab.statusrow.text().startswith("saved 3 lines"))
-        QTest.qWait(1500)            # live, past the note's time, no new lines
+        qt_pump(1500)            # live, past the note's time, no new lines
         assert tab.statusrow.text().startswith("saved 3 lines")
         tab._save_to(str(tmp_path / "no-such-folder" / "log.txt")).join(10)
         assert wait_until(lambda: "could not save" in tab.statusrow.text())
         handler.queue.put("line 3")  # lines keep coming: the note stays its time
-        QTest.qWait(300)
+        qt_pump(300)
         assert "could not save" in tab.statusrow.text()
         assert wait_until(lambda: tab.statusrow.text() == "● live — 4 lines", 5)
     finally:

@@ -12,12 +12,12 @@ import subprocess
 import sys
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QFile, QFileInfo  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _OVERLAY_FLAGS = 0x20 | 0x40 | 0x8000     # SHGFI_ADDOVERLAYS, _OVERLAYINDEX, _LINKOVERLAY
@@ -86,7 +86,7 @@ def test_the_remote_panes_icons_are_asked_for_without_overlays(qapp, shell):
         for _ in range(200):
             if len(shell.asked) == 3:
                 break
-            QTest.qWait(20)
+            qt_pump(20)
     finally:
         icons.stop()
     assert sorted(shell.asked) == [("folder", _BY_TYPE), ("x", _BY_TYPE), ("x.txt", _BY_TYPE)]

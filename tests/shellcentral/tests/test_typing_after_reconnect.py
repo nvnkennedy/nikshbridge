@@ -286,3 +286,41 @@ def test_a_late_end_of_the_replaced_reader_leaves_the_new_connection_alone(sessi
     assert session._writer is not None and not session._reconnecting
     type_in(session, "still here")
     assert wait_until(lambda: b"still here" in session.recorded.got[-1], 5)
+
+
+# ------------------------------------------------------------------ the lines of a reconnect
+_TIME = r"\d\d:\d\d:\d\d"
+
+
+def test_a_drop_and_the_return_are_one_line_each_with_the_time(session, ssh_server):
+    """As in the agreed picture: a rule with "connection lost hh:mm:ss ·
+    reconnecting for 30 s", then "reconnected hh:mm:ss · was away m:ss"; a state
+    is written once (no dots per try, no brackets)."""
+    import re
+    assert connected(session)
+    ssh_server.transports[0].close()
+    assert back(session)
+    assert wait_until(lambda: "reconnected" in shown(session) and "was away" in shown(session))
+    text = shown(session)
+    assert re.search(rf"──── connection lost {_TIME} · reconnecting (in \d+ s, then )?for 30 s ─+",
+                     text), text
+    assert re.search(rf"──── reconnected {_TIME} · was away \d+:\d\d ─+", text), text
+    assert "[reconnected]" not in text and "[connection lost" not in text
+    assert text.count("connection lost") == 1 and text.count("reconnected ") == 1
+    lines = text.splitlines()
+    rule = next(line for line in lines if "connection lost" in line).rstrip()
+    assert len(rule) >= session.term.cols - 2           # to the terminal's width
+    at = lines.index(next(line for line in lines if "connection lost" in line))
+    assert "reconnected" in lines[at + 1]               # no empty line between states
+
+
+def test_given_up_it_says_ssh_closed_once(session, ssh_server):
+    import re
+    assert connected(session)
+    ssh_server.close()                   # the unit is gone for good
+    assert wait_until(lambda: session._reconnecting)
+    session._reconnect_until = 0.0       # (its window is over at the next try)
+    assert wait_until(lambda: "SSH closed" in shown(session), 30)
+    text = shown(session)
+    assert re.search(rf"──── SSH closed {_TIME} · Shift\+R reconnects ─+", text), text
+    assert "." * 3 not in text.replace("...", "") and text.count("SSH closed") == 1

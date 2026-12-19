@@ -6,13 +6,13 @@ from __future__ import annotations
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
@@ -21,7 +21,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(25)
+        qt_pump(25)
     return predicate()
 
 
@@ -86,7 +86,7 @@ def test_ssh_session_connects_types_and_closes(qapp, ssh_server):
     assert qtutil.wait_for_teardowns(10)
     assert not handler.is_connected
     widget.deleteLater()
-    QTest.qWait(100)
+    qt_pump(100)
 
 
 def test_a_closed_tab_gets_no_more_log_lines_from_its_connection(qapp, ssh_server):
@@ -148,7 +148,7 @@ def test_closing_a_tab_mid_connect_closes_what_the_connect_opened(qapp, ssh_serv
     widget = SshSessionWidget(_session(ssh_server.port), "good", "")
     widget.close_session()                            # before the connect returns
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
     assert wait_until(lambda: len(ssh_server.transports) >= 1)
     assert wait_until(lambda: qtutil.wait_for_teardowns(0.1)
                       and not any(t.is_active() for t in ssh_server.transports), 20)
@@ -165,7 +165,7 @@ def test_closing_a_tab_stops_a_connect_to_a_machine_that_does_not_answer(qapp):
     try:
         widget = SshSessionWidget(_session(silent.getsockname()[1]), "good", "")
         connect = widget._ct
-        QTest.qWait(300)                     # it is waiting for the server's greeting
+        qt_pump(300)                     # it is waiting for the server's greeting
         assert connect.isRunning()
         widget.close_session()
         widget.deleteLater()
@@ -212,7 +212,7 @@ def window(qapp):
     yield win
     win.hide()
     win.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 class _FakeSession:

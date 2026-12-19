@@ -450,7 +450,9 @@ def _clear_old_copies(dest: str) -> None:
 
 
 def _move_aside(folder: str, to: str, tries: int = 10) -> None:
-    """Rename *folder*; a virus scanner that reads a file in it just now is waited for, two seconds at most."""
+    """Rename *folder*; a virus scanner that reads a file in it just now is
+    waited for, two seconds at most (an adb server that runs holds its exe for
+    good: that still fails, after the wait)."""
     for left in range(tries, 0, -1):
         try:
             os.rename(folder, to)

@@ -318,8 +318,11 @@ class SessionsPanel(QFrame):
                 item.setData(ROLE_KIND, "shell")
                 item.setData(ROLE_GROUP, "shells")
                 item.setData(ROLE_SHELL, label)
-                item.setData(ROLE_ADMIN, admin)
-                item.setToolTip(f"Click: {label} in a tab" + (". The shield: as administrator, in a window of its own" if admin else ""))
+                item.setData(ROLE_ADMIN, admin and self.shell_enabled(label, True))
+                if not self.shell_enabled(label, False):
+                    item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                item.setToolTip(f"Click: {label} in a tab" + (
+                    ". The shield: as administrator, in a window of its own" if admin else ""))
                 lst.addItem(item)
         if open_rows:
             self._add_group("open", "Open now", len(open_rows), folded.get("open", False))
@@ -363,10 +366,17 @@ class SessionsPanel(QFrame):
 
     TWIN_S = 2.0                         # the same row asked for again within this: one session
 
+    @staticmethod
+    def shell_enabled(label: str, admin: bool = False) -> bool:
+        """Whether a shell may be opened (the window sets its own: by its actions)."""
+        return True
+
     def shell_asked(self, label: str, admin: bool) -> None:
         """One click opens it; a double-click is one click here, and so is the
         same row asked for again within 2 s (Enter held down or pressed again:
         one session). Each ask moves the 2 s on."""
+        if not self.shell_enabled(label, admin):
+            return                       # (its action is off: a host holds it)
         now = time.monotonic()
         last, self._shell_last = self._shell_last, (label, admin, now)
         # (with or without the shield: a double-click on it is one ask, as administrator)

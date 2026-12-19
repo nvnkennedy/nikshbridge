@@ -7,11 +7,11 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
-from PySide6.QtTest import QTest  # noqa: E402
 
 
 def wait_until(predicate, timeout=20.0):
@@ -19,7 +19,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(25)
+        qt_pump(25)
     return predicate()
 
 
@@ -111,7 +111,7 @@ def test_the_line_is_sent_once_and_not_shown(target, open_tab):
     tab = open_tab(server.port)
     assert wait_until(lambda: typed_lines(state))
     assert wait_until(lambda: tab._ls_hold is None)      # its mark came
-    QTest.qWait(300)
+    qt_pump(300)
     assert len(typed_lines(state)) == 1
     text = screen(tab.term)
     assert "BusyBox v1.36 built-in shell" in text and "$" in text
@@ -125,7 +125,7 @@ def test_not_when_the_setting_is_off(target, open_tab, monkeypatch):
                         False if key == "ls_colors" else _real(key))
     (server, state) = target
     open_tab(server.port)
-    QTest.qWait(600)
+    qt_pump(600)
     assert typed_lines(state) == []
     assert session_widgets._LS_PROBE not in server.server.execs
 
@@ -135,7 +135,7 @@ def test_not_on_a_windows_target(target, open_tab):
     (server, state) = target
     state["windows"] = True
     open_tab(server.port)
-    QTest.qWait(600)
+    qt_pump(600)
     assert typed_lines(state) == []
     assert session_widgets._LS_PROBE not in server.server.execs
 
@@ -144,7 +144,7 @@ def test_not_with_a_shell_that_is_not_posix(target, open_tab):
     (server, state) = target
     state["shell"] = "/bin/csh"
     open_tab(server.port)
-    QTest.qWait(600)
+    qt_pump(600)
     assert typed_lines(state) == []
 
 
@@ -179,7 +179,7 @@ def test_the_line_starts_with_a_space_and_goes_only_to_minimal_shells(target, op
     (server, state) = target
     state["shell"] = "/bin/bash"                       # bash sets an alias of its own
     open_tab(server.port)
-    QTest.qWait(1200)
+    qt_pump(1200)
     assert typed_lines(state) == []
 
 
@@ -190,7 +190,7 @@ def test_nothing_typed_or_sent_is_ever_mixed_with_the_line(target, open_tab):
     state["prompt"] = b""                              # the prompt comes later
     tab = open_tab(server.port)
     tab._send(b"rm -rf /tmp/build")                    # typed, no Enter yet
-    QTest.qWait(1500)
+    qt_pump(1500)
     assert typed_lines(state) == []
     assert b"rm -rf /tmp/build" in b"".join(state["typed"])
 
@@ -207,7 +207,7 @@ def test_a_host_line_sent_on_connected_arrives(target, qapp):
     widget.connected.connect(lambda up, _msg: up and widget._send(b"uname -a\r"))
     try:
         assert wait_until(lambda: b"uname -a" in b"".join(state["typed"]))
-        QTest.qWait(800)
+        qt_pump(800)
         assert typed_lines(state) == []                # and no ls line after it
     finally:
         widget.close_session()
@@ -223,7 +223,7 @@ def test_only_the_echo_is_hidden(target, open_tab):
     tab = open_tab(server.port)
     assert wait_until(lambda: typed_lines(state))
     assert wait_until(lambda: tab._ls_hold is None)
-    QTest.qWait(200)
+    qt_pump(200)
     text = screen(tab.term)
     assert "Last login: Sat Dec" in text and "alias" not in text
 

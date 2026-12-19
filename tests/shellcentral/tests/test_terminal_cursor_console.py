@@ -19,6 +19,7 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 
 def _term(qapp):
@@ -398,7 +399,7 @@ def test_the_local_terminal_tab_runs_the_shell_in_a_console(qapp, console_ctrl_c
         while time.monotonic() < deadline:
             if predicate():
                 return True
-            QTest.qWait(30)
+            qt_pump(30)
         return predicate()
 
     widget = LocalTerminalWidget()
@@ -417,7 +418,7 @@ def test_the_local_terminal_tab_runs_the_shell_in_a_console(qapp, console_ctrl_c
             QTest.keyClick(term, Qt.Key_Tab)
             assert wait_until(lambda: shows("C:\\Windows"), 20)
             QTest.keyClick(term, Qt.Key_Escape)       # cmd: clear the line
-        QTest.qWait(500)
+        qt_pump(500)
         cur = term.screen.cursor
         row = term.screen.row_text(len(term.screen.history.top) + cur.y)
         # the cursor is right after the prompt the shell left
@@ -429,7 +430,7 @@ def test_the_local_terminal_tab_runs_the_shell_in_a_console(qapp, console_ctrl_c
         assert wait_until(lambda: shows("1337"), 30)
         QTest.keyClick(term, Qt.Key_C, Qt.ControlModifier)
         assert wait_until(lambda: shows("KeyboardInterrupt"), 20)
-        QTest.qWait(700)
+        qt_pump(700)
         widget._on_keys(b"exit\r")
         assert wait_until(lambda: shows("shell exited"), 20)
     finally:
@@ -526,7 +527,6 @@ def test_a_hint_showing_when_the_tab_closes_does_not_end_the_app(qapp, monkeypat
     closed tab, and an error in a slot aborts a PyQt application. The timer is
     the tab's own now; the hint also leaves a status that changed alone."""
     pytest.importorskip("pyte")
-    from PySide6.QtTest import QTest
     from shellcentral.gui import local_terminal, qtutil
     monkeypatch.setattr(local_terminal.LocalTerminalWidget, "_HINT_MS", 200)
 
@@ -555,17 +555,17 @@ def test_a_hint_showing_when_the_tab_closes_does_not_end_the_app(qapp, monkeypat
         before = widget.status.text()
         widget._hint("hint one")
         assert widget.status.text() == "hint one"
-        QTest.qWait(400)
+        qt_pump(400)
         assert widget.status.text() == before            # back when it ends
         widget._hint("hint two")
         widget.status.setText("The shell has exited")     # replaced meanwhile
-        QTest.qWait(400)
+        qt_pump(400)
         assert widget.status.text() == "The shell has exited"
         widget._hint("hint three")
     finally:
         widget.close_session()
         widget.deleteLater()
-    QTest.qWait(600)                                     # past the hint's end: no crash
+    qt_pump(600)                                     # past the hint's end: no crash
     qtutil.wait_for_teardowns(5)
 
 
@@ -628,16 +628,15 @@ def _console_tab(monkeypatch, label):
 ])
 def test_clear_in_a_console_tab(qapp, monkeypatch, label, screen, expect):
     pytest.importorskip("pyte")
-    from PySide6.QtTest import QTest
     from shellcentral.gui import qtutil
     widget, shell = _console_tab(monkeypatch, label)
     try:
         widget.term.feed(b"earlier output\r\n" + screen)
-        QTest.qWait(100)
+        qt_pump(100)
         shell.written.clear()
         shell.resizes.clear()                            # (the tab's first size)
         widget._clear()
-        QTest.qWait(200)                                 # the writer thread
+        qt_pump(200)                                 # the writer thread
         shown = [widget.term.screen.row_text(len(widget.term.screen.history.top) + y)
                  .rstrip() for y in range(widget.term.screen.lines)]
         if expect == "hint":
@@ -716,7 +715,6 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
     `Read-Host`). Restart kept nothing of the previous screen (the new console
     wipes it)."""
     _console_or_skip()
-    from PySide6.QtTest import QTest
     from shellcentral.gui import qtutil
     from shellcentral.gui.local_terminal import LocalTerminalWidget
 
@@ -733,7 +731,7 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
         while time.monotonic() < deadline:
             if predicate():
                 return True
-            QTest.qWait(30)
+            qt_pump(30)
         return predicate()
 
     # The tab starts in the home folder, which the suite points into TEMP: on a
@@ -759,7 +757,7 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
                           and any(r.endswith(">") for r in rows()))
         widget._on_keys(b"echo first-line\r")
         assert wait_until(lambda: "first-line" in rows())
-        QTest.qWait(500)
+        qt_pump(500)
         widget._clear()
         # only the prompt is left (it may wrap, and cmd puts it on row 2)
         def only_the_prompt():
@@ -768,7 +766,7 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
                     and not any("first-line" in r for r in shown))
         assert wait_until(only_the_prompt, 15), rows()
         assert "first-line" in history()                      # kept, not wiped
-        QTest.qWait(500)                                      # a person's pause
+        qt_pump(500)                                      # a person's pause
         widget._on_keys(b"echo after-clear\r")
 
         command = ("> " if label == "PowerShell" else ">") + "echo after-clear"
@@ -800,9 +798,9 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
         widget._on_keys(ask)
         # the question itself, not the command line that asks it
         assert wait_until(lambda: any(r.startswith("name:") for r in rows()), 15), rows()
-        QTest.qWait(500)
+        qt_pump(500)
         widget._clear()
-        QTest.qWait(1500)
+        qt_pump(1500)
         shown = [r for r in rows() if r]
         if label == "PowerShell":
             # PSReadLine or a question? It cannot tell: nothing is touched
@@ -811,7 +809,7 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
         else:
             assert shown and shown[0].startswith("name:"), rows()   # cleared, in step
         widget._on_keys(b"abc\r")
-        QTest.qWait(1000)
+        qt_pump(1000)
         widget._on_keys(show)
         assert wait_until(lambda: "[abc]" in rows(), 15), rows()  # nothing slipped in
         if label == "PowerShell":
@@ -820,9 +818,9 @@ def test_clear_and_restart_keep_the_console_in_step(qapp, label, console_ctrl_c,
             widget._on_keys(b"function prompt { 'MY> ' }\r")
             assert wait_until(lambda: any(r == "MY>" for r in rows()), 15), rows()
             widget._on_keys(b"echo zz")
-            QTest.qWait(500)
+            qt_pump(500)
             widget._clear()
-            QTest.qWait(1000)
+            qt_pump(1000)
             widget._on_keys(b"z\r")
             assert wait_until(lambda: any(r == "MY> echo zzz" for r in rows())
                               and "zzz" in rows(), 15), rows()

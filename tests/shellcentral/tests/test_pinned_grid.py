@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -27,7 +28,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -59,7 +60,7 @@ def window(qapp):
     win.deleteLater()
     qtutil.wait_for_teardowns(10)
     settings.save({"sessions_layout": "auto"})
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def _ssh(window, server, name):
@@ -79,7 +80,7 @@ def two(ssh_server, window):
 def locals_(window):
     """The window with five local terminals (no connection needed)."""
     sessions = [window.open_local_terminal() for _ in range(5)]
-    QTest.qWait(30)                      # (offscreen gives the focus away once at the start)
+    qt_pump(30)                      # (offscreen gives the focus away once at the start)
     window.activateWindow()
     assert wait_until(lambda: QApplication.activeWindow() is window, 3)
     return window, sessions
@@ -224,7 +225,7 @@ def test_narrow_cells_keep_their_buttons(two):
         window.toggle_pin(session)
         window.toggle_pin(window.open_local_terminal())
     window.rename_page(pi, "a session with a name far too long for half of a small window")
-    QTest.qWait(100)
+    qt_pump(100)
     for session in window._grid.sessions():
         cell = window._grid.cell(session)
         left = 0
@@ -339,10 +340,10 @@ def test_the_strips_pin_button_pins_and_unpins(window):
         assert wait_until(bar.pin_button.isVisible, 3)
         QTest.mouseClick(bar.pin_button, Qt.LeftButton)
         assert window.is_pinned(session) and bar.pin_state() == (True, True)
-        QTest.qWait(30)
+        qt_pump(30)
         window.toggle_pin(session)
         assert bar.pin_state() == (True, False)
-        QTest.qWait(30)
+        qt_pump(30)
         assert window.tabs.indexOf(session) >= 0
 
 
@@ -392,14 +393,14 @@ def test_around_the_limit_it_does_not_flip(locals_):
     for width in (1590, 1605, 1580, 1600, 1560, 1601) * 3:
         window.room = QSize(width, 900)
         window._room_may_have_changed()
-        QTest.qWait(60)                                    # (settled each time)
+        qt_pump(60)                                    # (settled each time)
     assert changes == [] and window._grid is not None
     window.room = QSize(1600 - 49, 900)
     window._room_may_have_changed()
     assert wait_until(lambda: changes == [None], 3)
     window.room = QSize(1599, 900)                         # and back only at the limit
     window._room_may_have_changed()
-    QTest.qWait(80)
+    qt_pump(80)
     assert window._grid is None
 
 
@@ -411,9 +412,9 @@ def test_a_burst_of_changes_is_one_look(locals_):
     window._room_timer.timeout.connect(lambda: looks.append(1))
     for _ in range(10):
         window._room_may_have_changed()
-        QTest.qWait(5)
+        qt_pump(5)
     assert wait_until(lambda: looks, 3)
-    QTest.qWait(300)
+    qt_pump(300)
     assert looks == [1]
 
 
@@ -495,7 +496,7 @@ def test_output_goes_on_while_sessions_move(two):
         pi.term.feed(f"moved-{turn}\r\n".encode())
         if turn == 2:
             window.toggle_pin(router)
-    QTest.qWait(100)
+    qt_pump(100)
     text = _text(pi)
     for turn in range(6):
         assert f"line-{turn}" in text and f"moved-{turn}" in text
@@ -634,7 +635,7 @@ def hosted(qapp):
     except RuntimeError:                 # (the test deleted it)
         pass
     qtutil.wait_for_teardowns(10)
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def test_the_hosts_slot_is_the_room(hosted):

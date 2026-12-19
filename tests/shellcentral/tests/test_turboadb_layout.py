@@ -9,6 +9,7 @@ import os
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
@@ -31,7 +32,7 @@ def wait_until(predicate, timeout=15.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -78,12 +79,12 @@ def window(qapp):
     win = Window()
     win.resize(1000, 700)
     win.show()
-    QTest.qWait(30)
+    qt_pump(30)
     yield win
     win.toggle_sidebar(False)
     win.hide()
     win.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
     settings.save({"sessions_shown": False, "compact_ribbon": False})
 
 
@@ -446,7 +447,7 @@ def test_a_host_that_hides_the_sessions_gets_no_handle(qapp):
         holder.hide()
         win.deleteLater()
         holder.deleteLater()
-        QTest.qWait(50)
+        qt_pump(50)
 
 
 # --------------------------------------------------------------------------- #
@@ -474,13 +475,13 @@ def browser(qapp, ssh, ssh_server, tmp_path):
     yield widget
     widget.close_browser()
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def settle(browser):
     assert wait_until(lambda: not browser.busy and not browser.local._loading
                       and not browser.local._pasting)
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 OPS = ["New folder", "New file", "Open", "Edit", "Copy", "Paste", "Rename", "Delete"]
@@ -796,7 +797,7 @@ def test_a_binary_file_no_app_opens_says_so_once(browser, monkeypatch):
                         lambda name: asked.append(name) or (file_open.EDIT, "no app"))
     browser.remote._open_file(entry)
     assert wait_until(lambda: "download it" in browser.remote.status.text(), 20)
-    QTest.qWait(300)
+    qt_pump(300)
     assert asked == ["blob.bin"] and len(browser.transfers) == 0
 
 
@@ -976,7 +977,7 @@ def test_hosted_only_ctrl_shift_b_and_not_while_the_host_hides_the_list(qapp):
     finally:
         win.deleteLater()
         holder.deleteLater()
-        QTest.qWait(50)
+        qt_pump(50)
 
 
 def test_remote_new_file_folds_case_where_the_remote_does(browser, monkeypatch):
@@ -1156,7 +1157,7 @@ def test_remote_rows_get_the_systems_icon_by_type(qapp, ssh, ssh_server, tmp_pat
         widget.close_browser()
         widget.deleteLater()
         shell.stop()
-        QTest.qWait(50)
+        qt_pump(50)
 
 
 def test_a_row_waits_with_its_glyph_and_takes_the_icon_when_it_comes(qapp):
@@ -1215,7 +1216,7 @@ def test_this_pcs_owner_column_is_hidden_on_windows(qapp, monkeypatch, tmp_path)
         finally:
             pane.close_pane()
             pane.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def test_the_files_tab_buttons_are_flat_in_any_look(browser):
@@ -1257,7 +1258,7 @@ def test_a_themed_window_takes_the_ui_font_and_inherit_gives_it_back(qapp, monke
     finally:
         win.deleteLater()
         holder.deleteLater()
-        QTest.qWait(50)
+        qt_pump(50)
         theme.set_active(None)           # the theme the window chose, for this run
 
 
@@ -1335,7 +1336,7 @@ def test_the_details_step_aside_before_the_names_go(qapp):
         shown = []
         for width in (wide, 330, 220, 330, wide):
             tree.resize(width, 300)
-            QTest.qWait(30)
+            qt_pump(30)
             shown.append([c for c in (2, 3) if not tree.isColumnHidden(c)])
             assert tree.header().sectionSize(0) >= min(sb._NAME_LEAST, width - 150)
         assert shown[0] == shown[-1] == [2, 3] and shown[1] == shown[3] and shown[2] == []

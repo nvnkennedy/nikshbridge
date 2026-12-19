@@ -11,11 +11,11 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -62,7 +62,7 @@ def test_a_timer_in_a_cycle_is_destroyed_on_the_gui_thread(guard):
     worker = allocate_on_a_worker()
     deadline = time.monotonic() + 10
     while not destroyed and time.monotonic() < deadline:
-        QTest.qWait(20)
+        qt_pump(20)
     worker.join()
     assert destroyed == [threading.get_ident()]
 
@@ -78,8 +78,8 @@ def test_no_collection_runs_on_a_worker_even_if_a_library_switches_it_on(guard):
         guard._collector.check()
         worker = allocate_on_a_worker()
         while worker.is_alive():
-            QTest.qWait(20)
-        QTest.qWait(300)
+            qt_pump(20)
+        qt_pump(300)
     finally:
         gc.callbacks.remove(note)
     assert where and set(where) == {threading.get_ident()}

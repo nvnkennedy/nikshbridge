@@ -29,7 +29,7 @@ import weakref
 from typing import Dict, List, Optional, Sequence, Union
 
 from PySide6.QtCore import QCoreApplication, QObject, QSize, Signal
-from PySide6.QtWidgets import QMenu, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 from PySide6.QtGui import QAction
 
 from . import qtutil, tidings
@@ -823,14 +823,9 @@ class NikShBridgeWidget(QWidget):
         """Ask before closing, as the desktop app does: ``True`` when nothing is
         open or the user agreed. Call it from the host's own ``closeEvent``.
         Remote-file editors with unsaved changes are asked about too."""
-        from .main_window import confirm_unsaved_editors
-        if self._sessions and QMessageBox.question(
-                self, "Close NikShBridge",
-                f"{len(self._sessions)} open session(s) will be disconnected and "
-                f"closed.\n\nContinue?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-            return False
-        return confirm_unsaved_editors(self)
+        from .main_window import ask_before_closing
+        rows = self._win.session_rows() if self._sessions else []
+        return ask_before_closing(self, "Close NikShBridge", rows)
 
     def shutdown(self, wait: float = 0.0) -> None:
         """Close every session and stop all background work; the application keeps

@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -43,7 +44,7 @@ def win(qapp, asked):
     host.activateWindow()
     window = shell.main_window
     window.show_sessions(True)
-    QTest.qWait(50)
+    qt_pump(50)
     yield window
     shell.shutdown(wait=5)
     host.deleteLater()
@@ -62,7 +63,7 @@ def click(win, item, shield=False, double=False):
     QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, at)
     if double:
         QTest.mouseDClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def titles(win):
@@ -86,7 +87,7 @@ def test_one_click_opens_it_and_takes_the_typing(win, number):
 
 def test_a_double_click_opens_one(win):
     click(win, rows(win)[0], double=True)
-    QTest.qWait(200)
+    qt_pump(200)
     assert titles(win) == [SHELLS[0]]
 
 
@@ -94,7 +95,7 @@ def test_enter_opens_the_row(win):
     win.session_list.setCurrentItem(rows(win)[-1])
     win.session_list.setFocus()
     QTest.keyClick(win.session_list, Qt.Key_Return)
-    QTest.qWait(50)
+    qt_pump(50)
     assert titles(win) == [SHELLS[-1]]
 
 
@@ -152,7 +153,7 @@ def test_another_shell_in_the_tab_changes_its_name(win):
 def test_the_shield_asks_for_administrator_and_opens_no_tab(win, asked, label):
     click(win, rows(win)[SHELLS.index(label)], shield=True, double=True)
     assert wait_until(lambda: asked)
-    QTest.qWait(200)
+    qt_pump(200)
     assert wait_until(lambda: "opened as administrator" in win.statusBar().currentMessage())
     assert asked == [label] and titles(win) == []
 
@@ -199,7 +200,7 @@ def test_the_tiles_use_the_room(win):
     seen = {}
     for width, height in ((900, 900), (1100, 420), (760, 330)):
         host.resize(width, height)
-        QTest.qWait(100)
+        qt_pump(100)
         shown = [tile for tile in home.tiles.values() if not tile.isHidden()]
         assert shown == list(home._shown_tiles())
         seen[height] = home._columns, len(shown)

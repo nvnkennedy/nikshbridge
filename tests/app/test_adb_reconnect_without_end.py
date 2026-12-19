@@ -143,7 +143,7 @@ def test_asked_to_it_tries_at_once_and_ends_when_cancelled(qapp):
 def _gone(qapp, opened, device):
     tab = opened().ready()
     device.unplug()
-    tab.says("waiting for the device")
+    tab.says("connection lost")
     wait(qapp, lambda: tab.page._reconnecting and tab.page._rc is not None, "no wait")
     asked = []
     real = tab.page._rc.try_now

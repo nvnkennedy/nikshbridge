@@ -2153,6 +2153,9 @@ class FileBrowser(QWidget):
     def transferring(self) -> bool:
         return self.remote.transferring
 
+    def transfers_now(self) -> list:
+        return self.remote.transfers_now()
+
     def rebind(self, handler) -> None:
         """The session reconnected with a new *handler*: carry on over it instead
         of being rebuilt. The transfer queue and history, the open editors (with

@@ -168,7 +168,7 @@ def test_a_device_that_cannot_be_used_says_so_and_shift_r_tries_again(qapp, open
     tab = opened()
     wait(qapp, lambda: tab.fails, "no failure")
     assert "waiting for FAKE0123" in tab.fails[0]
-    tab.says("press Shift+R to reconnect")
+    tab.says("not connected")
     assert tab.page.term.reconnect_armed
     assert tab.page.page_bar.reconnect_button in tab.page.page_bar._offered()
     device.play(state="device")
@@ -222,7 +222,7 @@ def test_ctrl_c_ends_the_command_and_the_shell_stays(qapp, opened, device):
 def test_exit_ends_the_shell_and_shift_r_opens_it_again(qapp, opened, device):
     tab = opened().ready()
     tab.type("exit 3\r")
-    tab.says("press Shift+R to reconnect")
+    tab.says("Shift+R reconnects")
     assert "exit status 3" in tab.all_text()
     spin(qapp, seconds=0.5)
     assert len(device.shells()) == 1 and tab.links == [(True, "Bench phone: connected")]     # (the device is still there)
@@ -379,7 +379,7 @@ def test_reboot_and_back(qapp, opened, device, monkeypatch):
 def test_unplugged_it_waits_and_comes_back(qapp, opened, device):
     tab = opened().ready()
     device.unplug()
-    tab.says("waiting for the device")
+    tab.says("connection lost")
     assert tab.links[-1][0] is False
     assert not tab.page.page_bar.reboot_button.isEnabled()
     device.plug()
@@ -390,7 +390,7 @@ def test_unplugged_it_waits_and_comes_back(qapp, opened, device):
 def test_adb_root_holds_the_terminal_and_brings_it_back(qapp, opened, device):
     tab = opened().ready()
     tab.page._adbd_action("root", lambda h: "restarting adbd as root")
-    tab.says("adb root — adbd restarting; this terminal opens again by itself")
+    tab.says("adb root — adbd restarting")
     wait(qapp, lambda: len(device.shells()) == 2, tab.lines)
     tab.ready()
 

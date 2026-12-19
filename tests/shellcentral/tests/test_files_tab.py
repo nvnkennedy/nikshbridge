@@ -9,12 +9,12 @@ import stat
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QCheckBox, QStyle, QTabBar,  # noqa: E402
                                QTabWidget, QWidget)
 
@@ -28,7 +28,7 @@ def wait_until(predicate, timeout=15.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -66,7 +66,7 @@ def browser(qapp, ssh, ssh_server, tmp_path):
     yield widget
     widget.close_browser()
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def local_tree(widget):
@@ -306,7 +306,7 @@ def test_tab_close_buttons_are_plain_to_see(qapp, styled, name):
         tabs.addTab(QWidget(), title)
     tabs.resize(400, 120)
     tabs.show()
-    QTest.qWait(50)
+    qt_pump(50)
     bar = tabs.tabBar()
     side = QTabBar.ButtonPosition(
         bar.style().styleHint(QStyle.SH_TabBar_CloseButtonPosition, None, bar))
@@ -347,10 +347,10 @@ def test_checkboxes_show_their_state_clearly(qapp, styled, name):
     box = QCheckBox("Ignore host key")
     box.resize(200, 30)
     box.show()
-    QTest.qWait(30)
+    qt_pump(30)
     off = box.grab().toImage()
     box.setChecked(True)
-    QTest.qWait(30)
+    qt_pump(30)
     on = box.grab().toImage()
     changed = sum(1 for y in range(off.height()) for x in range(min(off.width(), 30))
                   if off.pixelColor(x, y) != on.pixelColor(x, y))
@@ -391,7 +391,7 @@ def test_file_list_rows_alternate_in_the_theme(qapp, styled):
                                              "1 B", "", "", ""))
         tree.resize(400, 200)
         tree.show()
-        QTest.qWait(30)
+        qt_pump(30)
         image = tree.viewport().grab().toImage()
         # rows 1 and 2: row 0 is the current one
         first = tree.visualItemRect(tree.topLevelItem(1))
@@ -478,7 +478,7 @@ def test_folders_the_user_names_are_checked_off_the_gui_thread(browser, monkeypa
     # a later click wins over a check still out
     pane.go(str(tmp_path))
     pane.navigate(str(target), checked=True)
-    QTest.qWait(300)
+    qt_pump(300)
     assert same(pane.cwd, target)
 
 
@@ -684,7 +684,7 @@ def test_a_hidden_pane_lists_the_changes_when_it_shows_again(browser):
     pane = browser.local
     browser.hide()
     (browser.local_dir / "while-away.txt").write_text("x")
-    QTest.qWait(1500)
+    qt_pump(1500)
     assert "while-away.txt" not in names(pane.view) and pane._stale
     browser.show()
     assert wait_until(lambda: "while-away.txt" in names(pane.view))
@@ -956,7 +956,7 @@ def test_rows_get_system_pictures_never_shell_icons(browser, monkeypatch):
     assert picture.pixelColor(8, 8) == QColor("#336699")
     pane.refresh()                                        # kept: not asked again
     assert wait_until(lambda: not pane._loading)
-    QTest.qWait(100)
+    qt_pump(100)
     assert len(provider.asked) == 3
     assert shown and pane.view.topLevelItem(1).icon(0).pixmap(16, 16).toImage() \
         .pixelColor(8, 8) == QColor("#336699")
@@ -1010,7 +1010,7 @@ def test_rows_a_sort_brings_into_view_get_their_pictures(browser, monkeypatch):
     pane, lib = native_pane(browser, monkeypatch, provider)
     pane.refresh()
     assert wait_until(lambda: not pane._loading and provider.asked)
-    QTest.qWait(200)
+    qt_pump(200)
     first = set(provider.asked)
     assert len(first) < 60, "rows out of view were fetched too"
     pane.view.sortByColumn(0, Qt.DescendingOrder)          # others come into view
@@ -1025,7 +1025,7 @@ def test_a_hidden_pane_asks_for_no_pictures(browser, monkeypatch):
     browser.hide()
     pane.refresh()
     assert wait_until(lambda: not pane._loading)
-    QTest.qWait(200)
+    qt_pump(200)
     assert provider.asked == []
     browser.show()                                        # now it is seen
     assert wait_until(lambda: len(provider.asked) == 3)
@@ -1043,7 +1043,7 @@ def test_a_picture_that_hangs_leaves_the_rest_of_the_listing_alone(browser, monk
     monkeypatch.setattr(lib, "_PICTURE_HUNG", 0.01)       # 50 ms counts as hung
     pane.refresh()
     assert wait_until(lambda: not pane._loading and provider.asked)
-    QTest.qWait(300)
+    qt_pump(300)
     assert len(provider.asked) == 1 and len(waiting(pane, lib)) == 2
     pane.refresh()                                        # a new listing tries again
     assert wait_until(lambda: not pane._loading)
@@ -1108,7 +1108,7 @@ def test_a_stop_holds_for_the_rows_on_screen_until_new_ones_come(browser, monkey
     monkeypatch.setattr(lib, "_PICTURE_HUNG", 0.01)
     pane.refresh()
     assert wait_until(lambda: not pane._loading and provider.asked)
-    QTest.qWait(200)
+    qt_pump(200)
     assert len(provider.asked) == 1
     pane._list(keep=True)                                 # a refresh starts...
     pane._fetch_pictures()                                # ...and something fetches
@@ -1131,12 +1131,12 @@ def test_slow_pictures_stop_after_a_budget(browser, monkeypatch):
     monkeypatch.setattr(lib, "_PICTURE_WINDOW", 1e5)      # (it does not refill)
     pane.refresh()
     assert wait_until(lambda: not pane._loading and provider.asked)
-    QTest.qWait(600)
+    qt_pump(600)
     asked = len(provider.asked)
     assert 2 <= asked <= 8 and waiting(pane, lib)
     pane.refresh()                       # relisted (as the folder watcher does):
     assert wait_until(lambda: not pane._loading)       # the budget still holds
-    QTest.qWait(300)
+    qt_pump(300)
     assert len(provider.asked) == asked
 
 
@@ -1187,7 +1187,7 @@ def test_a_file_whose_picture_hung_is_not_asked_about_when_it_changes(browser,
         os.utime(str(browser.local_dir / first), (stamp, stamp))   # (a folder too)
         pane.refresh()
         assert wait_until(lambda: not pane._loading)
-        QTest.qWait(150)
+        qt_pump(150)
     assert provider.asked.count(first) == 1
 
 
@@ -1220,7 +1220,7 @@ def test_radio_buttons_show_a_ring_and_a_filled_choice(qapp, styled, name):
     first.setChecked(True)
     holder.resize(200, 60)
     holder.show()
-    QTest.qWait(30)
+    qt_pump(30)
     panel = theme.THEMES[name]["panel"]
     off = second.grab(QRect(0, 0, 24, second.height())).toImage()
     on = first.grab(QRect(0, 0, 24, first.height())).toImage()

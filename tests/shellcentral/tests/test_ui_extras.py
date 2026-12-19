@@ -7,11 +7,11 @@ import re
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtGui import QTextCursor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -59,7 +59,7 @@ def window(qapp):
         widget.close_session()
     win.hide()
     win.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def test_toasts_replace_in_place_and_stay_in_the_corner(window):
@@ -162,5 +162,5 @@ def test_toast_goes_away_by_itself(window, monkeypatch):
     assert len(window._toasts.toasts) == 1
     deadline = time.monotonic() + 3
     while window._toasts.toasts and time.monotonic() < deadline:
-        QTest.qWait(30)
+        qt_pump(30)
     assert window._toasts.toasts == []

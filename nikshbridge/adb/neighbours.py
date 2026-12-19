@@ -78,7 +78,9 @@ def say(kind: str, state: str, reason: str = "", seconds: float = 60.0) -> None:
 
 
 def unsay(kind: str) -> None:
-    """Windows does not remove a file another process reads at this instant: left there, the others waited until its time ran out."""
+    """Take the note back.  Windows does not remove a file that another process
+    reads at this instant: left there, the others waited until its time ran
+    out.  Half a second at most."""
     for _ in range(50):
         try:
             os.remove(_path(kind))

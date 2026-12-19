@@ -12,9 +12,12 @@ from nikshbridge.ssh.gui.session_widgets import SshSessionWidget
 from test_worker_sessions import session, text_of  # noqa: F401  (the fixture)
 
 
+_BACK = "──── reconnected "           # (R5-D: the green rule when the connection is back)
+
+
 def _after_last(widget):
     text = text_of(widget.term)
-    return text[text.rfind("[reconnected]"):]
+    return text[text.rfind(_BACK):]
 
 
 def _settle(gui, seconds):
@@ -30,7 +33,7 @@ def test_a_reconnect_asked_while_the_link_answers_stays_connected_and_takes_typi
         assert gui(lambda: not widget._reconnecting and widget._writer is not None, 30), f"round {round_}: no reconnect"
         _settle(gui, 1.5)            # (a late "closed" of the dropped reader comes within this)
         text = text_of(widget.term)
-        after = text[text.rfind("[reconnected]"):]
+        after = text[text.rfind(_BACK):]
         assert not widget._reconnecting and "connection lost" not in after, f"round {round_}: {after[-300:]!r}"
         widget._send(f"typed{round_}\r".encode())     # (the made-up server's shell echoes what it gets)
         assert gui(lambda: f"typed{round_}" in _after_last(widget)), f"round {round_}: typing went nowhere"
@@ -40,10 +43,10 @@ def test_a_dropped_link_comes_back_once_and_takes_typing(session, gui, ssh_serve
     widget = session()
     assert gui(lambda: "$" in text_of(widget.term))
     ssh_server.transports[0].close()                 # the link goes away under the shell
-    assert gui(lambda: "[reconnected]" in text_of(widget.term), 40)
+    assert gui(lambda: _BACK in text_of(widget.term), 40)
     _settle(gui, 1.5)
     text = text_of(widget.term)
-    assert text.count("[reconnected]") == 1 and "connection lost" not in text[text.rfind("[reconnected]"):]
+    assert text.count(_BACK) == 1 and "connection lost" not in text[text.rfind(_BACK):]
     widget._send(b"after\r")
     assert gui(lambda: "after" in _after_last(widget))
 
@@ -203,7 +206,7 @@ def test_a_quiet_link_is_found_in_the_worker_when_typing_gets_no_answer(gui, ssh
         assert widget.handler.worker.process.pid is not None      # (the engine is in its worker)
         proxy.quiet()
         widget._send(b"a")
-        assert gui(lambda: "[reconnected]" in text_of(widget.term), 40), text_of(widget.term)[-400:]
+        assert gui(lambda: _BACK in text_of(widget.term), 40), text_of(widget.term)[-400:]
         _settle(gui, 0.5)
         widget._send(b"hello\r")
         assert gui(lambda: "hello" in _after_last(widget), 10), _after_last(widget)[-300:]

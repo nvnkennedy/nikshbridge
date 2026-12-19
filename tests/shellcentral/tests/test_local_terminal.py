@@ -10,6 +10,7 @@ import time
 import pytest
 
 from shellcentral.gui.localshell import LineEditor, LocalShell, available_shells
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 
 # ------------------------------------------------------------------ line editor
@@ -176,7 +177,6 @@ def test_descendants_excludes_the_console_host():
 # ------------------------------------------------------------------ the widget
 def test_local_terminal_tab_types_runs_and_closes(qapp):
     pytest.importorskip("pyte")
-    from PySide6.QtTest import QTest
     from shellcentral.gui import qtutil
     from shellcentral.gui.local_terminal import LocalTerminalWidget
 
@@ -185,7 +185,7 @@ def test_local_terminal_tab_types_runs_and_closes(qapp):
         while time.monotonic() < deadline:
             if predicate():
                 return True
-            QTest.qWait(30)
+            qt_pump(30)
         return predicate()
 
     def screen():
@@ -206,4 +206,4 @@ def test_local_terminal_tab_types_runs_and_closes(qapp):
     assert qtutil.wait_for_teardowns(15)
     assert not shell.alive
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)

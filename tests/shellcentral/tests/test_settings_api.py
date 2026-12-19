@@ -9,10 +9,10 @@ import os
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtTest import QTest  # noqa: E402
 
 
 @pytest.fixture()
@@ -279,7 +279,7 @@ def test_the_protocol_has_the_same_calls_and_the_event(qapp, store):
             for line in out.lines:
                 if line.get("id") == rid:
                     return line
-            QTest.qWait(20)
+            qt_pump(20)
         raise AssertionError(f"no answer to {cmd}")
     try:
         assert call("settings_schema")["result"]["schema_version"] == 1
@@ -293,7 +293,7 @@ def test_the_protocol_has_the_same_calls_and_the_event(qapp, store):
         assert call("apply_settings", changes=[1])["ok"] is False
         assert call("run_settings_action", key="fly")["result"]["ok"] is False
         assert call("set_chrome", settings_entry=False)["ok"] is True
-        QTest.qWait(50)
+        qt_pump(50)
         assert not widget.action("settings").isVisible()
     finally:
         widget.shutdown()

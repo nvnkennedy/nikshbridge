@@ -17,6 +17,7 @@ import os
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
@@ -34,7 +35,7 @@ def wait_until(predicate, timeout=5.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -65,12 +66,12 @@ def window(qapp, opened):
     win.show()
     win.activateWindow()
     win.edit.setFocus()
-    QTest.qWait(30)
+    qt_pump(30)
     yield win
     win._toasts.clear()
     win.hide()
     win.deleteLater()
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def _file(tmp_path, name="build_20261205_181012.log", size=219_000, folder="Desktop"):
@@ -164,7 +165,7 @@ def test_the_countdown_waits_while_the_pointer_is_on_the_card(window, tmp_path,
     point = QPointF(5, 5)
     QApplication.sendEvent(card, QEnterEvent(point, point, card.mapToGlobal(point)))
     assert card.countdown.state() == QAbstractAnimation.Paused
-    QTest.qWait(600)
+    qt_pump(600)
     assert card in host.toasts                                # still there
     from PySide6.QtCore import QEvent
     QApplication.sendEvent(card, QEvent(QEvent.Leave))
@@ -345,7 +346,7 @@ def test_no_card_takes_the_keyboard(window, tmp_path):
     saved = host.saved(_file(tmp_path))
     activity = host.activity("Uploading x", progress=3, on_cancel=lambda: None)
     error = host.error("it failed")
-    QTest.qWait(30)
+    qt_pump(30)
     assert edit.hasFocus()
     for card in (saved, activity, error):
         assert card.focusPolicy() == Qt.NoFocus

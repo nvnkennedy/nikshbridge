@@ -6,11 +6,11 @@ from __future__ import annotations
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 
 
@@ -30,7 +30,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -89,7 +89,7 @@ def big(term, monkeypatch, answer):
 def test_above_the_limit_it_asks_and_cancel_copies_nothing(term, monkeypatch):
     asked = big(term, monkeypatch, None)
     assert term.copy_all() is None
-    QTest.qWait(100)
+    qt_pump(100)
     assert QApplication.clipboard().text() == "before" and term.copied_lines is None
     (size, lines), = asked
     assert size > 4000 and 800 <= lines <= 1200            # "N lines, about"

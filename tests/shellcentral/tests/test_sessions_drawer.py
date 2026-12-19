@@ -4,6 +4,7 @@ it. A click on the handle hides or shows the list; it stays as it was left."""
 from __future__ import annotations
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -20,7 +21,7 @@ def make(size=(1000, 700), options=None):
     win = MainWindow(None, options) if options else MainWindow()
     win.resize(*size)
     win.show()
-    QTest.qWait(30)
+    qt_pump(30)
     return win
 
 
@@ -28,7 +29,7 @@ def drop(win):
     win.shut_down()
     win.hide()
     win.deleteLater()
-    QTest.qWait(20)
+    qt_pump(20)
 
 
 @pytest.fixture()
@@ -177,12 +178,12 @@ def slot_failures(widths=(617, 700, 800, 1001, 1120)):
         lay.addWidget(widget)
         slot.resize(width, 460)
         slot.show()
-        QTest.qWait(40)
+        qt_pump(40)
         win = widget.main_window
         if "Ctrl+Shift+B" not in win._sessions_handle.toolTip():
             failures.append("the handle names a key that is the host's")
         win.set_compact_layout(True, save=False)
-        QTest.qWait(30)
+        qt_pump(30)
         failures += [f"{width} px, compact: {f}" for f in misfits(win, slot, width)]
         win.set_compact_layout(False, save=False)
         for what in ("start page", "one tab", "four tabs"):
@@ -191,7 +192,7 @@ def slot_failures(widths=(617, 700, 800, 1001, 1120)):
             for opened in (True, False):
                 if win.sidebar_shown() != opened:
                     win._sessions_handle.click()
-                QTest.qWait(30)
+                qt_pump(30)
                 failures += [f"{width} px, {what}, list {'open' if opened else 'closed'}: {f}"
                              for f in misfits(win, slot, width)]
         widget.shutdown(wait=2)
@@ -269,7 +270,7 @@ def test_the_status_bars_text_ends_with_dots_where_it_is_cut(window):
     bar = window.statusBar()
     long = "Connection failed: " + "a long reason " * 20
     bar.showMessage(long)
-    QTest.qWait(30)
+    qt_pump(30)
     shown = bar.shown_text()
     assert shown.endswith("…") and long.startswith(shown[:-1].rstrip())
     assert bar.fontMetrics().horizontalAdvance(shown) <= bar.text_room().width()

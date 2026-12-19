@@ -14,15 +14,15 @@ import time
 import types
 
 import pytest
+from qtwait import pump as qt_pump  # (an event loop: QTest.qWait starves threads)
 
 
 def wait_until(predicate, timeout=20.0):
-    from PySide6.QtTest import QTest
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 

@@ -9,13 +9,13 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 
 NO_HOME = b"Could not chdir to home directory /root: No such file or directory"
 CANNOT = "sh: {}: cannot execute - No such file or directory\n"
@@ -26,7 +26,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -145,7 +145,7 @@ def test_the_start_line_ends_in_print_and_nothing_of_it_is_shown(ssh_server, qnx
     # the mark ended the hold (its timer is a minute away). The echo before it
     # comes a packet a character: a busy CI machine took over 10 s for those
     assert wait_until(lambda: tab._ls_hold is None, 45), screen(tab.term)
-    QTest.qWait(200)
+    qt_pump(200)
     text = screen(tab.term)
     assert "QNX Neutrino 7.1 head unit" in text and "#" in text
     for hidden in ("KSH_VERSION", "7719", "printf", "Could not chdir", "cannot execute"):
@@ -153,7 +153,7 @@ def test_the_start_line_ends_in_print_and_nothing_of_it_is_shown(ssh_server, qnx
     log = "\n".join(tab.logged)
     assert "the user has no home folder there (/root)" in log
     assert "Could not chdir" not in log and "[WARN" not in log
-    assert "open in" in log and "sign-in" in log and "first prompt" in log
+    assert "open in" in log and "ssh hello" in log and "first prompt" in log
 
 
 @pytest.mark.parametrize("late", [0.0, 1.5])
@@ -183,7 +183,7 @@ def test_a_slow_unit_shows_nothing_of_the_set_up_either(ssh_server, qnx_target, 
     qnx_target.run = lambda channel: was(Slow(channel))
     assert wait_until(lambda: any(b"7719" in line for line in qnx_target.lines)), \
         screen(tab.term)
-    QTest.qWait(int(1000 * late) + 1200)
+    qt_pump(int(1000 * late) + 1200)
     text = screen(tab.term)
     for hidden in ("KSH_VERSION", "7719", "print", "Could not chdir", "cannot execute", "PS1"):
         assert hidden not in text, text
@@ -293,4 +293,4 @@ def test_the_notices_say_shift_r():
     import inspect
     from shellcentral.gui import session_widgets
     source = inspect.getsource(session_widgets.SshSessionWidget)
-    assert "Shift+R\\x1b[0m to reconnect" in source and "Ctrl+R\\x1b" not in source
+    assert "Shift+R reconnects" in source and "Ctrl+R" not in source

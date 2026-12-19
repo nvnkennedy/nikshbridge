@@ -9,6 +9,7 @@ import time
 
 import paramiko
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -111,7 +112,7 @@ def test_a_session_opened_from_the_side_bar_takes_the_typing(slot, ssh_server, q
     request.addfinalizer(lambda: win.store.delete("bench"))
     win.refresh_sessions()
     win.show_sessions(True)
-    QTest.qWait(50)
+    qt_pump(50)
     slot.field.setFocus()
     rows = win.session_list
     at = rows.visualItemRect(win._sessions_panel.saved_items()[0]).center()
@@ -122,7 +123,7 @@ def test_a_session_opened_from_the_side_bar_takes_the_typing(slot, ssh_server, q
     page = win._current_session_widget()
     assert QApplication.focusWidget() is page.term                # at once
     assert wait_until(lambda: "connected" in page.status.text())
-    QTest.qWait(300)
+    qt_pump(300)
     qapp.removeEventFilter(windows)
     assert QApplication.focusWidget() is page.term                # and once it is connected
     assert windows.shown == []                                    # (no window came and went)
@@ -138,13 +139,13 @@ def test_the_tabs_begin_over_the_session(slot, panel):
     win = slot.shell.main_window
     win.show_sessions(panel)
     slot.shell.open_local_terminal()
-    QTest.qWait(300)
+    qt_pump(300)
     page = win.tabs.currentWidget()
     first = win.tabs.tabBar().mapTo(win, QPoint(0, 0)).x()
     assert abs(first - page.term.mapTo(win, QPoint(0, 0)).x()) <= 8
     spot = win._new_button.mapTo(win._tab_row, QPoint(0, 0))
     win._close_session_widget(page)
-    QTest.qWait(50)
+    qt_pump(50)
     assert win._new_button.isVisible()                            # nothing is open: there too
     assert win._new_button.mapTo(win._tab_row, QPoint(0, 0)) == spot
 
@@ -153,7 +154,7 @@ def test_a_narrow_window_gives_the_tabs_the_room(slot):
     win = slot.shell.main_window
     slot.shell.open_local_terminal()
     slot.resize(slot.minimumSizeHint().width(), 600)
-    QTest.qWait(200)
+    qt_pump(200)
     row = win._tab_row
     assert row.work_button.mapTo(row, QPoint(row.work_button.width(), 0)).x() <= row.width()
 
@@ -220,7 +221,7 @@ def test_split_and_the_log_say_whether_they_are_open(slot, monkeypatch):
     assert asked and win._split_tab() is None and not split.isChecked()
     for _ in range(2):
         slot.shell.open_local_terminal()
-    QTest.qWait(50)
+    qt_pump(50)
     split.trigger()
     assert split.isChecked() and win._split_tab() is not None
     win._close_tab(win.tabs.indexOf(win._split_tab()))            # closed as a tab
@@ -249,7 +250,7 @@ def test_every_tab_shows_before_the_button_has_its_name(slot):
     row, bar = win._tab_row, win.tabs.tabBar()
     for width in (1200, 900, 760, 640):
         slot.resize(width, 600)
-        QTest.qWait(100)
+        qt_pump(100)
         assert row._named == "plus" or wait_until(
             lambda: row._named == "plus" or bar.width() >= bar.sizeHint().width(), 5), width
 
@@ -259,7 +260,7 @@ def test_the_logs_close_button_shows_and_closes(slot, name):
     win = slot.shell.main_window
     slot.shell.set_theme(name)
     win._log_dock.show()
-    QTest.qWait(100)
+    qt_pump(100)
     close = next(b for b in win._log_dock.titleBarWidget().findChildren(QToolButton))
     assert close.isVisible() and close.width() >= 20
     image = close.grab().toImage()
@@ -307,7 +308,7 @@ def test_a_shell_that_never_comes_is_said_once(slot, ssh_server, quick, monkeypa
         "open_shell", lambda: (_ for _ in ()).throw(paramiko.SSHException("Timeout"))))
     page = open_session(slot, ssh_server).widget
     assert wait_until(lambda: page.status.text() == "Connect failed")
-    QTest.qWait(400)
+    qt_pump(400)
     log = slot.shell.main_window.log_panel.view.toPlainText()
     assert log.count("the interactive shell could not open") == 1
     assert not page._reconnecting
@@ -324,5 +325,5 @@ def test_a_server_that_says_no_is_not_asked_again(slot, ssh_server, quick, monke
     monkeypatch.setattr(SSHHandler, "open_shell", no)
     page = open_session(slot, ssh_server).widget
     assert wait_until(lambda: page.status.text() == "Connect failed")
-    QTest.qWait(300)
+    qt_pump(300)
     assert len(tries) == 1

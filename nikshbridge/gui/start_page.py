@@ -361,6 +361,25 @@ class StartPage(QWidget):
         self._ready = True
         self.refresh()
 
+    def _follow_actions(self, win):
+        """Each tile is enabled as its action is: a host locks them by the action."""
+        acts = getattr(win, "_act_kinds", {}) or {}
+        self._tile_actions = {key: [acts[key]] for key in self.tiles if acts.get(key) is not None}
+        joined = getattr(self, "_joined_actions", set())
+        for actions in self._tile_actions.values():
+            for action in actions:
+                if action not in joined:
+                    action.changed.connect(self._sync_tiles)
+                    joined.add(action)
+        self._joined_actions = joined
+        self._sync_tiles()
+
+    def _sync_tiles(self):
+        for key, actions in getattr(self, "_tile_actions", {}).items():
+            tile = self.tiles.get(key)
+            if tile is not None and actions:
+                tile.setEnabled(any(a.isEnabled() for a in actions))
+
     def shown_keys(self) -> list:
         """The shortcuts listed: [(keys, what they do)]."""
         return list(self._hints)
@@ -555,6 +574,7 @@ class StartPage(QWidget):
         for tile in self.tiles.values():
             if tile.parentWidget() is not None:      # (else it is a window of its own for a moment; the page shows it with itself)
                 tile.show()
+        self._follow_actions(win)
 
     def _shown_tiles(self) -> tuple:
         return tuple(self.tiles.values())

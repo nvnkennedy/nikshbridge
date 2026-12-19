@@ -4,6 +4,7 @@ selection / copy / paste, and that painting works."""
 from __future__ import annotations
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -51,9 +52,9 @@ def window(qapp):
     win.tabs.setCurrentWidget(page)
     win.activateWindow()
     QApplication.setActiveWindow(win)
-    QTest.qWait(250)                     # let the debounced terminal resize settle
+    qt_pump(250)                     # let the debounced terminal resize settle
     term.setFocus()
-    QTest.qWait(50)
+    qt_pump(50)
     sent.clear()
     win.actions, win.sent, win.term = actions, sent, term
     yield win
@@ -241,18 +242,17 @@ def test_what_clear_put_in_the_scrollback_stays_there_on_a_resize(qapp):
 def test_a_size_that_was_there_for_a_moment_is_not_taken(qapp):
     """Sessions moving (a split, the Pinned tab) give a terminal a small size for
     a moment and then the one it had: the small one was applied all the same."""
-    from PySide6.QtTest import QTest
     from shellcentral.gui.vt100 import Vt100Terminal
     term = Vt100Terminal(lambda data: None)
     try:
         term.resize(800, 400)
         term.show()
-        QTest.qWait(200)
+        qt_pump(200)
         size, heard = (term.cols, term.rows), []
         term.resized.connect(lambda *s: heard.append(s))
         term.resize(120, 60)
         term.resize(800, 400)
-        QTest.qWait(200)
+        qt_pump(200)
         assert (term.cols, term.rows) == size and heard == []
     finally:
         term.cleanup()

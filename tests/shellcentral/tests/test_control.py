@@ -11,6 +11,7 @@ import sys
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 try:
     from PySide6.QtTest import QTest
@@ -207,7 +208,9 @@ def test_an_ssh_session_over_the_channel(bridge, ssh_server):
     assert wait_until(lambda: out.events("session_opened"))
     assert out.events("session_opened")[0] == {"event": "session_opened", "session": sid,
                                                "name": "loop", "kind": "ssh",
-                                               "state": "connecting"}
+                                               "state": "connecting",
+                                               "address": f"u@127.0.0.1:{ssh_server.port}",
+                                               "busy": []}
     rid = bridge.request("send_line", session=sid, text="too early")
     assert "connecting" in out.reply(rid)["error"]
     assert wait_until(lambda: out.events("session_connected"))
@@ -274,8 +277,8 @@ def test_window_commands_happen_after_the_answer(bridge):
 
 
 def test_confirm_close_is_answered_when_the_user_has(bridge, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    from shellcentral.gui import main_window as mw
+    monkeypatch.setattr(mw, "_ask", lambda box, close: False)
     rid = bridge.request("confirm_close")
     assert bridge.out.reply(rid) is None
     assert wait_until(lambda: bridge.out.reply(rid) is not None)
@@ -520,7 +523,7 @@ def test_open_saved_answers_with_the_open_session_when_set_to_go_to_it(bridge, s
         again = out.reply(bridge.request("open_saved", name="board"))["result"]
         assert again == {"session": first}
         assert wait_until(lambda: win.tabs.currentWidget() is win._open_named("board"))
-        QTest.qWait(300)
+        qt_pump(300)
         assert len(out.events("session_opened")) == 2
         assert not out.events("session_failed") and not out.events("session_closed")
         settings.save({"duplicate_session_action": "new"})
@@ -745,3 +748,37 @@ def test_each_open_request_of_the_client_lets_shell_central_to_the_front(monkeyp
     assert len(allowed) == 5
     client.open_local_terminal(focus=False)
     assert len(allowed) == 5 and sent[-1] == ("open_local_terminal", {"focus": False})
+
+
+def test_a_dialog_of_ours_is_owned_by_the_hosts_window(qapp):
+    """Child hosting: a dialog of NikShBridge's had no owner, and a click on the
+    host put it behind the host (real windows). One that comes up is owned by
+    the host's top-level window; NikShBridge's window in the host and other
+    windows are left alone."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QDialog, QWidget
+    from shellcentral.gui import control
+    owned = []
+
+    class Native:
+        def root(self, handle):
+            return 777 if handle == 55 else 0
+
+        def owner(self, own):
+            return 0
+
+        def set_owner(self, own, owner):
+            owned.append((own, owner))
+
+    inside, dialog, plain = QWidget(), QDialog(), QWidget()
+    for widget in (inside, dialog, plain):
+        widget.winId()                   # (native windows)
+    stub = SimpleNamespace(_gone=False, widget=inside, handle=55, _native=Native())
+    control.NativeParent._own_dialog(stub, dialog.windowHandle())
+    assert owned == [(int(dialog.winId()), 777)]
+    control.NativeParent._own_dialog(stub, inside.windowHandle())
+    control.NativeParent._own_dialog(stub, plain.windowHandle())
+    control.NativeParent._own_dialog(stub, None)
+    assert len(owned) == 1
+    for widget in (inside, dialog, plain):
+        widget.deleteLater()

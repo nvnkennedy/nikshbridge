@@ -41,7 +41,7 @@ import time
 import traceback
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QWindow
+from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from .. import __version__
@@ -210,6 +210,15 @@ class _NoNative:
     def in_front(self, own, host):
         return False                     # (cannot tell: the keyboard stays where it is)
 
+    def root(self, handle):
+        return 0
+
+    def owner(self, own):
+        return 0
+
+    def set_owner(self, own, owner):
+        pass
+
     def quiet_parent(self, own):
         pass
 
@@ -322,6 +331,10 @@ class _Win32:
 
     def owner(self, own):
         return self._u.GetWindow(own, 4) or 0                # GW_OWNER
+
+    def set_owner(self, own, owner):
+        """*owner* owns the top-level window *own* from now on: it stays above it."""
+        self._put(own, -8, owner)                            # GWLP_HWNDPARENT
 
     def process(self, handle):
         pid = self._dword()
@@ -517,6 +530,27 @@ class NativeParent(QObject):
         self._tick()
         widget.show()
         self._timer.start(_FOLLOW_MS)
+        app = QGuiApplication.instance()
+        if app is not None:
+            app.focusWindowChanged.connect(self._own_dialog)
+
+    def _own_dialog(self, window):
+        """A dialog of ours that comes up is owned by the host's top-level window,
+        as a dialog of the host's own would be: unowned, a click on the host
+        put it behind the host (real windows). Not our window in the host."""
+        if window is None or self._gone:
+            return
+        try:
+            if window is self.widget.windowHandle() or window.parent() is not None:
+                return
+            if (window.flags() & Qt.WindowType_Mask) != Qt.Dialog:
+                return
+            hwnd = int(window.winId())
+        except RuntimeError:             # (a window being deleted)
+            return
+        root = self._native.root(self.handle)
+        if root and self._native.owner(hwnd) != root:
+            self._native.set_owner(hwnd, root)
 
     @property
     def own(self) -> int:
@@ -1197,11 +1231,13 @@ class ControlBridge(QObject):
             raise ProtocolError(f"no open session {sid!r}")
         return session
 
-    @staticmethod
-    def _describe(sid, session):
+    def _describe(self, sid, session):
         described = getattr(session.widget, "session", None) or {}
+        row = next((r for r in self.widget.main_window.session_rows()
+                    if r["page"] is session.widget), None)
+        more = {"address": row["address"], "busy": row["busy"]} if row else {}
         facts = dict({"session": sid, "name": session.name, "kind": session.kind,
-                      "state": session.state}, **labels_mod.of(described))
+                      "state": session.state}, **labels_mod.of(described), **more)
         return dict(facts, serial=session.serial) if session.kind == "adb" else facts
 
     def _on_session_opened(self, session: EmbeddedSession) -> None:
@@ -1874,6 +1910,8 @@ def run_hosted(args) -> int:
     from . import gc_guard, theme
     gc_guard.install()                   # (no Qt object destroyed on a worker)
     theme.apply_app_style(app)           # this process is NikShBridge's own
+    from . import title_bars
+    title_bars.follow(app)               # (dark with the Black theme)
     from .app import record_native_crashes
     args.crash_log = record_native_crashes()
     widget, bridge = build_hosted(args, app, proto_out)

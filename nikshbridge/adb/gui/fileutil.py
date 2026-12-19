@@ -628,7 +628,6 @@ _LEVELS = {"info": ("info", "accent"), "ok": ("check", "ok"),
 _ERROR_WIDTH = (420, 680)  # the error toast's width range on a roomy window
 _TOAST_SIDE = 18           # gap between the activity toast and the window's right edge
 _ACTIVITY_BOTTOM = 40      # gap above the window's bottom edge
-_ERROR_BOTTOM = 44
 _TOAST_GAP = 8             # between the activity toast and an error toast below it
 _SCREEN_MARGIN = 8         # toasts keep this far inside the screen's work area
 _QWIDGETSIZE_MAX = (1 << 24) - 1
@@ -978,27 +977,21 @@ def _place(toast, x: int, y: int) -> None:
 
 def _arrange_toasts(host, showing=None) -> None:
     """Place this window's toasts (the visible ones and *showing*, which is
-    about to be shown), all kept on screen: the error toast centred at the
-    bottom, and a column at the bottom right — the "Saved …" notifications,
-    oldest lowest, with the activity toast on top. The column starts above
-    the error toast wherever the two would overlap, so no toast ever covers
-    another one's text or buttons."""
-    from PySide6.QtCore import QRect
+    about to be shown), all kept on screen, in one column at the bottom right
+    (picture A, 18.12.: the error card stood in the middle): the error card
+    lowest, then the "Saved …" notifications, oldest lowest, with the activity
+    toast on top.  No toast ever covers another one's text or buttons."""
 
     def shown(toast):
         return toast is not None and _alive(toast) and (toast is showing or not toast.isHidden())
 
     anchor, work = _toast_area(host)
+    column = []
     error = getattr(host, "_nikshbridge_error_toast", None)
-    error_rect = None
     if shown(error):
-        x = anchor.left() + (anchor.width() - error.width()) // 2
-        y = anchor.top() + anchor.height() - _ERROR_BOTTOM - error.height()
-        x, y = _clamped(x, y, error, work)
-        _place(error, x, y)
-        error_rect = QRect(x, y, error.width(), error.height())
-    column = [note for note in getattr(host, "_nikshbridge_toasts", None) or ()
-              if note is not None and _alive(note) and (note is showing or note.isVisible())]
+        column.append(error)
+    column += [note for note in getattr(host, "_nikshbridge_toasts", None) or ()
+               if note is not None and _alive(note) and (note is showing or note.isVisible())]
     activity = getattr(host, "_nikshbridge_activity_toast", None)
     if shown(activity):
         column.append(activity)
@@ -1006,10 +999,6 @@ def _arrange_toasts(host, showing=None) -> None:
     for toast in column:
         x = anchor.left() + anchor.width() - _TOAST_SIDE - toast.width()
         y = bottom - toast.height()
-        if error_rect is not None and QRect(
-            x, y, toast.width(), toast.height() + _TOAST_GAP
-        ).intersects(error_rect):
-            y = min(y, error_rect.top() - _TOAST_GAP - toast.height())
         x, y = _clamped(x, y, toast, work)
         _place(toast, x, y)
         bottom = y - _TOAST_GAP

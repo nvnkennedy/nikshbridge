@@ -12,11 +12,11 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QFile, QPoint  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QMenu, QMessageBox  # noqa: E402
 
 from shellcentral.gui import transfer_log as tl  # noqa: E402
@@ -28,7 +28,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -58,7 +58,7 @@ def remote(qapp, ssh, ssh_server):
     yield widget
     widget.close_browser()
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 @pytest.fixture()
@@ -226,7 +226,7 @@ def test_a_transfer_that_went_quiet_before_the_cancel_is_freed_at_once(
     monkeypatch.setattr(sb, "get_atomic", dies)
     assert remote.queue_download("/alpha.txt", str(tmp_path / "a.txt"))
     assert wait_until(lambda: remote.transfers.items()[-1].moved > 0)
-    QTest.qWait(3300)                    # quiet for longer than _STALL_AFTER
+    qt_pump(3300)                    # quiet for longer than _STALL_AFTER
     started = time.monotonic()
     assert remote.cancel_transfer()
     assert wait_until(lambda: not remote.busy, 20)

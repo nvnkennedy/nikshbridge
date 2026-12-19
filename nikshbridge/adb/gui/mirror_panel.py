@@ -947,6 +947,21 @@ def _file_stamp(path):
 ZOOM_STEPS = (1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0)
 # A GPU surface larger than this is refused, or crawls.
 _MAX_ZOOMED_EDGE = 8192
+# From a picture this large the screen stands for seconds while scrcpy's
+# window grows to it (measured 19.12.2026 on a busy PC: 3x = 3246 px 2-3 s,
+# 4x = 4328 px 7-9 s, 6x and 8x 13 s and more): zoom stops below it.
+_ZOOM_STAND_EDGE = 4096
+
+
+def _largest_zoom(area_w, area_h, aspect) -> float:
+    """The largest of :data:`ZOOM_STEPS` whose picture, in a place of
+    *area_w* x *area_h* with the video's *aspect* (width / height), stays
+    within :data:`_ZOOM_STAND_EDGE`; 1.0 at least."""
+    if not aspect or area_w < 1 or area_h < 1:
+        return ZOOM_STEPS[-1]
+    fit_w = min(float(area_w), area_h * aspect)
+    edge = max(fit_w, fit_w / aspect)
+    return max([1.0] + [z for z in ZOOM_STEPS if edge * z <= _ZOOM_STAND_EDGE])
 
 
 def _zoomed_rect(area_w, area_h, aspect, zoom, pan_x=0.5, pan_y=0.5):
@@ -2373,12 +2388,12 @@ class MirrorPanel(QWidget):
         # so the renderer really draws more pixels and touches still land right.
         self.btn_zoom_out = self._icon_button("zoom-out", "Zoom out", "Zoom out (Ctrl + wheel over the screen)")
         self.btn_zoom_out.clicked.connect(lambda _checked=False: self._zoom_step(-1))
-        self.btn_zoom_in = self._icon_button(
-            "zoom-in", "Zoom in",
+        self._zoom_in_tip = (
             "Zoom in (Ctrl + wheel over the screen zooms where the pointer is). "
             "Move around with the scroll bars, or hold Ctrl and drag the picture. "
-            "Clicks and touches still reach the right place on the device.",
+            "Clicks and touches still reach the right place on the device."
         )
+        self.btn_zoom_in = self._icon_button("zoom-in", "Zoom in", self._zoom_in_tip)
         self.btn_zoom_in.clicked.connect(lambda _checked=False: self._zoom_step(1))
         self.btn_zoom = QToolButton()
         self.btn_zoom.setText("Fit")
@@ -3707,6 +3722,11 @@ class MirrorPanel(QWidget):
         return self._screencap
 
     # ----- zoom -----
+    def _zoom_limit(self) -> float:
+        """The largest zoom for this screen in this place (:func:`_largest_zoom`)."""
+        area = self.container.rect()
+        return _largest_zoom(area.width(), area.height(), self._video_aspect)
+
     def _zoom_step(self, direction) -> None:
         if direction > 0:
             self._zoom_to(next((z for z in ZOOM_STEPS if z > self._zoom + 0.001), ZOOM_STEPS[-1]))
@@ -3714,7 +3734,7 @@ class MirrorPanel(QWidget):
             self._zoom_to(next((z for z in reversed(ZOOM_STEPS) if z < self._zoom - 0.001), 1.0))
 
     def _zoom_to(self, zoom) -> None:
-        zoom = max(1.0, min(float(zoom or 1.0), ZOOM_STEPS[-1]))
+        zoom = max(1.0, min(float(zoom or 1.0), ZOOM_STEPS[-1], max(self._zoom, self._zoom_limit())))
         if abs(zoom - self._zoom) < 0.001:
             return
         self._zoom = zoom
@@ -3778,7 +3798,12 @@ class MirrorPanel(QWidget):
         self.btn_zoom.setText(f"{int(round(self._zoom * 100))}%" if self._zoom > 1.0 else "Fit")
         self.btn_zoom.setEnabled(showing)
         self.btn_zoom_out.setEnabled(zoomed)
-        self.btn_zoom_in.setEnabled(showing and self._zoom < ZOOM_STEPS[-1])
+        limit = self._zoom_limit()
+        capped = limit < ZOOM_STEPS[-1] and self._zoom >= limit - 0.001
+        self.btn_zoom_in.setEnabled(showing and self._zoom < min(limit, ZOOM_STEPS[-1]) - 0.001)
+        self.btn_zoom_in.setToolTip(
+            f"Largest zoom for this screen: {limit:g}×. A bigger picture stands for seconds on "
+            "this PC." if capped else self._zoom_in_tip)
         area = self.container.rect()
         _x, _y, w, h = _zoomed_rect(area.width(), area.height(), self._video_aspect,
                                     self._zoom, *self._pan)
@@ -4030,7 +4055,7 @@ class MirrorPanel(QWidget):
     def _zoom_at(self, zoom, point) -> None:
         """Zoom to *zoom*, keeping the part of the picture under *point* (in
         the container) where it is."""
-        zoom = max(1.0, min(float(zoom or 1.0), ZOOM_STEPS[-1]))
+        zoom = max(1.0, min(float(zoom or 1.0), ZOOM_STEPS[-1], max(self._zoom, self._zoom_limit())))
         if abs(zoom - self._zoom) < 0.001:
             return
         area = self.container.rect()
@@ -5549,8 +5574,13 @@ class MirrorPanel(QWidget):
         if not path.lower().endswith(".png"):
             path += ".png"
         self.btn_shot.setEnabled(False)
-        disp_lbl = f" Display {display_id}" if display_id is not None else ""
-        self.log.emit(f"[INFO] Capturing screenshot{disp_lbl}…")
+        # At once, with the display and its size (the card's second line); the
+        # saved line says how long each step took (ADBHandler.screenshot)
+        index = self.cmb_display.findData(display_id)
+        where = self.cmb_display.itemText(index) if index >= 0 else ""
+        if not where or where == "default display":
+            where = f"Display {display_id}" if display_id is not None else ""
+        self.log.emit("[INFO] Taking the picture…" + (f"\n{where}" if where else ""))
         handler = self.handler
         self._shot_path = path
         self._shot = FunctionThread(

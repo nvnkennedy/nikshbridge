@@ -4,6 +4,7 @@ numbered tab, or (a setting) its open tab brought to the front."""
 from __future__ import annotations
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -33,7 +34,7 @@ def win(qapp, ssh_server, monkeypatch):
     assert qtutil.wait_for_teardowns(10)
     window.hide()
     window.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def titles(window):
@@ -102,16 +103,16 @@ def test_a_double_click_on_a_saved_session_opens_it_once(win, monkeypatch):
     def saved_row():
         return next(rows.item(i) for i in range(rows.count())
                     if rows.item(i).data(Qt.UserRole) == "board")
-    QTest.qWait(50)
+    qt_pump(50)
     point = rows.visualItemRect(saved_row()).center()
     # a double-click as a mouse makes it: a click, then the double-click
     QTest.mouseClick(rows.viewport(), Qt.LeftButton, Qt.NoModifier, point)
     QTest.mouseDClick(rows.viewport(), Qt.LeftButton, Qt.NoModifier, point)
-    QTest.qWait(100)
+    qt_pump(100)
     assert len(win._all_sessions()) == 1 and errors == []
     win.toggle_sidebar(True)
     rows.setCurrentItem(saved_row())
     rows.setFocus()
     QTest.keyClick(rows, Qt.Key_Return)                  # Enter still opens one
-    QTest.qWait(100)
+    qt_pump(100)
     assert len(win._all_sessions()) == 2 and errors == []

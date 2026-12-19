@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBa
 from ..engine.config import SSHConfig
 from ..core import SerialHandler, SSHHandler
 from ...results import OperationResult
-from ...gui import glyphs, intro, labels, qtutil, split_view
+from ...gui import glyphs, intro, labels, port_holder, qtutil, split_view
 from ...gui.page_bar import (FILES_PAGE, PageBar, PageTabs, StripPage, page_row, quick_button, row_button, row_label,
                        row_separator, set_row_compact)
 from .ssh_setup import SetupBar, login_for
@@ -121,8 +121,27 @@ _SHELL_WAIT = 60.0           # s a target that signs in but opens no shell is tr
 _NO_ANSWER_S = 3.0
 _LINK_CHECK_S = None         # ... and how long it has to show it is alive (None: the
                              # handler's own, as for an explicit connect: 10 s at least)
-_NOT_SENT = ("\r\n\x1b[90m  not sent - no connection now; type again once it is "
+_NOT_SENT = ("\x1b[90m  not sent - no connection now; type again once it is "
              "reconnected\x1b[0m\r\n").encode("utf-8")
+_GREY, _GREEN, _RED = "90", "32", "31"      # (the terminal's own colours)
+
+
+def _state_line(cols, text, colour) -> bytes:
+    """One line for a new state of the connection (the agreed picture): a rule,
+    the words with the time, a rule on to the terminal's width. A state is
+    written once; only a new one adds a line."""
+    head = f"──── {text} "
+    line = head + "─" * max(4, (cols or 80) - 1 - len(head))
+    return f"\x1b[{colour}m{line}\x1b[0m\r\n".encode("utf-8")
+
+
+def _now() -> str:
+    return time.strftime("%H:%M:%S")
+
+
+def _away(seconds) -> str:
+    whole = int(max(0, seconds))
+    return f"{whole // 60}:{whole % 60:02d}"
 _SHELL_RETRY_MS = 4000       # ... and how long after each try
 _LOG_END_WAIT = 4.0          # s the log commands get to end before the connection goes
 
@@ -300,7 +319,12 @@ class _SshConnectThread(QThread):
             if isinstance(res, OperationResult) and not res.success:
                 self.no_ssh_server_on = getattr(res.error, "no_ssh_server_on", "")
                 self.fail.emit(str(res.error)); return
-            step("sign-in")
+            detail = list(getattr(h, "last_connect_steps", None) or [])
+            if detail:                       # (tcp, ssh hello, keys, password / key)
+                self.timings.extend(detail)
+                last = time.monotonic()
+            else:
+                step("sign-in")
             sh = h.open_shell()
             shell = sh.value if isinstance(sh, OperationResult) else sh
             step("shell")
@@ -450,6 +474,7 @@ class SshSessionWidget(StripPage):
         self._write_gate = qtutil.SignalGate(self.log)   # the writer thread's errors
         self._link_gate = qtutil.SignalGate(self._link_checked)
         self._link_checked.connect(self._on_link_checked)
+        self._lost_at = None               # time.monotonic() the connection was lost
         self._typed_seq = None             # typed: _output_seq then (see _check_link)
         self._output_seq = 0               # how many times output came
         self._had_shell = False            # a shell was open once (the "not sent" line)
@@ -743,8 +768,11 @@ class SshSessionWidget(StripPage):
             _address(self.session), os_name, f"connected {time.strftime('%H:%M')}") if x))
         self.log.emit(f"[OK] {self.session['name']}: "
                       f"{'reconnected' if was_reconnect else 'connected'}")
+        lost, self._lost_at = self._lost_at, None
         if was_reconnect:
-            self.term.notice(b"\r\n\x1b[32m[reconnected]\x1b[0m\r\n")
+            away = f" · was away {_away(time.monotonic() - lost)}" if lost is not None else ""
+            self.term.notice(_state_line(self.term.cols, f"reconnected {_now()}{away}", _GREEN),
+                             line=True)
         else:
             self._welcome_banner()
         chan = shell.channel
@@ -926,8 +954,8 @@ class SshSessionWidget(StripPage):
             self.log.emit(f"[WARN] {self.session['name']}: connected, but no shell opened (the "
                           f"target may still be starting); trying again for "
                           f"{_SHELL_WAIT:.0f} s")
-            self.term.notice("\r\n\x1b[33m[connected, but no shell opened: the target may still "
-                             "be starting. Trying again…]\x1b[0m\r\n".encode("utf-8"))
+            self.term.notice("\x1b[90m  connected, no shell yet: the target may still be "
+                             "starting · trying again\x1b[0m\r\n".encode("utf-8"), line=True)
         self._reconnecting = True
         self._sync_reconnect()
         self.term.reconnect_armed = False
@@ -966,24 +994,28 @@ class SshSessionWidget(StripPage):
         self._quick_drops = 0
         self.status.setText(f"Session ended — {host}")
         how = f" (exit status {status})" if status not in (None, -1) else ""
-        self.term.notice(f"\r\n\x1b[33m[the remote shell ended{how}]"
-                         f"\x1b[0m  press \x1b[1mShift+R\x1b[0m to reconnect\r\n"
-                         .encode("utf-8"))
+        if self._lost_at is None:
+            self._lost_at = time.monotonic()
+        self.term.notice(_state_line(self.term.cols, f"the remote shell ended {_now()}{how} · "
+                                     f"Shift+R reconnects", _RED), line=True)
         self.term.reconnect_armed = True
         self.log.emit(f"[INFO] {self.session.get('name')}: the remote shell ended{how}")
         self.connected.emit(False, f"Session ended on {host}")
 
-    def _start_reconnect(self, window: float = 30.0, delay: float = 0.0):
+    def _start_reconnect(self, window: float = 30.0, delay: float = 0.0, asked: bool = False):
         self._drop_writer()
+        if self._lost_at is None:
+            self._lost_at = time.monotonic()
         self._show_held_output()         # (before the notice; once only)
         self._reconnecting = True
         self._sync_reconnect()
         self.term.reconnect_armed = False
         self._reconnect_until = time.time() + delay + window
         self.status.setText("Connection lost — reconnecting…")
-        wait = f" in {delay:.0f}s, then" if delay else ""
-        self.term.notice(f"\r\n\x1b[33m[connection lost — reconnecting{wait} for "
-                         f"{window:.0f}s…]\x1b[0m\r\n".encode("utf-8"))
+        wait = f" in {delay:.0f} s, then" if delay else ""
+        what = (f"reconnecting {_now()} · for {window:.0f} s" if asked else
+                f"connection lost {_now()} · reconnecting{wait} for {window:.0f} s")
+        self.term.notice(_state_line(self.term.cols, what, _GREY), line=True)
         if delay:
             # the tab as context: closed and deleted meanwhile, it does not run
             qtutil.single_shot(int(delay * 1000), self, self._try_reconnect)
@@ -998,16 +1030,15 @@ class SshSessionWidget(StripPage):
         if self._user_closed:
             return
         if time.time() < self._reconnect_until:
-            self.term.notice(b".")                       # progress dots
-            qtutil.single_shot(3000, self, self._try_reconnect)
+            qtutil.single_shot(3000, self, self._try_reconnect)   # (no line: no new state)
             return
         # window elapsed -> stop and let the user retry with Shift+R
         self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
         self._reconnecting = False
         self._sync_reconnect()
         self.status.setText("SSH connection closed")
-        self.term.notice("\r\n\x1b[31m[SSH connection closed]\x1b[0m  press "
-                         "\x1b[1mShift+R\x1b[0m to reconnect\r\n".encode("utf-8"))
+        self.term.notice(_state_line(self.term.cols, f"SSH closed {_now()} · Shift+R reconnects",
+                                     _RED), line=True)
         self.term.reconnect_armed = True
         split_view.focus_terminal(self)
         self.connected.emit(False, f"SSH connection closed: {self.session.get('host')}")
@@ -1018,9 +1049,7 @@ class SshSessionWidget(StripPage):
         self.connected.emit(False, f"Reconnecting to {self.session.get('host')}")
         self.term.reconnect_armed = False
         self._quick_drops = 0              # asked for: no back-off
-        self._show_held_output()           # (before the notice)
-        self.term.notice("\r\n\x1b[33m[reconnecting…]\x1b[0m\r\n".encode("utf-8"))
-        self._start_reconnect()
+        self._start_reconnect(asked=True)
 
     def _check_link(self):
         """Typed, and nothing at all came back since: is the connection alive?
@@ -1089,7 +1118,7 @@ class SshSessionWidget(StripPage):
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]
             elif typed and self._had_shell and not self._closed and not self._not_sent_said:
                 self._not_sent_said = True
-                self.term.notice(_NOT_SENT)
+                self.term.notice(_NOT_SENT, line=True)
             return
         if typed:
             self._ls_input_seen = True       # typed: the start line is not typed now
@@ -1212,6 +1241,48 @@ class SshSessionWidget(StripPage):
             pass
         handler, self.handler, self.shell = self.handler, None, None
         _close_handler(handler, logs)
+
+
+_CLOSE_WAIT_S = 10.0         # s a program asked to close has before the port is tried
+
+
+def _port_in_use_box(parent, dev, holder):
+    """The question when *dev* is in use: by *holder* (port_holder.Holder), or by
+    a program Windows does not name. (box, Close-and-connect or None, Try again,
+    Cancel); Cancel is the default."""
+    from PySide6.QtWidgets import QMessageBox
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Warning)
+    box.setWindowTitle("Serial port in use")
+    box.setTextFormat(Qt.PlainText)
+    close = None
+    if holder is not None:
+        box.setText(f"{dev} is in use by {holder.name}")
+        when = f" · started {holder.started} by you" if holder.started else " · yours"
+        box.setInformativeText(
+            f"{holder.exe} · PID {holder.pid}{when}\n\nClose it to use {dev} here. "
+            f"{holder.name} is asked to close like a normal close; only this one program.")
+        close = box.addButton(f"Close {holder.name} and connect", QMessageBox.AcceptRole)
+    else:
+        box.setText(f"{dev} is in use by another program - NikShBridge cannot see which")
+        box.setInformativeText("It may run as administrator or as another user. Close it "
+                               "there, then try again.")
+    retry = box.addButton("Try again", QMessageBox.ActionRole)
+    cancel = box.addButton(QMessageBox.Cancel)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    return box, close, retry, cancel
+
+
+def _ask_port_in_use(parent, dev, holder) -> str:
+    """"close", "retry" or "cancel"."""
+    box, close, retry, _cancel = _port_in_use_box(parent, dev, holder)
+    box.exec()
+    clicked = box.clickedButton()
+    box.deleteLater()
+    if close is not None and clicked is close:
+        return "close"
+    return "retry" if clicked is retry else "cancel"
 
 
 class _SerialConnectThread(QThread):
@@ -1605,7 +1676,6 @@ class SerialSessionWidget(StripPage):
         if self._closed:
             return
         self._early, self._never_open = b"", False      # (never sent later, when it opens another time)
-        from PySide6.QtWidgets import QMessageBox
         self.status.setText("Open failed")
         self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
         dev = self.session.get("device", "the port")
@@ -1616,21 +1686,42 @@ class SerialSessionWidget(StripPage):
         if busy and not self.via_ssh:
             self.term.notice(f"\r\n\x1b[31m[{dev} is in use by another "
                              f"application]\x1b[0m\r\n".encode())
-            r = QMessageBox.question(
-                self, "Serial port in use",
-                f"{dev} is held by another application (a terminal program, another "
-                f"NikShBridge window, …).\n\nWindows does not let one app take a COM "
-                f"port away from another, so close it in that app first.\n\n"
-                f"Retry now?", QMessageBox.Retry | QMessageBox.Cancel,
-                QMessageBox.Retry)
-            if r == QMessageBox.Retry:
-                self._retry_open(); return
-            self.failed.emit(f"{self.session.get('name')}: {dev} in use")
-            self.log.emit(f"[ERROR] serial: {dev} in use (held by another app)")
+            self.status.setText(f"{dev} is in use")
+            # (which program: the PC's open handles, off the GUI thread)
+            qtutil.run_job(self._jobs, lambda: port_holder.find_holder(dev),
+                           on_done=lambda holder: self._port_in_use(dev, holder),
+                           on_fail=lambda _error: self._port_in_use(dev, None))
             return
         self.term.notice(f"\r\n\x1b[31m[serial open failed]\x1b[0m {msg}\r\n".encode())
         self.log.emit(f"[ERROR] serial: {msg}")
         self.failed.emit(f"{self.session.get('name')}: {msg}")
+
+    def _port_in_use(self, dev, holder):
+        """Asked what to do about *dev* in use by *holder* (None: not known)."""
+        if self._closed:
+            return
+        choice = _ask_port_in_use(self, dev, holder)
+        if self._closed:
+            return
+        if choice == "close" and holder is not None:
+            pid, name = holder.pid, holder.name
+            self.term.notice(f"\r\n\x1b[90m  {name} (PID {pid}) is asked to close; {dev} "
+                             f"opens once it has\x1b[0m\r\n".encode("utf-8"))
+            self.log.emit(f"[INFO] serial: {dev} in use by {name} (PID {pid}): asked to close")
+
+            def close_and_wait():
+                port_holder.ask_to_close(pid)
+                end = time.monotonic() + _CLOSE_WAIT_S
+                while time.monotonic() < end and port_holder.is_running(pid):
+                    time.sleep(0.2)
+            qtutil.run_job(self._jobs, close_and_wait, on_done=lambda _r: self._retry_open())
+            return
+        if choice == "retry":
+            self._retry_open()
+            return
+        self.failed.emit(f"{self.session.get('name')}: {dev} in use")
+        self.log.emit(f"[ERROR] serial: {dev} in use"
+                      + (f" by {holder.name} (PID {holder.pid})" if holder else ""))
 
     def _send(self, data: bytes):
         """Native input (via_ssh -> raw SSH bridge channel; local -> the port),

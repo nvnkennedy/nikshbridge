@@ -14,6 +14,7 @@ import time
 from collections import deque
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pyte = pytest.importorskip("pyte")
 
@@ -25,12 +26,11 @@ def _qt():
 
 
 def wait_until(predicate, timeout=20.0):
-    from PySide6.QtTest import QTest
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -537,7 +537,7 @@ def test_a_link_that_dies_reconnects_and_backs_off_when_it_dies_at_once(ssh_tab)
     chan.closed = True
     assert wait_until(lambda: ssh_tab._reconnecting)
     assert ssh_tab._quick_drops == 1 and ssh_tab.connects == [1]
-    assert "reconnecting in 2s" in "\n".join(ssh_tab.term.screen.display)
+    assert "reconnecting in 2 s, then for 30 s" in "\n".join(ssh_tab.term.screen.display)
     assert wait_until(lambda: ssh_tab.connects == [1, 1], timeout=5)
 
 

@@ -7,11 +7,11 @@ import logging
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 
@@ -20,7 +20,7 @@ def wait_until(cond, seconds=10.0):
     while time.monotonic() < end:
         if cond():
             return True
-        QTest.qWait(10)
+        qt_pump(10)
     return bool(cond())
 
 
@@ -31,7 +31,7 @@ def term(qapp):
     t = Vt100Terminal(send_fn=lambda data: None)
     t.resize(900, 400)
     t.show()
-    QTest.qWait(120)
+    qt_pump(120)
     t.feed(b"# ")
     yield t
     t.cleanup()

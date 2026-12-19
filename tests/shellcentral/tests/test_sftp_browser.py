@@ -5,10 +5,10 @@ from __future__ import annotations
 import os
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtTest import QTest  # noqa: E402
 
 from test_control import wait_until  # noqa: E402
 
@@ -28,7 +28,7 @@ def browser(qapp, ssh, ssh_server):
     yield widget
     widget.close_browser()
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def names(widget):
@@ -158,5 +158,5 @@ def test_close_while_listing_is_safe_and_late_results_are_ignored(qapp, ssh):
     assert widget.navigate("/") is False
     assert widget.queue_download("/x", "y") is False
     widget.deleteLater()
-    QTest.qWait(400)                         # the parked worker finishes meanwhile
+    qt_pump(400)                         # the parked worker finishes meanwhile
     assert ssh.run("echo").ok                # the session itself is untouched

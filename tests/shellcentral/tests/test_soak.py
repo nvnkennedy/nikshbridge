@@ -18,12 +18,12 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
 from PySide6.QtCore import QEvent  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QMainWindow, QVBoxLayout, QWidget  # noqa: E402
 
 ROUNDS = int(os.environ.get("SHELLCENTRAL_SOAK") or 1)
@@ -69,7 +69,7 @@ def wait_until(predicate, timeout=30.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -174,7 +174,7 @@ def test_soak_inside_a_host(qapp, quiet_settings, flooding, host_styles, theme_o
                     gone.close()
                     sessions.append(open_session(central, flooding))
                 host.resize(900 + 40 * (step % 6), 600 + 30 * (step % 5))
-                QTest.qWait(dice.choice((0, 5, 20)))
+                qt_pump(dice.choice((0, 5, 20)))
                 grids += window._grid is not None
             central.apply_settings({"sessions_layout": "pinned"})    # it ends with some pinned
             for session in sessions:
@@ -189,7 +189,7 @@ def test_soak_inside_a_host(qapp, quiet_settings, flooding, host_styles, theme_o
             central.deleteLater()
             del central, window, sessions, session, logs, gone
             QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-            QTest.qWait(10)
+            qt_pump(10)
         assert qtutil.wait_for_teardowns(20)
         assert wait_until(lambda: not qtutil._PARKED), qtutil._PARKED
         assert wait_until(lambda: threads_alive() <= threads_before + 6), \
@@ -197,7 +197,7 @@ def test_soak_inside_a_host(qapp, quiet_settings, flooding, host_styles, theme_o
     finally:
         qapp.setStyleSheet("")
         host.deleteLater()
-        QTest.qWait(20)
+        qt_pump(20)
     assert errors == [] and grids
     used = stack_used()
     if ROUNDS > 1:

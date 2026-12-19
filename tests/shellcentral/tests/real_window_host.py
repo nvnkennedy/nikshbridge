@@ -120,6 +120,30 @@ class Window(QtWidgets.QMainWindow):
             event.ignore()
 
 
+class EnterButton(QtWidgets.QPushButton):
+    """A host's button that Enter presses while it has the keyboard (as some hosts'
+    keyboard handling does)."""
+
+    def keyPressEvent(self, event):
+        if event.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter):
+            self.click()
+            return
+        super().keyPressEvent(event)
+
+
+def top_windows_of(pid):
+    """The visible top-level windows of process *pid*."""
+    found = []
+    each = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+
+    def look(handle, _param):
+        if u.IsWindowVisible(handle) and pid_of(handle) == pid:
+            found.append(handle)
+        return True
+    u.EnumWindows(each(look), 0)
+    return found
+
+
 def pump(seconds):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -152,6 +176,7 @@ def main(hosting, hold):
     win.setWindowTitle("NikShBridge real-window test")
     win.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, True)   # until it is in front
     entry = QtWidgets.QLineEdit()
+    opener = EnterButton("Open a shell")
     tabs = QtWidgets.QTabWidget()
     view = NikShBridgeHost(hosting=hosting, theme="dark", autostart=False)
     tabs.addTab(view, "NikShBridge")
@@ -159,6 +184,7 @@ def main(hosting, hold):
     box = QtWidgets.QWidget()
     rows = QtWidgets.QVBoxLayout(box)
     rows.addWidget(entry)
+    rows.addWidget(opener)
     rows.addWidget(tabs, 1)
     win.setCentralWidget(box)
     win.resize(903, 641)
@@ -259,6 +285,41 @@ def main(hosting, hold):
     pump(0.4)
     type_text("host7", mine)
     out["host_typing_s"] = until(lambda: entry.text().lower() == "host7", 3)
+
+    def on_screen(widget, x, y):
+        spot = widget.mapToGlobal(QtCore.QPoint(x, y))
+        return (round(screen.x() + (spot.x() - screen.x()) * ratio),
+                round(screen.y() + (spot.y() - screen.y()) * ratio))
+
+    # a host's button opens a session; Enter pressed after it goes to the new
+    # session, not to the button again (a bench: four sessions in three seconds)
+    opened = []
+    opener.clicked.connect(lambda: opened.append(client.open_local_terminal()))
+    click(*on_screen(opener, opener.width() // 2, opener.height() // 2), mine)
+    until(lambda: opened and client.screen_text(opened[0]).strip(), 20)
+    pump(1.5)
+    for _ in range(3):
+        type_text("\n", mine)
+        pump(0.4)
+    out["enter_opens"] = len(opened)
+
+    # a dialog of NikShBridge's stays in front when the host's window is clicked
+    before = set(top_windows_of(pid))
+    client.new_session_dialog()
+    until(lambda: set(top_windows_of(pid)) - before - {own}, 10)
+    dialogs = list(set(top_windows_of(pid)) - before - {own})
+    if dialogs:
+        dlg = dialogs[0]
+        left_d, top_d, right_d, bottom_d = rect(dlg)
+        middle = ((left_d + right_d) // 2, (top_d + bottom_d) // 2)
+        click(*on_screen(entry, 20, entry.height() // 2), mine)
+        pump(0.6)
+        out["dialog_in_front_after_host_click"] = pid_of(u.WindowFromPoint(w.POINT(*middle))) == pid
+        out["dialog_owner_root"] = u.GetAncestor(u.GetWindow(dlg, 4), 2) == root
+        u.PostMessageW(dlg, 0x0010, 0, 0)                      # WM_CLOSE
+        until(lambda: not u.IsWindowVisible(dlg), 5)
+    else:
+        out["dialog_in_front_after_host_click"] = None
 
     # the host hangs: does what is typed still reach NikShBridge?
     click(*spot, mine)

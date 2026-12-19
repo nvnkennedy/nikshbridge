@@ -12,6 +12,7 @@ import os
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
@@ -27,7 +28,7 @@ def wait_until(predicate, timeout=15.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -53,17 +54,17 @@ def browser(qapp, ssh, ssh_server, tmp_path):
     assert widget.local.navigate(str(local))
     assert wait_until(lambda: not widget.busy and not widget.local._loading
                       and widget.remote.tree.topLevelItemCount() > 1)
-    QTest.qWait(50)
+    qt_pump(50)
     widget.local_dir = local
     yield widget
     widget.close_browser()
     widget.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def settle(browser):
     assert wait_until(lambda: not browser.busy and not browser.local._loading)
-    QTest.qWait(30)
+    qt_pump(30)
 
 
 def _top(widget, ancestor):
@@ -169,7 +170,7 @@ def test_the_folder_shortcuts_are_a_menu_on_the_header_row(browser, monkeypatch)
 def test_a_narrow_pane_wraps_its_header_and_the_lists_stay_level(browser):
     browser.resize(760, 600)
     settle(browser)
-    QTest.qWait(50)
+    qt_pump(50)
     heads = (browser.local.head, browser.remote.head)
     assert all(h.height() > 30 for h in heads)                    # wrapped
     assert heads[0].height() == heads[1].height()
@@ -286,11 +287,11 @@ def test_ctrl_or_shift_with_the_click_selects_as_before(browser):
     tree = remote.tree
     for keys in (Qt.ControlModifier, Qt.ShiftModifier):
         QTest.mouseClick(tree.viewport(), Qt.LeftButton, keys, _row_center(tree, 0))
-        QTest.qWait(50)
+        qt_pump(50)
         assert not browser.busy and remote.cwd == "/deep/er"
     # a click on another row only selects it
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, _row_center(tree, 1))
-    QTest.qWait(50)
+    qt_pump(50)
     assert remote.cwd == "/deep/er" and [e.name for e in remote._selection()] == ["est"]
 
 

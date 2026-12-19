@@ -1734,6 +1734,23 @@ class SftpBrowser(QWidget):
         """True while a transfer is moving or waiting its turn."""
         return self._transfer is not None or bool(self._queue)
 
+    def transfers_now(self) -> list:
+        """What is moving or waiting here, a line each ("ota.tar to /mnt/data
+        (42 %)"): for the close question."""
+        def line(job):
+            if job.kind == "upload":
+                name = os.path.basename(job.local.rstrip("/\\")) or job.local
+                return f"{name} to {posixpath.dirname(job.remote) or '/'}"
+            name = posixpath.basename(job.remote.rstrip("/")) or job.remote
+            return f"{name} to {os.path.dirname(job.local) or job.local}"
+        lines = []
+        transfer = self._transfer
+        if transfer is not None:
+            percent = f" ({self._percent} %)" if self._percent else ""
+            lines.append(line(transfer.job) + percent)
+        lines += [line(job) for job in list(self._queue)]
+        return lines
+
     def _show(self):
         self.status.setText(self._busy or self._message or self._summary)
         # the count beside the title; the line under the list only for a message

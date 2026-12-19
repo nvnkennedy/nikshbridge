@@ -142,6 +142,9 @@ class _OpenThread(QThread):
             self.ok.emit(self.shell)
 
 
+_AWAY = "connection lost: waiting for the device"
+
+
 class ShellPage(QWidget):
     """A Terminal page. It opens its shell once the device is there (:meth:`set_handler`) and the page shows for the first time.
 
@@ -160,6 +163,9 @@ class ShellPage(QWidget):
         self._opening = None
         self._wanted = False         # the page was shown: its shell is wanted
         self._paused = ""            # why no shell may open now
+        self._lost_at = None         # when the connection went (R5-D: its rule is written once)
+        self._lost_states = []       # the states told under that rule, each once
+        self._was_open = False       # a shell was open here once (else nothing was lost: it waits)
         self._closed = False
         self._typed = ("", 0.0)      # the line the last Enter was pressed on, and when
         self._refused_at = 0.0
@@ -279,6 +285,8 @@ class ShellPage(QWidget):
             qtutil.run_teardown(shell.close, "adb-shell-close")
             return
         self.shell = shell
+        self._was_open = True
+        self._back()                     # (after a loss: the green rule, with the time away)
         gate = self._log_gate
         self.writer = Writer(shell.write, name="adb-shell-input", chunk=1024,
                              on_error=lambda exc: gate.emit(f"[ERROR] adb shell input: {exc}"))
@@ -312,7 +320,7 @@ class ShellPage(QWidget):
         qtutil.park_thread(thread)
         if self._closed or self._paused:
             return
-        self._say(f"the shell could not open: {why}", "31", armed=True)
+        self._closed_rule("the shell could not open", why)
         self.log.emit(f"[ERROR] adb shell: {why}")
         self.lost.emit()
 
@@ -330,7 +338,7 @@ class ShellPage(QWidget):
             self.lost.emit()
             return
         how = f" (exit status {code})" if code else ""
-        self._say(f"the shell ended{how}", "33", armed=True)
+        self._closed_rule(f"the shell ended{how}")
         self.log.emit(f"[INFO] the shell ended{how}")
 
     def _end_shell(self) -> None:
@@ -344,6 +352,51 @@ class ShellPage(QWidget):
             writer.close()
         if shell is not None:
             qtutil.run_teardown(shell.close, "adb-shell-close")
+
+    # ---- the lines of a connection's states (R5-D): a rule with the time, each state once ----
+    _GREY, _GREEN, _RED = "90", "32", "31"
+
+    def _rule(self, text: str, colour: str) -> None:
+        head = f"──── {text} "
+        line = head + "─" * max(4, (self.term.cols or 80) - 1 - len(head))
+        self.term.notice(f"\x1b[{colour}m{line}\x1b[0m\r\n".encode("utf-8"), line=True)
+
+    def _note(self, text: str) -> None:
+        self.term.notice(f"\x1b[{self._GREY}m  {text}\x1b[0m\r\n".encode("utf-8"), line=True)
+
+    def _lost(self, state: str = "") -> None:
+        """The connection went: one grey rule with the time, then each new *state* once, in grey under it."""
+        if self._lost_at is None:
+            self._lost_at, self._lost_states = time.time(), []
+            if self._was_open:
+                self._rule(f"connection lost {time.strftime('%H:%M:%S')} · reconnects when the device is back", self._GREY)
+            else:
+                self._rule(f"waiting {time.strftime('%H:%M:%S')} · the shell opens when the device is back", self._GREY)
+        if state and state not in self._lost_states:
+            self._lost_states.append(state)
+            self._note(state)
+
+    def _closed_rule(self, what: str, why: str = "") -> None:
+        """The shell closed and nothing brings it back by itself: a red rule with the time and Shift+R, the reason under it.
+        Never open here yet: it says "not connected", and Shift+R tries again."""
+        if self._lost_at is None:
+            self._lost_at, self._lost_states = time.time(), []
+        if self._was_open:
+            self._rule(f"{what} {time.strftime('%H:%M:%S')} · Shift+R reconnects", self._RED)
+        else:
+            self._rule(f"not connected {time.strftime('%H:%M:%S')} · Shift+R tries again", self._RED)
+        if why and why not in self._lost_states:
+            self._lost_states.append(why)
+            self._note(why)
+        self.term.reconnect_armed = True
+
+    def _back(self) -> None:
+        """The shell is open again after a loss: a green rule with the time and how long it was away."""
+        if self._lost_at is None:
+            return
+        away = max(0, int(time.time() - self._lost_at))
+        self._lost_at, self._lost_states = None, []
+        self._rule(f"reconnected {time.strftime('%H:%M:%S')} · was away {away // 60}:{away % 60:02d}", self._GREEN)
 
     def _say(self, text: str, colour: str, armed: bool = False) -> None:
         gap = "  " if len(text) + 30 < self.term.cols else "\r\n"
@@ -366,7 +419,6 @@ class ShellPage(QWidget):
         self._paused = ""
         if self._closed or not (self._wanted or self.shell is not None):
             return
-        self._say(text, "32")
         self._open()
 
     def restart(self) -> None:
@@ -381,10 +433,10 @@ class ShellPage(QWidget):
 
     def pause(self, why: str) -> None:
         """No shell until :meth:`reconnect`: the device, or adb, restarts."""
-        first, self._paused = not self._paused, why
+        self._paused = why
         self._end_shell()
-        if first and self._wanted:
-            self._say(f"{why}; this terminal opens again by itself", "33")
+        if self._wanted:
+            self._lost("" if why == _AWAY else why)
 
     def pause_for_device_reboot(self) -> None:
         self.pause("the device restarts")
@@ -400,13 +452,13 @@ class ShellPage(QWidget):
 
     def away(self) -> None:
         """The device is gone; the session waits for it. Shift+R asks it at once."""
-        self.pause("connection lost: waiting for the device")
+        self.pause(_AWAY)
         self.term.reconnect_armed = self.reconnect_asked is not None
 
     def give_up(self, why: str) -> None:
         """Nothing brings the shell back by itself."""
         self._paused = why
-        self._say(why, "31", armed=True)
+        self._closed_rule("shell closed", why)
 
     def _reconnect_key(self) -> None:
         if self.reconnect_asked is not None:

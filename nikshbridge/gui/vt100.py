@@ -482,12 +482,18 @@ class Vt100Terminal(QWidget):
             if data:
                 self._capture(data)
 
-    def notice(self, data):
+    def notice(self, data, line: bool = False):
         """Show a message of our own (connection lost, the shell ended …) AFTER
         the output the reader has received but the screen not shown yet. Fed
         directly, it landed above the last lines of the session — or, with a
-        reconnect replacing the reader, they were never shown at all."""
+        reconnect replacing the reader, they were never shown at all.
+        ``line``: *data* is a line of its own; it starts a new line only where
+        the cursor is not at the start of one (two in a row, no empty line)."""
         data = data if isinstance(data, bytes) else data.encode("utf-8")
+        if line:
+            self.after_output(
+                lambda: self.feed(data if self._at_line_start() else b"\r\n" + data))
+            return
         if self._pull is None and not self._queued:
             # a size still settling applies now: what is written at the old width
             # loses the ends of its lines when the terminal gets narrower
@@ -498,6 +504,12 @@ class Vt100Terminal(QWidget):
             return
         self._queued.append(data)
         self._tick()
+
+    def _at_line_start(self) -> bool:
+        try:
+            return self.screen.cursor.x == 0
+        except Exception:
+            return False
 
     def after_output(self, fn):
         """Run ``fn()`` (on the GUI thread) once the output received so far,

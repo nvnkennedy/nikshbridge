@@ -2870,7 +2870,9 @@ def main(argv=None) -> int:
                 f"swiped {args.x1},{args.y1} -> {args.x2},{args.y2}", "swipe failed",
             )
         elif cmd == "media":
-            rc = _report(dev.media(args.action), f"media {args.action}", f"media {args.action} failed")
+            said = dev.media(args.action)  # (a text: who took it, or "sent to …, not confirmed")
+            rc = _report(said, f"media {args.action}" + (f": {said}" if isinstance(said, str) else ""),
+                         f"media {args.action} failed")
         elif cmd == "brightness":
             if args.get:
                 _result(dev.get_brightness())

@@ -15,12 +15,12 @@ import subprocess
 import sys
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QFontInfo  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QGridLayout, QLabel, QLayout,  # noqa: E402
                                QMainWindow, QScrollArea, QStatusBar, QToolBar, QToolButton)
 
@@ -242,7 +242,7 @@ def desktop_window():
             event.accept()
     win = Window()
     win.show()
-    QTest.qWait(20)
+    qt_pump(20)
     return win
 
 
@@ -259,7 +259,7 @@ def host_window():
     widget = NikShBridgeWidget(host)
     host.setCentralWidget(widget)
     host.show()
-    QTest.qWait(20)
+    qt_pump(20)
     return host, widget
 
 
@@ -627,7 +627,6 @@ def font_change_failures():
     """Pages 1000 px wide, 600 to 700 px high: a theme's larger fonts, then a
     refresh at once (as the window does after a theme change); the pages that
     kept a scroll bar although a layout fits."""
-    from PySide6.QtTest import QTest
     from shellcentral.gui.start_page import StartPage
     failures = []
     win = desktop_window()
@@ -645,7 +644,7 @@ def font_change_failures():
                 page.setStyleSheet(big)
                 page.refresh()
                 settle()
-                QTest.qWait(30)
+                qt_pump(30)
                 settle()
                 if any(scroll_bars(page)):
                     fits = fitting_layout(page)

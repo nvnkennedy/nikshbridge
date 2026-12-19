@@ -517,6 +517,28 @@ def test_cards_stack_without_overlapping_inside_the_work_area(qapp, host, themed
         qapp.processEvents()
 
 
+def test_the_error_card_sits_lowest_in_the_one_column_at_the_lower_right(qapp, host, themed, tmp_path):
+    """(picture A, 18.12.) Errors were centred at the bottom; every card is now in one
+    column at the lower right of the window, the error lowest, its right edge with theirs."""
+    from adbcentral.gui import fileutil
+
+    themed("dark")
+    note = fileutil.saved_toast(host, _saved_file(tmp_path), "log")
+    error = fileutil.error_toast(host, "adb: device offline while pulling a file", action=lambda: None)
+    activity = fileutil.activity_toast(host, "Taking the picture…", detail="Display 0")
+    qapp.processEvents()
+    area, _work = fileutil._toast_area(host)
+    right = area.left() + area.width()
+    for toast in (note, error, activity):
+        assert abs(toast.geometry().right() + 1 - (right - fileutil._TOAST_SIDE)) <= 1, toast.objectName()
+    assert error.y() > note.y() > activity.y()  # the error lowest, the activity on top
+    assert error.geometry().center().x() > area.center().x()
+    note.close()
+    error.hide()
+    activity.hide()
+    qapp.processEvents()
+
+
 # ---- a batch's progress toast: its own work -------------------------------------
 def test_a_dismissed_batch_stays_away_for_its_next_files(qapp, host, themed):
     """Closed during a 20-file pull, the toast came back with the next file

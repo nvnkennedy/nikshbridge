@@ -13,10 +13,10 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QStatusBar  # noqa: E402
 
 from shellcentral.gui import sftp_browser as sb  # noqa: E402
@@ -29,7 +29,7 @@ def wait_until(predicate, timeout=15.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -57,7 +57,7 @@ def window(qapp, ssh, ssh_server, monkeypatch):
     win._toasts.clear()
     win.hide()
     win.deleteLater()
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 @pytest.fixture()
@@ -166,7 +166,7 @@ def test_dismissed_during_a_batch_it_stays_out_of_sight_until_the_end(window, ga
     gates[0].set()
     assert wait_until(lambda: remote.transfers.items()[1].status == tl.RUNNING
                       and remote._percent == 50)
-    QTest.qWait(100)
+    qt_pump(100)
     # the next file's progress stays out of sight (a.txt's outcome may show)
     assert not (card.isVisible() and card.bar.isVisibleTo(card))
     assert not card.text.text().startswith("Downloading")

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
 
 from PySide6.QtGui import QFontMetrics  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QWidget  # noqa: E402
 
 
@@ -28,18 +28,18 @@ def test_the_list_columns_follow_a_font_that_comes_later(qapp):
         tree.setParent(host)
         tree.resize(900, 300)
         host.show()
-        QTest.qWait(50)
+        qt_pump(50)
         needed = QFontMetrics(tree.font()).horizontalAdvance("2026-09-01 10:00")
         margin = 2 * (tree.style().pixelMetric(QStyle.PM_FocusFrameHMargin,
                                                QStyleOptionViewItem(), tree) + 1)
         assert tree.columnWidth(2) >= needed + margin and tree.columnWidth(2) > before
         tree.setColumnWidth(2, 400)                      # dragged wider by the user
         host.setFont(qapp.font())
-        QTest.qWait(50)
+        qt_pump(50)
         assert tree.columnWidth(2) == 400
     finally:
         host.deleteLater()
-        QTest.qWait(10)
+        qt_pump(10)
         qapp.setStyleSheet(sheet)
 
 
@@ -49,7 +49,7 @@ def test_the_quick_connect_hint_fits_its_field(qapp):
     window.resize(1000, 490)
     window.show()
     try:
-        QTest.qWait(50)
+        qt_pump(50)
         field = window._tab_row.quick
         text = field.placeholderText()
         assert "user@host" in text and "COM" in text

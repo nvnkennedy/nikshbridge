@@ -126,6 +126,8 @@ TERM_PROMPT_COLORS = {
 # Messages NikShBridge itself echoes into a terminal.
 ECHO_ERROR = "#ff6b7a"
 ECHO_WARN = "#ffcc4d"
+# The lines of a reconnect (the same in every terminal): lost, and back again.
+ECHO_LOST, ECHO_BACK = "#8b95a1", "#4ef08f"
 KEY_FG, KEY_BG = "#ffffff", "#1f6feb"  # a key to press, named in a terminal
 
 # The words of plain output that say what happened (gui/shell_colors.py), as

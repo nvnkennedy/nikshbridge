@@ -6,6 +6,7 @@ from __future__ import annotations
 import traceback
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -53,12 +54,12 @@ def test_nothing_shows_as_a_window(qapp, ssh_server, look):
     try:
         shell = NikShBridgeWidget(host, theme=look)
         column.addWidget(shell, 1)
-        QTest.qWait(100)
+        qt_pump(100)
         win = shell.main_window
         assert watch.seen == [] and host.isActiveWindow()
         for size in ((1200, 800), (900, 420), (700, 330), (1200, 800)):     # its layouts
             host.resize(*size)
-            QTest.qWait(50)
+            qt_pump(50)
         win.show_sessions(True)
         local = shell.open_local_terminal().widget
         session = shell.connect_ssh("127.0.0.1", port=ssh_server.port, username="u",
@@ -66,18 +67,18 @@ def test_nothing_shows_as_a_window(qapp, ssh_server, look):
         assert wait_until(lambda: session.state == "connected")
         for page in ("Files", "Logs", "Terminal"):
             win._show_inner(page)
-            QTest.qWait(100)
+            qt_pump(100)
         win.toggle_split()
-        QTest.qWait(100)
+        qt_pump(100)
         win.toggle_split()
         win.toggle_pin(local)
-        QTest.qWait(100)
+        qt_pump(100)
         win.toggle_pin(local)
         win.set_compact_layout(True, save=False)
         win._log_dock.show()
         win.set_compact_layout(False, save=False)
         win.open_home()
-        QTest.qWait(100)
+        qt_pump(100)
         assert watch.seen == []
         assert host.isActiveWindow()
         host.field.setFocus()

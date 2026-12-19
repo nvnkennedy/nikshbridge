@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -111,11 +112,10 @@ def wheel(term, steps):
 
 
 def test_zooming_one_terminal_zooms_them_all_and_is_remembered(settings, terminals):
-    from PySide6.QtTest import QTest
     wheel(terminals[0], 1)
     wheel(terminals[0], 1)
     assert [t._font_size for t in terminals] == [13, 13]
-    QTest.qWait(1200)
+    qt_pump(1200)
     with open(settings._FILE, encoding="utf-8") as fh:
         assert json.load(fh)["term_font_size"] == 13
 

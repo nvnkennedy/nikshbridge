@@ -16,6 +16,7 @@ import threading
 import time
 
 import pytest
+from qtwait import pump as qt_pump  # noqa: E402 - (an event loop: QTest.qWait starves threads)
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyte")
@@ -39,7 +40,7 @@ def wait_until(predicate, timeout=20.0):
     while time.monotonic() < deadline:
         if predicate():
             return True
-        QTest.qWait(20)
+        qt_pump(20)
     return predicate()
 
 
@@ -244,7 +245,7 @@ def _completer(term, kind, mode_value, mode, typed=b"cat r"):
     from shellcentral.gui.tab_completion import TabCompleter
     mode(mode_value)
     completer = TabCompleter(term, _NoConnection(), term.sent.append)
-    QTest.qWait(50)                                  # (its probe: no answer)
+    qt_pump(50)                                  # (its probe: no answer)
     completer.kind = kind
     show(term, PROMPT + OSC7_HOME)
     show(term, typed)
@@ -469,7 +470,7 @@ def ssh_tab(qapp, ssh_server, mode, monkeypatch):
         widget.close_session()
         widget.deleteLater()
     qtutil.wait_for_teardowns(10)
-    QTest.qWait(50)
+    qt_pump(50)
 
 
 def test_end_to_end_the_list_opens_inserts_and_the_setup_stays_hidden(ssh_server, ssh_tab):
@@ -523,7 +524,7 @@ def test_one_ls_per_folder_within_the_cache_time(ssh_server, ssh_tab, monkeypatc
         QTest.keyClick(tabs.popup.list, Qt.Key_Escape)
     assert len(listings()) == 1
     monkeypatch.setattr(ListingCache, "TTL", 0.2)
-    QTest.qWait(300)
+    qt_pump(300)
     QTest.keyClick(widget.term, Qt.Key_Tab)
     assert wait_until(lambda: len(listings()) == 2)
     assert b"\t" not in shell.received
@@ -552,7 +553,7 @@ def test_a_target_that_does_not_answer_in_time_gets_the_tab_itself(ssh_server, s
     assert 0.3 < time.monotonic() - started < 3.0
     # the listing comes in late: it is kept, but nothing more is typed or shown
     assert wait_until(lambda: tabs._job is None)
-    QTest.qWait(100)
+    qt_pump(100)
     assert tabs.popup is None and shell.received.count(b"\t") == 1
     assert not shell.received.endswith(b"tes.txt ")
     assert tabs.cache.folder(HOME) is not None
@@ -597,7 +598,7 @@ def test_a_windows_target_gets_no_lookup_and_keeps_its_tab(ssh_server, ssh_tab):
     widget = ssh_tab()
     assert wait_until(lambda: "connected" in widget.status.text())
     assert widget.handler.known_os == "windows"
-    QTest.qWait(500)
+    qt_pump(500)
     assert widget._tabs is None and widget.term.feed_filter is None
     assert not widget.term.findChildren(TabCompleter)
     assert PROBE not in ssh_server.server.execs and shell.lines == []
