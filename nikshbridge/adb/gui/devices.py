@@ -77,15 +77,34 @@ _own_serials: dict = {}          # address serial -> the phone's own serial ("" 
 _MDNS_TAIL_RE = re.compile(r"-[^-]*\._adb(?:-tls-connect)?\._tcp\.?$", re.IGNORECASE)
 
 
+# (second reader, 19.12.) many head units and boards leave ro.serialno at a placeholder: such a serial says nothing about which
+# unit it is, and two units never become one entry by it
+_PLACEHOLDER_RE = re.compile(r"^(?:0123456789abcdef|1234567890abcdef|0123456789|unknown|null|none|(.)\1*)$", re.IGNORECASE)
+
+
+def _says_who(serial: str) -> bool:
+    return len(serial) >= 6 and not _PLACEHOLDER_RE.match(serial)
+
+
 def own_serial(found) -> str:
-    """The phone's own serial behind *found*'s way to it (its adb serial where that is all there is to know)."""
+    """The phone's own serial behind *found*'s way to it (its adb serial where that is all there is to know, or where its own is
+    a placeholder that many units share)."""
     serial = found.serial
     if is_mdns_serial(serial):
         inner = _MDNS_TAIL_RE.sub("", serial)
-        return inner[4:] if inner.lower().startswith("adb-") and len(inner) > 4 else serial
+        own = inner[4:] if inner.lower().startswith("adb-") and len(inner) > 4 else ""
+        return own if _says_who(own) else serial
     if is_network_serial(serial):
-        return _own_serials.get(serial) or serial
+        own = _own_serials.get(serial) or ""
+        return own if _says_who(own) else serial
     return serial
+
+
+def forget_gone(listed) -> None:
+    """An address adb does not list any more forgets whose it was: on a bench it can be another unit's when it comes back."""
+    listed = set(listed)
+    for serial in [s for s in _own_serials if s not in listed]:
+        del _own_serials[serial]
 
 
 def merged(found: list) -> list:
@@ -93,7 +112,7 @@ def merged(found: list) -> list:
     others in ``also``. ``how`` names the ready ways ("USB · Wi-Fi")."""
     groups, order = {}, []
     for f in found:
-        key = own_serial(f) if f.how != "Emulator" else f.serial
+        key = own_serial(f) if f.how != "Emulator" and _says_who(own_serial(f)) else f.serial
         if key not in groups:
             groups[key] = []
             order.append(key)
@@ -467,6 +486,7 @@ class DeviceWatch(QObject):
         if self._tracker is None:
             return
         before, self._devices = {d.serial for d in self._devices}, list(devices)
+        forget_gone(d.serial for d in devices)
         if devices or self._starter is None:     # (an empty first report comes before the server is up, too)
             self._last_time = []
         self._remember()
@@ -491,18 +511,10 @@ class DeviceWatch(QObject):
 
     def _ask_serial(self, serial) -> None:
         """M1: ask the phone at an address its own serial (off the window's thread), then show the list again."""
-        jobs = self.__dict__.setdefault("_serial_jobs", [])
-        job = FunctionThread(lambda: look_up_own_serial(serial))
-        jobs.append(job)
-
         def _done(*_):
-            if job in jobs:
-                jobs.remove(job)
             if self._tracker is not None:
                 self._show()
-        job.done.connect(_done)
-        job.fail.connect(_done)
-        job.start()
+        window_qtutil.run_job(self._jobs, lambda: look_up_own_serial(serial), on_done=_done, on_fail=_done)      # (closed with the watch)
 
     def _show(self) -> None:
         self._gone.stop()

@@ -78,3 +78,21 @@ def test_the_sessions_list_shows_one_row(gui, monkeypatch):
         win._devices = None
         win.shut_down()
         win.deleteLater()
+
+
+# ---- (second reader, 19.12.) never two units as one ----
+@pytest.mark.parametrize("placeholder", ["0123456789ABCDEF", "0123456789abcdef", "unknown", "000000", "1"])
+def test_a_serial_many_units_share_never_merges(placeholder):
+    """Many head units and boards leave ro.serialno at a placeholder: a unit on the cable and another on Wi-Fi stay two entries."""
+    cable = Found(placeholder, "Unit A", "device", "USB")
+    other = Found("192.168.1.30:5555", "Unit B", "device", "Wi-Fi")
+    devices._own_serials[other.serial] = placeholder
+    mdns = Found(f"adb-{placeholder}-AbCdEf._adb-tls-connect._tcp", "Unit C", "device", "Wi-Fi")
+    assert len(devices.merged([cable, other, mdns])) == 3
+
+
+def test_an_address_that_left_forgets_whose_it_was():
+    """An address on a bench can belong to another unit tomorrow: once it is not listed, it is asked again when it comes back."""
+    devices._own_serials[TCP.serial] = "FAKE0123"
+    devices.forget_gone([USB.serial])
+    assert TCP.serial not in devices._own_serials
