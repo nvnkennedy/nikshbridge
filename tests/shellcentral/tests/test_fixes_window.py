@@ -640,10 +640,12 @@ def test_arguments_are_checked_by_type(bridge, cmd, args, words):
 
 
 def test_deeply_nested_json_is_answered(bridge):
+    """Python up to 3.13 gives up on it (RecursionError: "not a JSON object: ..."); 3.14 reads it, a list (GitHub's Linux, 19.12.):
+    "a request is a JSON object". Either way it is answered."""
     bridge._on_line(b"[" * 100_000 + b"]" * 100_000)
     bridge._outbox.join()
-    assert bridge.out.lines[-1]["ok"] is False
-    assert "not a JSON object" in bridge.out.lines[-1]["error"]
+    assert bridge.out.lines[-1]["ok"] is False and bridge.out.lines[-1]["type"] == "ProtocolError"
+    assert "JSON object" in bridge.out.lines[-1]["error"]
 
 
 def test_an_unknown_theme_is_refused_on_the_command_line():

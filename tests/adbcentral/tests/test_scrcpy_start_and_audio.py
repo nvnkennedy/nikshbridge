@@ -126,7 +126,7 @@ def test_a_failed_start_is_never_reported_as_started(scrcpy):
     scrcpy.play({"lines": NO_PLAYBACK, "exit": 1})
     session = launch_scrcpy("X", ScrcpyOptions().use_automotive_audio(),
                             scrcpy_path=scrcpy.path, capture=True)
-    outcome = session.wait_started(15, 0.5)
+    outcome = session.wait_started(15, 3.0)  # (a failing scrcpy ends within it; GitHub's Mac was late for 0.3 s, 19.12.)
     assert outcome["state"] == "failed" and not outcome["ok"]
     assert outcome["exit_code"] == 1 and outcome["kind"] == "audio-unsupported"
     assert outcome["error"].startswith("Audio disabled:")
@@ -219,7 +219,7 @@ def test_a_device_without_playback_audio_raises_scrcpy_s_reason(scrcpy, tmp_path
     capture = AudioCapture("X", str(tmp_path / "n.wav"), scrcpy_path=scrcpy.path,
                            adb_path=scrcpy.adb, on_event=events.append)
     with pytest.raises(AudioCaptureError) as caught:
-        capture.start(timeout=15, settle=0.3)
+        capture.start(timeout=15, settle=3.0)  # (a failing scrcpy ends within it; GitHub's Mac was late for 0.3 s, 19.12.)
     assert caught.value.audio_unavailable and caught.value.exit_code == 1
     assert "before Android 13" in str(caught.value)
     assert events[-1]["event"] == "failed" and events[-1]["kind"] == "audio-unsupported"

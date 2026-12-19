@@ -134,7 +134,10 @@ def test_click_on_embedded_video_gives_the_container_the_keyboard(app, monkeypat
         panel._child_hwnd = 4242
         panel._on_embedded_child_click()
         assert focus == []  # deferred: SDL is still handling its own click
-        QTest.qWait(80)
+        # (waited for, not a fixed 80 ms: GitHub's Mac fired the 30 ms timer later, 19.12.)
+        until = time.monotonic() + 5
+        while not focus and time.monotonic() < until:
+            QTest.qWait(20)
         assert focus == [Qt.MouseFocusReason]
         assert claimed == [int(panel.window().winId())]
         # the later re-check only re-asserts focus the container still holds
