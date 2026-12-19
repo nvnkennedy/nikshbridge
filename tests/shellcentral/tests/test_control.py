@@ -21,13 +21,28 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def wait_until(predicate, timeout=20.0):
-    from PySide6.QtTest import QTest
+    """Wait in an event loop, as the program runs. (QTest.qWait hardly lets another
+    Python thread run: a folder upload of 0.5 s took 107 s, and more on a slow machine.)"""
+    from PySide6.QtCore import QEventLoop, QTimer
+    if predicate():
+        return True
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        QTest.qWait(25)
-    return predicate()
+    loop, timer, failed = QEventLoop(), QTimer(), []
+
+    def look():
+        try:
+            if predicate() or time.monotonic() >= deadline:
+                loop.quit()
+        except BaseException as exc:         # (a slot's exception would only be printed)
+            failed.append(exc)
+            loop.quit()
+    timer.timeout.connect(look)
+    timer.start(15)
+    loop.exec()
+    timer.stop()
+    if failed:
+        raise failed[0]
+    return bool(predicate())
 
 
 # ------------------------------------------------------------------ options (no Qt)

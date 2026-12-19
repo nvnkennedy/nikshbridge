@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import time
 
 import pytest
 
@@ -11,14 +10,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtTest import QTest  # noqa: E402
 
-
-def wait_until(predicate, timeout=15.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return True
-        QTest.qWait(20)
-    return predicate()
+from test_control import wait_until  # noqa: E402
 
 
 @pytest.fixture()

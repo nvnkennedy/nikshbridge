@@ -200,8 +200,46 @@ def test_what_can_be_checked_shows_its_box(slot):
     bar = slot.shell.main_window.menuBar()
     checkable = [a for top in bar.actions() if top.menu() for a in actions(top.menu())
                  if a.isCheckable()]
-    assert {a.text() for a in checkable} >= {"Sessions", "Work area"}
+    assert {a.text() for a in checkable} >= {"Sessions", "Work area", "Split / unsplit",
+                                             "Show / hide the log"}
     assert not [a.text() for a in checkable if not a.icon().isNull() and a.isIconVisibleInMenu()]
+
+
+def test_split_and_the_log_say_whether_they_are_open(slot, monkeypatch):
+    from shellcentral.gui import main_window
+    win = slot.shell.main_window
+    split, log = win.named_actions["split"], win.named_actions["log_dock"]
+    assert not split.isChecked() and not log.isChecked()
+    log.trigger()
+    assert log.isChecked() and not win._log_dock.isHidden()
+    win._log_dock.titleBarWidget().close_button.click()           # closed by its own button
+    assert not log.isChecked()
+    asked = []
+    monkeypatch.setattr(main_window.QMessageBox, "information", lambda *a: asked.append(a[2]))
+    split.trigger()                                               # nothing is open to split
+    assert asked and win._split_tab() is None and not split.isChecked()
+    for _ in range(2):
+        slot.shell.open_local_terminal()
+    QTest.qWait(50)
+    split.trigger()
+    assert split.isChecked() and win._split_tab() is not None
+    win._close_tab(win.tabs.indexOf(win._split_tab()))            # closed as a tab
+    assert not split.isChecked()
+    slot.window().hide()                                          # (hidden is not closed)
+    win._log_dock.show()
+    win._sync_view_marks()
+    assert log.isChecked()
+
+
+def test_a_host_sees_the_states_in_the_menus(bridge):  # noqa: F811
+    def entry(name):
+        told = bridge.out.reply(bridge.request("menus"))["result"]
+        return next(i for menu in told for i in menu["items"] if i.get("name") == name)
+    assert entry("log_dock")["checkable"] and not entry("log_dock")["checked"]
+    bridge.request("trigger_action", name="log_dock")
+    assert wait_until(lambda: bridge.out.events("actions_changed"))   # (told, then asked)
+    assert entry("log_dock")["checked"]
+    assert entry("split")["checkable"] and not entry("split")["checked"]
 
 
 def test_every_tab_shows_before_the_button_has_its_name(slot):

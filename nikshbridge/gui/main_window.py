@@ -523,7 +523,12 @@ class MainWindow(QMainWindow):
         self._work_act.setShortcut(QKeySequence("F11"))
         self._work_act.setToolTip("Only the tabs and the page (F11)")
         self._work_act.triggered.connect(lambda checked: self.toggle_work_area(checked))
-        for act in (self._sidebar_act, self._work_act):
+        # Split and the log: their box says whether they are open now
+        for act in (named["split"], named["log_dock"]):
+            act.setCheckable(True)
+            act.triggered.connect(lambda _checked=False: self._sync_view_marks())
+        m_view.aboutToShow.connect(self._sync_view_marks)
+        for act in (self._sidebar_act, self._work_act, named["split"], named["log_dock"]):
             act.setIconVisibleInMenu(False)      # (an icon takes the check box's place)
 
         m_view.addSeparator()
@@ -1498,6 +1503,7 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.tabs.tabCloseRequested.connect(self._close_tab)
         self.tabs.countChanged.connect(lambda _n: (self._sync_content(), self._sync_tab_inset()))
+        self.tabs.countChanged.connect(lambda _n: self._sync_view_marks())
         bar = self.tabs.tabBar()
         bar.setContextMenuPolicy(Qt.CustomContextMenu)
         bar.customContextMenuRequested.connect(self._tab_menu)
@@ -1948,7 +1954,18 @@ class MainWindow(QMainWindow):
             self._log_errors += 1
             self._sync_log_chip()
 
+    def _sync_view_marks(self) -> None:
+        """Whether the split view and the log are open, as their menu entries' check
+        boxes (a click alone does not say so: there may be nothing to split)."""
+        dock = getattr(self, "_log_dock", None)
+        for name, on in (("split", self._split_tab() is not None),
+                         ("log_dock", dock is not None and not dock.isHidden())):
+            act = self.named_actions[name]
+            if act.isChecked() != on:
+                act.setChecked(on)
+
     def _on_log_shown(self, visible):
+        self._sync_view_marks()
         if visible:
             self._log_errors = 0
         self._sync_log_chip()

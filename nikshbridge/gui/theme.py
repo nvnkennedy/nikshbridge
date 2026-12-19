@@ -815,9 +815,9 @@ def stylesheet(name: str = "dark") -> str:
     QMenu::item {{ padding: 5px 22px 5px 14px; }}
     QMenu::item:selected {{ background: {c['pick']}; color: {c['pick_text']}; }}
     QMenu::icon {{ left: 7px; }}
-    QMenu::indicator {{ width: 13px; height: 13px; left: 7px; border: 2px solid {box_edge};
+    QMenu::indicator {{ width: 16px; height: 16px; left: 6px; border: 2px solid {box_edge};
         border-radius: 4px; background: {c['input']}; }}
-    QMenu::indicator:exclusive {{ border-radius: 8px; }}
+    QMenu::indicator:exclusive {{ border-radius: 10px; }}
     QMenu::indicator:checked {{ background: {c['accent']}; border-color: {atext}; {check} }}
     QMenu::indicator:exclusive:checked {{ {dot} }}
     QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {atext};

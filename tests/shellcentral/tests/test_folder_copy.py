@@ -351,6 +351,8 @@ def test_a_file_that_cannot_be_searched_arrives(ssh, root, tmp_path, zero, monke
 
 def test_an_unknown_size_is_said_and_not_0_percent(page, root, tmp_path, zero, monkeypatch):
     monkeypatch.setattr(tr, "_real_size", lambda *a: 0)
+    from shellcentral.gui import sftp_browser as sb
+    monkeypatch.setattr(sb, "_PROGRESS_EVERY", 0)            # (every step is told)
     with open(os.path.join(root, "slog"), "wb") as fh:
         fh.write(os.urandom(600_000))
     seen = []
@@ -360,7 +362,7 @@ def test_an_unknown_size_is_said_and_not_0_percent(page, root, tmp_path, zero, m
     assert page.wait(lambda: page.said)
     assert os.path.getsize(tmp_path / "slog") == 600_000
     assert any("copied, size not known" in text for text in seen)
-    assert any(p["percent"] is None and p["state"] == "running" for p in page.went)
+    assert page.went[-1]["percent"] is None                  # (a host is told the same)
     assert list(page.transfers)[0].moved == 600_000
 
 
