@@ -14,11 +14,12 @@ Qt.UserRole, as the old sessions list's rows did.
 
 from __future__ import annotations
 
+import sys
 import time
 
 from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QSizePolicy,
                                QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout,
                                QWidget)
@@ -64,6 +65,16 @@ class _SessionList(QListWidget):
     def dropEvent(self, event):  # noqa: N802 - Qt API
         if not self._panel._drag_event(event):
             super().dropEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt API
+        # (a Mac's item views do not open a row on Return or Enter - there Return edits: GitHub's Mac, 19.12., Enter on a row opened
+        #  nothing; do as Qt does elsewhere: the row is activated and the key goes on to the parent)
+        if sys.platform == "darwin" and event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.currentIndex().isValid() \
+                and self.state() != QAbstractItemView.EditingState:
+            self.activated.emit(self.currentIndex())
+            event.ignore()
+            return
+        super().keyPressEvent(event)
 
 
 class _RowDelegate(QStyledItemDelegate):
