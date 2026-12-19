@@ -26,7 +26,7 @@ SCHEMA_VERSION = 1
 
 # settings.DEFAULTS keys that are not settings a user chooses: what the window
 # remembers by itself. Every other key is in the schema (a test checks).
-NOT_SETTINGS = ("local_browser_dir", "update_note_asked_at", "update_note_hidden_for")
+NOT_SETTINGS = ("local_browser_dir", "update_note_asked_at", "update_note_hidden_for", "folders_folded")
 
 _TYPES = ("bool", "int", "float", "text", "choice", "file", "folder", "font", "secret",
           "list", "choices")

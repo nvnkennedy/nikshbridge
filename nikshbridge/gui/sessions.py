@@ -162,7 +162,7 @@ class SessionStore:
         def change(items: list) -> None:
             for i, existing in enumerate(items):
                 if existing.get("name") == name:
-                    items[i] = dict(_kept(existing, "pinned"), **session)
+                    items[i] = dict(_kept(existing, "pinned", "folder"), **session)
                     break
             else:
                 items.append(session)
@@ -200,7 +200,7 @@ class SessionStore:
                             f"another machine or user, which this one would be sent: "
                             f"save it under another name")
                 # its icon and its pin are the user's choice
-                items[i] = dict(_kept(existing, "icon", "pinned"), **session)
+                items[i] = dict(_kept(existing, "icon", "pinned", "folder"), **session)
                 return
             keys = [name] if session.get("host") else []
             if session.get("use_jump"):
@@ -227,6 +227,38 @@ class SessionStore:
                         session["pinned"] = True
                     else:
                         session.pop("pinned", None)
+        self._commit(change)
+
+    # ---- folders (M2): one level; a folder is a name kept in each session of it ("folder"), so an older NikShBridge
+    #      still reads the file; a folder with no session in it is no more ----
+    def folders(self) -> list[str]:
+        """The folders, by name."""
+        return sorted({str(s.get("folder")).strip() for s in self.sessions if str(s.get("folder") or "").strip()},
+                      key=str.casefold)
+
+    def folder_of(self, name: str) -> str:
+        """The folder of the saved session *name* ("" for none)."""
+        return next((str(s.get("folder") or "").strip() for s in self.sessions if s.get("name") == name), "")
+
+    def set_folder(self, names, folder: str) -> None:
+        """Put the sessions *names* into *folder* ("" = No folder)."""
+        folder, names = (folder or "").strip(), set(names)
+
+        def change(items: list) -> None:
+            for session in items:
+                if session.get("name") in names:
+                    if folder:
+                        session["folder"] = folder
+                    else:
+                        session.pop("folder", None)
+        self._commit(change)
+
+    def delete_folder(self, folder: str) -> None:
+        """The folder goes; its sessions stay, in No folder."""
+        def change(items: list) -> None:
+            for session in items:
+                if str(session.get("folder") or "").strip() == folder:
+                    session.pop("folder", None)
         self._commit(change)
 
     def rename(self, old: str, new: str) -> bool:

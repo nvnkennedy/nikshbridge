@@ -33,6 +33,7 @@ DEFAULTS = {
     # the parts in use: a list of "adb" and "ssh"; None = never asked (the first start asks)
     "parts": None,
     "sessions_shown": True,      # the Sessions panel beside the page, as it was left
+    "folders_folded": [],        # the saved sessions' folders that are closed (M2)
     # Keyword colouring in the terminal: tints plain words like
     # error/warning/success. Never overrides the server's own ANSI colours.
     "highlight_keywords": True,

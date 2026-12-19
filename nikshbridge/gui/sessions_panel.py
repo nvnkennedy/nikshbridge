@@ -33,6 +33,8 @@ ROLE_COUNT = Qt.UserRole + 5    # a header's count
 ROLE_PINNED = Qt.UserRole + 6   # a saved session's pin
 ROLE_SHELL = Qt.UserRole + 7    # a shell's row: its label (localshell.available_shells)
 ROLE_ADMIN = Qt.UserRole + 8    # ... and whether it also opens as administrator
+ROLE_FOLDER = Qt.UserRole + 9   # a saved session's folder, and a folder row's own name (M2)
+FOLDER_INDENT = 14              # a session in a folder sits this much to the right
 
 STANDARD_WIDTH = 210
 COMPACT_WIDTH = 190
@@ -51,7 +53,7 @@ class _RowDelegate(QStyledItemDelegate):
         if self._panel.compact:
             return QSize(option.rect.width(), 22)
         line = self._panel.session_list.fontMetrics().lineSpacing()
-        two = index.data(ROLE_KIND) != "group" and bool(index.data(ROLE_HOST))
+        two = index.data(ROLE_KIND) not in ("group", "folder") and bool(index.data(ROLE_HOST))
         return QSize(option.rect.width(), max(24, line + 8) if not two else 2 * line + 7)
 
     def paint(self, painter, option, index):
@@ -76,6 +78,29 @@ class _RowDelegate(QStyledItemDelegate):
                              str(index.data(ROLE_COUNT) or ""))
             painter.restore()
             return
+        if kind == "folder":
+            folded = bool(index.data(Qt.CheckStateRole) == Qt.Unchecked)
+            if option.state & QStyle.State_MouseOver:
+                painter.fillRect(rect, QColor(palette["panel"]))
+            if index.data(ROLE_FOLDER) == self._panel.drop_folder:              # (a session dragged over it)
+                painter.fillRect(rect, QColor(palette["mark"]))
+            left = rect.left() + 6 + FOLDER_INDENT
+            glyphs.icon("chevron-right" if folded else "chevron-down", "dim").paint(
+                painter, QRect(left - FOLDER_INDENT // 2 - 2, rect.top() + (rect.height() - 11) // 2, 11, 11))
+            glyphs.icon("folder", "amber").paint(painter, QRect(left + 10, rect.top() + (rect.height() - 15) // 2, 15, 15))
+            painter.setFont(option.font)
+            painter.setPen(QColor(palette["text"]))
+            text_rect = rect.adjusted(left - rect.left() + 32, 0, -8, 0)
+            count = str(index.data(ROLE_COUNT) or "")
+            room = text_rect.width() - option.fontMetrics.horizontalAdvance(count) - 8
+            painter.drawText(QRect(text_rect.left(), rect.top(), max(10, room), rect.height()), Qt.AlignVCenter | Qt.AlignLeft,
+                             option.fontMetrics.elidedText(index.data(Qt.DisplayRole) or "", Qt.ElideRight, max(10, room)))
+            painter.setPen(QColor(palette["dim"]))
+            painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignRight, count)
+            painter.restore()
+            return
+        if index.data(ROLE_FOLDER) and kind == "saved":
+            rect = rect.adjusted(FOLDER_INDENT, 0, 0, 0)
         selected = bool(option.state & QStyle.State_Selected)
         if kind == "open" and self._panel._front is not None:
             selected = index.data(ROLE_PAGE) is self._panel._front
@@ -247,6 +272,9 @@ class SessionsPanel(QFrame):
     open_page = Signal(object)
     open_found = Signal(str, object)         # "device" or "recent", and what its row stands for
     pin_clicked = Signal(str, bool)
+    folder_toggled = Signal(str, bool)       # a folder and whether it is closed now (M2)
+    moved_to_folder = Signal(list, str)      # saved sessions dragged onto a folder ("" = No folder)
+    drop_folder = None                       # the folder a dragged session is over
     open_shell = Signal(str, bool)       # a shell of this PC: its label, as administrator
     save_first = Signal()
     escape = Signal()
@@ -285,6 +313,11 @@ class SessionsPanel(QFrame):
         self.session_list.setMouseTracking(True)
         self.session_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.session_list.itemClicked.connect(self._on_clicked)
+        # (M2) a saved session can be dragged onto a folder; the list itself never moves a row
+        self.session_list.setDragEnabled(True)
+        self.session_list.viewport().setAcceptDrops(True)
+        self.session_list.setDropIndicatorShown(False)
+        self.session_list.viewport().installEventFilter(self)
         column.addWidget(self.session_list, 1)
         self.empty = EmptyCard()
         self.empty.save_clicked.connect(self.save_first)
@@ -301,9 +334,9 @@ class SessionsPanel(QFrame):
         self.set_compact(False)
 
     # ---- the rows ----
-    def fill(self, open_rows, saved_rows, keep=None, nothing_saved=None, devices=(), recent=()):
+    def fill(self, open_rows, saved_rows, keep=None, nothing_saved=None, devices=(), recent=(), folders_folded=()):
         """Rebuild the list. *open_rows*: [(page, name, icon, host)]; *saved_rows*:
-        [(name, icon, host, pinned)], without those that are open. *keep*: the saved session to
+        [(name, icon, host, pinned[, folder])], without those that are open; *folders_folded*: the folders that are closed. *keep*: the saved session to
         select again. *nothing_saved*: show the card that says how to save one. *devices* (connected, with no session open) and
         *recent*: [(what it stands for, name, icon, host, tooltip)], each opened by one click."""
         folded = {key: item.data(Qt.CheckStateRole) == Qt.Unchecked
@@ -341,8 +374,22 @@ class SessionsPanel(QFrame):
                                 ("saved", "Other saved" if pinned else "Saved", others)):
             if rows:
                 self._add_group(key, text, len(rows), folded.get(key, False))
-                self._add_saved(key, rows, keep)
+                if key == "pinned":
+                    self._add_saved(key, rows, keep)
+                    continue
+                # (M2) the folders first, each with its sessions, then the sessions in no folder
+                def folder_of(row):
+                    return (row[4] if len(row) > 4 else "") or ""
+                for name in sorted({folder_of(r) for r in rows} - {""}, key=str.casefold):
+                    inside = [r for r in rows if folder_of(r) == name]
+                    self._add_folder(name, len(inside), name in set(folders_folded))
+                    self._add_saved(key, inside, keep, folder=name)
+                self._add_saved(key, [r for r in rows if not folder_of(r)], keep)
         self._add_found("recent", "Recent", recent, folded)
+        for i in range(lst.count()):                 # (only a saved session can be dragged: onto a folder)
+            item = lst.item(i)
+            if item.data(ROLE_KIND) != "saved":
+                item.setFlags(item.flags() & ~Qt.ItemIsDragEnabled)
         self._below.setVisible(not saved_rows if nothing_saved is None else nothing_saved)
         any_row = bool(self.shells or open_rows or saved_rows or devices or recent)
         lst.setVisible(any_row)
@@ -400,13 +447,15 @@ class SessionsPanel(QFrame):
             self.session_list.setCurrentItem(None)       # (one mark, not two)
         self.session_list.viewport().update()
 
-    def _add_saved(self, group, rows, keep):
+    def _add_saved(self, group, rows, keep, folder=None):
         lst = self.session_list
-        for name, icon, host, pinned in rows:
+        for name, icon, host, pinned, *_folder in rows:
             item = QListWidgetItem(icon, name)
             item.setData(Qt.UserRole, name)
             item.setData(ROLE_KIND, "saved")
             item.setData(ROLE_GROUP, group)
+            if folder:
+                item.setData(ROLE_FOLDER, folder)
             item.setData(ROLE_PINNED, pinned)
             item.setData(ROLE_HOST, host)
             item.setToolTip(f"{name}  ({host}) — double-click or Enter to connect"
@@ -419,6 +468,71 @@ class SessionsPanel(QFrame):
         """Whether the mouse is on the pin at *spot* of the list."""
         view = self.session_list.viewport()
         return spot.adjusted(-3, -3, 3, 3).contains(view.mapFromGlobal(QCursor.pos()))
+
+    def _drop_target(self, pos):
+        """Where a saved session dropped at *pos* goes: a folder's name, "" for No folder, None for nowhere."""
+        item = self.session_list.itemAt(pos)
+        if item is None:
+            return None
+        kind = item.data(ROLE_KIND)
+        if kind == "folder":
+            return item.data(ROLE_FOLDER)
+        if kind == "saved" and item.data(ROLE_GROUP) == "saved":
+            return item.data(ROLE_FOLDER) or ""
+        if kind == "group" and item.data(ROLE_GROUP) == "saved":
+            return ""
+        return None
+
+    def _dragged(self, event):
+        """The saved session being dragged in *event* (None: something else, from somewhere else)."""
+        if event.source() is not self.session_list and event.source() is not None:
+            return None
+        item = self.session_list.currentItem()
+        return item if item is not None and item.data(ROLE_KIND) == "saved" else None
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+        kind = event.type()
+        if watched is self.session_list.viewport() and kind in (QEvent.DragEnter, QEvent.DragMove, QEvent.DragLeave, QEvent.Drop):
+            if kind == QEvent.DragLeave:
+                self._mark_drop(None)
+                return False
+            item = self._dragged(event)
+            if item is None:
+                return False                     # (not ours: as before, the window's own drops)
+            target = self._drop_target(event.position().toPoint())
+            here = target is not None and target != (item.data(ROLE_FOLDER) or "")
+            if kind == QEvent.Drop:
+                self._mark_drop(None)
+                event.setDropAction(Qt.IgnoreAction)          # (the list moves no row by itself)
+                event.accept()
+                if here:
+                    name = item.data(Qt.UserRole)
+                    qtutil.single_shot(0, self, lambda: self.moved_to_folder.emit([name], target))
+                return True
+            self._mark_drop(target if here and target else None)
+            if kind == QEvent.DragEnter or here:
+                event.setDropAction(Qt.MoveAction)
+                event.accept()
+            else:
+                event.ignore()
+            return True
+        return super().eventFilter(watched, event)
+
+    def _mark_drop(self, folder) -> None:
+        if folder != self.drop_folder:
+            self.drop_folder = folder
+            self.session_list.viewport().update()
+
+    def _add_folder(self, name, count, folded):
+        item = QListWidgetItem(name)
+        item.setData(ROLE_KIND, "folder")
+        item.setData(ROLE_GROUP, "saved")
+        item.setData(ROLE_FOLDER, name)
+        item.setData(ROLE_COUNT, count)
+        item.setData(Qt.CheckStateRole, Qt.Unchecked if folded else Qt.Checked)
+        item.setFlags(Qt.ItemIsEnabled)
+        item.setToolTip("Click to open or close the folder. Drag a saved session onto it to move it here")
+        self.session_list.addItem(item)
 
     def _add_group(self, key, text, count, folded):
         item = QListWidgetItem(text)
@@ -439,16 +553,26 @@ class SessionsPanel(QFrame):
         self._filter = (text or "").lower()
         needle = self._filter
         lst = self.session_list
-        for i in range(lst.count()):
-            item = lst.item(i)
+        items = [lst.item(i) for i in range(lst.count())]
+
+        def found(item):
+            return not needle or needle in f"{item.text()} {item.data(ROLE_HOST) or ''}".lower()
+        closed = {item.data(ROLE_FOLDER) for item in items
+                  if item.data(ROLE_KIND) == "folder" and item.data(Qt.CheckStateRole) == Qt.Unchecked}
+        with_finds = {item.data(ROLE_FOLDER) for item in items if item.data(ROLE_KIND) == "saved" and item.data(ROLE_FOLDER) and found(item)}
+        for item in items:
             kind = item.data(ROLE_KIND)
             if kind == "group":
                 item.setHidden(False)
                 continue
             group = self._groups.get(item.data(ROLE_GROUP))
             folded = group is not None and group.data(Qt.CheckStateRole) == Qt.Unchecked
-            haystack = f"{item.text()} {item.data(ROLE_HOST) or ''}".lower()
-            item.setHidden(folded or (bool(needle) and needle not in haystack))
+            if kind == "folder":                 # (a search shows a folder only with what it found in it)
+                item.setHidden(folded or (bool(needle) and item.data(ROLE_FOLDER) not in with_finds))
+                continue
+            # (a search finds inside a closed folder too)
+            inside_closed = kind == "saved" and item.data(ROLE_FOLDER) in closed and not needle
+            item.setHidden(folded or inside_closed or not found(item))
 
     def saved_items(self):
         """The saved sessions' rows, in order."""
@@ -467,6 +591,11 @@ class SessionsPanel(QFrame):
             folded = item.data(Qt.CheckStateRole) == Qt.Unchecked
             item.setData(Qt.CheckStateRole, Qt.Checked if folded else Qt.Unchecked)
             self.apply_filter(self._filter)
+        elif kind == "folder":
+            folded = item.data(Qt.CheckStateRole) == Qt.Unchecked
+            item.setData(Qt.CheckStateRole, Qt.Checked if folded else Qt.Unchecked)
+            self.apply_filter(self._filter)
+            self.folder_toggled.emit(item.data(ROLE_FOLDER), not folded)
         elif kind == "open":
             self.open_page.emit(item.data(ROLE_PAGE))
         elif kind == "saved" and item.data(ROLE_PINNED):

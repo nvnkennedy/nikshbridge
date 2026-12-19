@@ -1473,6 +1473,8 @@ class MainWindow(QMainWindow):
         panel.pin_clicked.connect(lambda name, on: qtutil.single_shot(
             0, self, lambda: self.set_session_pinned(name, on)))
         panel.save_first.connect(lambda: self.new_session(connect=False))
+        panel.folder_toggled.connect(self._folder_toggled)
+        panel.moved_to_folder.connect(lambda names, folder: self.move_to_folder(names, folder))
         handle = self._sessions_handle = SessionsHandle(
             "Ctrl+Shift+B" if self.embedded else "Ctrl+B")
         handle.clicked.connect(lambda: self.toggle_sidebar())
@@ -2298,10 +2300,13 @@ class MainWindow(QMainWindow):
             return any(_is_device(s, serial) for serial in here)
         saved_rows = [(s.get("name"),
                        glyphs.kind_icon(glyphs.kind_of(s), "ok" if there(s) else None, emoji=s.get("icon"), ring="raised"),
-                       self._where(s) + (" · connected" if there(s) else ""), bool(s.get("pinned")))
+                       self._where(s) + (" · connected" if there(s) else ""), bool(s.get("pinned")),
+                       str(s.get("folder") or "").strip())
                       for s in self.store.sessions if s.get("name") not in open_names]
         devices, recent = self._found_rows()
-        self._sessions_panel.fill(open_rows, saved_rows, keep=keep, nothing_saved=not self.store.sessions, devices=devices, recent=recent)
+        from . import settings as _s
+        self._sessions_panel.fill(open_rows, saved_rows, keep=keep, nothing_saved=not self.store.sessions, devices=devices, recent=recent,
+                                  folders_folded=list(_s.get("folders_folded") or []))
         self._filter_sessions(self.quick.text())
         for page in (getattr(self, "_home", None), getattr(self, "_start_tab", None)):
             if page is not None:
@@ -2316,6 +2321,65 @@ class MainWindow(QMainWindow):
         """The pinned sessions whose kind is in use: [(session, where it is)]."""
         shown = {k.key for k in kinds.shown()}
         return [(s, kinds.where(s)) for s in self.store.sessions if s.get("pinned") and s.get("type", "ssh") in shown]
+
+    # ---- folders of saved sessions (M2) ----
+    def move_to_folder(self, names, folder) -> None:
+        """Put the saved sessions *names* into *folder* ("" = No folder)."""
+        folder = (folder or "").strip()
+        if self._change_store("Moving the session", self.store.set_folder, list(names), folder):
+            self.log_panel.append(f"[OK] {', '.join(repr(n) for n in names)} " + (f"in the folder '{folder}'" if folder else "in no folder"))
+        self.refresh_sessions()
+
+    def _folder_menu(self, name, parent=None):
+        """Move to folder ›: the folders (a tick at the session's own), No folder, New folder…"""
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu("Move to folder", parent or self)
+        menu.setIcon(glyphs.icon("folder", "amber"))
+        here = self.store.folder_of(name)
+        for folder in self.store.folders():
+            act = menu.addAction(folder, lambda f=folder: self.move_to_folder([name], f))
+            act.setCheckable(True)
+            act.setChecked(folder == here)
+        menu.addSeparator()
+        act = menu.addAction("No folder", lambda: self.move_to_folder([name], ""))
+        act.setCheckable(True)
+        act.setChecked(not here)
+        menu.addAction(glyphs.icon("folder-plus", "amber"), "New folder…", lambda: self._new_folder_for(name))
+        return menu
+
+    def _new_folder_for(self, name) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        folder, ok = QInputDialog.getText(self, "New folder", f"A folder for '{name}':")
+        folder = " ".join((folder or "").split())
+        if ok and folder:
+            self.move_to_folder([name], folder)
+
+    def delete_folder(self, folder) -> None:
+        """Asks; then the folder goes and its sessions stay, in No folder."""
+        inside = [s.get("name") for s in self.store.sessions if str(s.get("folder") or "").strip() == folder]
+        box = QMessageBox(self)
+        box.setWindowTitle("Delete the folder")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"Delete the folder '{folder}'?\n\nIts {len(inside)} session{'' if len(inside) == 1 else 's'} "
+                    f"go to No folder; no session is deleted.")
+        cancel = box.addButton("Cancel", QMessageBox.RejectRole)
+        delete = box.addButton("Delete the folder", QMessageBox.DestructiveRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        agreed = _ask(box, delete)
+        box.deleteLater()
+        if not agreed:
+            return
+        if self._change_store("Deleting the folder", self.store.delete_folder, folder):
+            self.log_panel.append(f"[OK] The folder '{folder}' is deleted; its sessions are in no folder")
+            self._folder_toggled(folder, False)
+        self.refresh_sessions()
+
+    def _folder_toggled(self, folder, folded) -> None:
+        """A folder opened or closed: it stays so (settings)."""
+        from . import settings as _s
+        closed = [f for f in (_s.get("folders_folded") or []) if f != folder]
+        _s.save({"folders_folded": closed + ([folder] if folded else [])})
 
     def set_session_pinned(self, name, pinned) -> None:
         """Pin a saved session (the Sessions panel lists it first), or take the
@@ -2407,8 +2471,13 @@ class MainWindow(QMainWindow):
             name, pinned = item.data(Qt.UserRole), bool(item.data(ROLE_PINNED))
             menu.addAction(glyphs.icon("pin", "blue"), "Unpin" if pinned else "Pin to the top",
                            lambda: self.set_session_pinned(name, not pinned))
+            menu.addMenu(self._folder_menu(name, menu))
             menu.addSeparator()
             menu.addAction(glyphs.icon("trash", "red"), "Delete", self.delete_session)
+        elif kind == "folder":
+            from .sessions_panel import ROLE_FOLDER
+            folder = item.data(ROLE_FOLDER)
+            menu.addAction(glyphs.icon("trash", "red"), "Delete the folder…", lambda: self.delete_folder(folder))
         if not menu.isEmpty():
             menu.addSeparator()
         menu.addAction(self._act_new_ssh)
