@@ -1,5 +1,6 @@
 """The window itself: what only NikShBridge has."""
 
+import os
 import sys
 import types
 
@@ -84,9 +85,10 @@ def test_a_saved_console_session_starts_its_shell_in_its_folder(window, gui, tmp
     page = window.open_session_named("Work")
     assert page.session_kind == "local" and page.shell.cwd == str(tmp_path)
     gui(lambda: "".join(page.term.screen.row_text(i) for i in range(page.term.screen.total_rows)).strip())
-    page._on_keys(b"pwd\r")                  # (not every shell's prompt names the folder)
+    # (not every shell's prompt names the folder. The folder's own name only, where the shell can: a whole path is longer than a
+    # row, and a terminal made narrower after it came cuts its rows - GitHub's Mac: 122 columns, then 80, the name's start was cut)
+    page._on_keys(b"pwd\r" if os.name == "nt" else b'echo "${PWD##*/}"\r')
     screen = lambda: "".join(page.term.screen.row_text(i) for i in range(page.term.screen.total_rows))  # noqa: E731
-    # (GitHub's Mac, now and then: the folder did not show; OPEN - the screen says what did)
     assert gui(lambda: tmp_path.name in screen()), f"{tmp_path.name!r} not on the screen: {screen()!r}"
 
 

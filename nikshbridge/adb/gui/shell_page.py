@@ -717,6 +717,10 @@ class ShellPage(QWidget):
         self._refusal_gate.close()
         thread, self._opening = self._opening, None
         qtutil.park_thread(thread, orphan={"ok": lambda shell: qtutil.run_teardown(shell.close, "adb-shell-close")})
+        if thread is not None and thread not in qtutil._PARKED:
+            # it had opened its shell already (or did while it was parked): its "ok" waited in the event queue, and parking
+            # drops that - the adb shell ran on (Linux and macOS, CI 19.12.). Ending it again, or one that never opened, does nothing.
+            qtutil.run_teardown(thread.shell.close, "adb-shell-close")
         self._end_shell()
         try:
             self.term.cleanup()
