@@ -107,9 +107,23 @@ def test_no_letter_goes_where_something_is_typed():
 def test_only_nothing_to_take_it_is_an_error():
     with pytest.raises(ADBError, match="no app plays or has media controls now"):
         _Device(front="com.home").press("next")
-    with pytest.raises(ADBError, match="nothing is playing"):
-        _Device().press("pause")
     assert _Device(session=["a.b", "PLAYING", "x"]).press("play") == "it plays already"
+
+
+def test_pause_when_nothing_plays_says_so_without_an_error():
+    """(1.6.1, the user: on the phone Pause while paused was red "nothing is playing on the
+    device", while Play while playing said "it plays already".)  No key is sent."""
+    paused = _Device(session=["com.maker.youtube", "PAUSED", "a video"])
+    assert paused.press("pause") == "it is paused already" and paused.sent == []
+    quiet = _Device(front="com.home")
+    assert quiet.press("pause") == "nothing plays" and quiet.sent == []
+
+
+def test_the_panel_says_paused_already_as_ok():
+    pytest.importorskip("PySide6")
+    from adbcentral.gui.controls_panel import ControlsPanel
+
+    assert ControlsPanel._result_msg("Pause", "it is paused already") == "[OK] Pause: it is paused already"
 
 
 # ---- one key per press (the user, 18.12.: never a second key; not confirmed is a warning)

@@ -160,7 +160,8 @@ def press(ask, run, action: str, *, wait=time.sleep, clock=time.monotonic, youtu
     if action == "play" and before.playing:
         return "it plays already"
     if action == "pause" and not before.playing:
-        raise ADBError("nothing is playing on the device")
+        # (what Pause is for is so already: said as Play says "it plays already", no key)
+        return "it is paused already" if before.sessions else "nothing plays"
 
     front = before.front
     playing = next((name for name, (state, *_rest) in before.sessions.items() if state == "playing"), "")

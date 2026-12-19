@@ -2968,7 +2968,8 @@ class ADBHandler:
                 self._emit(logging.DEBUG, f"  -> media {action}: {took}")
                 if took == "not known":
                     return True
-                if took.startswith("sent to ") or took == "it plays already":
+                if took.startswith("sent to ") or took in ("it plays already", "it is paused already",
+                                                            "nothing plays"):
                     return took
                 return f"→ {took}"
             r = self._logged_run(
