@@ -91,12 +91,23 @@ def who(name, mail, where):
         found.append(f"another author, committer or address in {where}")
 
 
+# the word "AI" (upper case, standing alone) in a commit message or a tag; the names of such tools are in the word list. Only there:
+# code may well call a value "ai"
+AI_WORD = re.compile(r"\b(?:AI|A\.I\.)\b")
+
+
+def no_ai(text, where):
+    if AI_WORD.search(text):
+        found.append(f"an AI word in {where}")
+
+
 def commit(sha):
     a, b, c, d, text = git("show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", sha).split("\0", 4)
     who(a, b, sha[:8])
     if (c, d) != ("GitHub", "noreply@github.com"):        # a merge made on GitHub's page
         who(c, d, sha[:8])
     look(f"the message of {sha[:8]}", text)
+    no_ai(text, f"the message of {sha[:8]}")
     if re.search(r"^\s*(co-?authored|signed-?off|generated)-?\s?(by|with)", text, re.I | re.M):
         found.append(f"a contributor line in the message of {sha[:8]}")
     added(git("show", "--format=", "-U0", "--no-color", "--no-ext-diff", sha), sha[:8])
@@ -150,6 +161,7 @@ def main(args):
     elif mode == "message":
         text = "".join(x for x in Path(rest[0]).read_text(encoding="utf-8", errors="replace").splitlines(True) if x[0] != "#")
         look("the commit message", text)
+        no_ai(text, "the commit message")
         if re.search(r"^\s*(co-?authored|signed-?off|generated)-?\s?(by|with)", text, re.I | re.M):
             found.append("a contributor line in the commit message")
     elif mode == "push":
@@ -159,6 +171,7 @@ def main(args):
                 continue
             if local.startswith("refs/tags/") and git("cat-file", "-t", sha).strip() == "tag":
                 look(f"the tag {local}", git("cat-file", "tag", sha).partition("\n\n")[2])
+                no_ai(git("cat-file", "tag", sha).partition("\n\n")[2], f"the tag {local}")
             for c in git("rev-list", sha, "--not", "--remotes").split():
                 commit(c)
     elif mode == "range":
