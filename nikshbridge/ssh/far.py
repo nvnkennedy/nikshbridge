@@ -242,3 +242,19 @@ def run_unlogged(handler, command, options):
         handler.__dict__.pop("_emit", None)
 
 
+def link_alive(handler, timeout=None) -> bool:
+    """Whether *handler*'s connection answers (a session channel opened and closed, see SSHHandler._link_alive), in the process
+    it lives in. A dead one is closed here, so its shell's reader ends and the session reconnects as after any drop. *timeout*:
+    None = the engine's own (its keepalive's)."""
+    client = getattr(handler, "_client", None)
+    transport = client.get_transport() if client is not None else None
+    if transport is None:
+        return True
+    wait = handler._liveness_timeout() if timeout is None else timeout
+    alive = type(handler)._link_alive(transport, wait)
+    if not alive:
+        try:
+            transport.close()
+        except Exception:
+            pass
+    return alive

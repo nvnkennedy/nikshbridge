@@ -373,6 +373,13 @@ class SessionsPanel(QFrame):
         if last[0] != label or now - last[2] >= max(self.TWIN_S, QApplication.doubleClickInterval() / 1000.0):
             self.open_shell.emit(label, admin)
 
+    def opened(self, label: str) -> None:
+        """The shell asked for is open now: its 2 s count from here (opening can
+        hold the window for a while; an Enter pressed meanwhile comes after it)."""
+        last = self._shell_last
+        if last[0] == label:
+            self._shell_last = (label, last[1], time.monotonic())
+
     _front = None
 
     def mark_front(self, page) -> None:

@@ -16,7 +16,7 @@ from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QMessageBox
 
-from ...gui import glyphs, page_bar, qtutil, split_view
+from ...gui import glyphs, labels, page_bar, qtutil, split_view
 from ...gui.page_bar import FILES_PAGE, ActionButton, PageBar, PageTabs, StripPage
 from . import devices, icons, looks
 from .device import Device, _LazyPage, _StatePill
@@ -382,6 +382,7 @@ class AdbSession(Device, StripPage):
         page.lost.connect(self._on_shell_lost)
         page.access_refused.connect(self._on_access_refused)
         page.reconnect_asked = self._manual_reconnect
+        page.term.save_base = lambda: labels.save_name(self.session or {})     # (a host's parts of the name: project_console_link_…)
         page.term.installEventFilter(self)
         self.shell.pages.append(page)
         return page

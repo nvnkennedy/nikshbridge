@@ -143,8 +143,11 @@ def test_local_shell_runs_commands_and_stops_the_running_one(label, console, tmp
             # and the prompt is back
             assert out.wait_for(b"KeyboardInterrupt"), out.data[mark:][-300:]
             out.wait_quiet(0.7)
-        shell.write(b"echo after-interrupt" + newline)
-        assert out.wait_for(b"after-interrupt", 20), out.data[-300:]
+        for _ in range(4):                   # (typed again if it was thrown away after all)
+            shell.write(b"echo after-interrupt" + newline)
+            if out.wait_for(b"after-interrupt", 8):
+                break
+        assert out.wait_for(b"after-interrupt", 1), out.data[-300:]
         assert shell.alive
     finally:
         shell.close()

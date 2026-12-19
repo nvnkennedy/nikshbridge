@@ -524,9 +524,224 @@ def test_open_saved_answers_with_the_open_session_when_set_to_go_to_it(bridge, s
         assert len(out.events("session_opened")) == 2
         assert not out.events("session_failed") and not out.events("session_closed")
         settings.save({"duplicate_session_action": "new"})
+        # (connected first: the same request while it still connects is that one)
+        assert wait_until(lambda: any(e["session"] == first
+                                      for e in out.events("session_connected")))
         third = out.reply(bridge.request("open_saved", name="board"))["result"]["session"]
         assert third != first
         assert wait_until(lambda: len(out.events("session_opened")) == 3)
     finally:
         settings.save({"duplicate_session_action": "new"})
         win.store.delete("board")
+
+
+# ------------------------------------------------------------------ open requests and the keyboard
+def _ssh_args(ssh_server, **more):
+    return dict(host="127.0.0.1", port=ssh_server.port, username="u", password="good",
+                ignore_host_key=True, **more)
+
+
+def test_an_opened_session_gets_the_keyboard_while_the_host_is_in_front(bridge, ssh_server,
+                                                                       monkeypatch):
+    """A host's Connect button kept the keyboard after its open request: Enter,
+    pressed once to see the prompt, pressed that button again, and each press
+    opened one more session (four in three seconds on a bench). An open request
+    gives the new session the keyboard as activate does - only while the host's
+    window is in front and ours is shown."""
+    out, win = bridge.out, bridge.widget.main_window
+    taken, front = [], [True]
+
+    class Native:
+        handle = None
+
+        def may_take_keyboard(self):
+            return front[0]
+
+        def take_keyboard(self):
+            taken.append(1)
+
+    bridge.native = Native()
+    activated = []
+    monkeypatch.setattr(win, "activate_session_widget",
+                        lambda page, *a, **k: activated.append(page))
+    sid = out.reply(bridge.request("connect_ssh", **_ssh_args(ssh_server)))["result"]["session"]
+    assert wait_until(lambda: out.events("session_opened"))
+    assert wait_until(lambda: taken == [1], 5)
+    assert activated and activated[-1] is bridge._by_id[sid]._page
+    front[0] = False                     # the user works in another program
+    bridge.request("open_local_terminal")
+    assert wait_until(lambda: len(out.events("session_opened")) == 2)
+    assert not wait_until(lambda: len(taken) > 1, 0.5)
+    assert len(activated) == 1
+    front[0] = True                      # a session the host opens in the background
+    bridge.request("open_local_terminal", focus=False, twin=True)
+    assert wait_until(lambda: len(out.events("session_opened")) == 3)
+    assert not wait_until(lambda: len(taken) > 1, 0.5)
+    assert "focus must be true or false" in out.reply(
+        bridge.request("open_local_terminal", focus="no"))["error"]
+
+
+def test_the_same_open_request_twice_at_once_opens_one_session(bridge, ssh_server):
+    """The same open request again while the first is still connecting (a key
+    held down, a button pressed twice) is answered with the first session's
+    id. Once that one is connected, the same request opens a second on purpose."""
+    out = bridge.out
+    args = _ssh_args(ssh_server, name="board")
+    first = out.reply(bridge.request("connect_ssh", **args))["result"]["session"]
+    second = out.reply(bridge.request("connect_ssh", **args))["result"]["session"]
+    assert second == first
+    assert wait_until(lambda: out.events("session_connected"))
+    assert not wait_until(lambda: len(out.events("session_opened")) > 1, 0.5)
+    assert not out.events("session_failed")
+    third = out.reply(bridge.request("connect_ssh", **args))["result"]["session"]
+    assert third != first
+    assert wait_until(lambda: len(out.events("session_opened")) == 2)
+
+
+def test_the_same_open_request_two_seconds_later_opens_another(bridge, ssh_server, monkeypatch):
+    """Past two seconds a request is a request: a second session opens even if
+    the first is still connecting. Another name is another request at once."""
+    from shellcentral.gui import control
+    now = [1000.0]
+    monkeypatch.setattr(control, "_clock", lambda: now[0])
+    out = bridge.out
+    first = out.reply(bridge.request("connect_ssh", **_ssh_args(ssh_server, name="a")))
+    other = out.reply(bridge.request("connect_ssh", **_ssh_args(ssh_server, name="b")))
+    assert other["result"]["session"] != first["result"]["session"]
+    now[0] += 2.5
+    later = out.reply(bridge.request("connect_ssh", **_ssh_args(ssh_server, name="a")))
+    assert later["result"]["session"] not in (first["result"]["session"],
+                                              other["result"]["session"])
+    assert wait_until(lambda: len(out.events("session_opened")) == 3)
+
+
+def test_the_twin_window_slides_and_a_twin_can_be_asked_for(bridge, ssh_server, monkeypatch):
+    """A key held down asks again and again: each ask keeps the window open for
+    two more seconds. Another password is another request; "twin" opens one."""
+    from shellcentral.gui import control
+    now = [1000.0]
+    monkeypatch.setattr(control, "_clock", lambda: now[0])
+    out = bridge.out
+    args = _ssh_args(ssh_server, name="held")
+    first = out.reply(bridge.request("connect_ssh", **args))["result"]["session"]
+    now[0] += 1.5
+    assert out.reply(bridge.request("connect_ssh", **args))["result"]["session"] == first
+    now[0] += 1.5                        # 3 s after the first, 1.5 s after the last
+    assert out.reply(bridge.request("connect_ssh", **args))["result"]["session"] == first
+    other = dict(args, password="other")
+    assert out.reply(bridge.request("connect_ssh", **other))["result"]["session"] != first
+    asked = out.reply(bridge.request("connect_ssh", twin=True, **args))["result"]["session"]
+    assert asked != first
+    assert wait_until(lambda: len(out.events("session_opened")) == 3)
+
+
+def test_after_a_failed_open_the_same_request_opens_again(bridge):
+    """A session whose connect failed is no twin to wait for."""
+    import socket
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    port = closed.getsockname()[1]
+    closed.close()                       # nothing listens there: refused at once
+    out = bridge.out
+    args = dict(host="127.0.0.1", port=port, username="u", password="x", ignore_host_key=True)
+    first = out.reply(bridge.request("connect_ssh", **args))["result"]["session"]
+    assert wait_until(lambda: any(e["session"] == first for e in out.events("session_failed")), 60)
+    again = out.reply(bridge.request("connect_ssh", **args))["result"]["session"]
+    assert again != first
+
+
+def test_the_keyboard_goes_only_to_a_shown_window_of_the_program_in_front():
+    """_Win32.in_front: the host (or NikShBridge) is the program in front, and
+    NikShBridge's window is shown and not minimized."""
+    pytest.importorskip("PySide6")       # (the module imports Qt)
+    from shellcentral.gui import control
+    state = {"front": 1, "visible": True, "iconic": False}
+
+    class User32:
+        def GetForegroundWindow(self):
+            return state["front"]
+
+        def IsWindowVisible(self, handle):
+            return state["visible"]
+
+        def IsIconic(self, handle):
+            return state["iconic"]
+
+        def GetAncestor(self, handle, how):
+            return {10: 1, 20: 1, 30: 30}.get(handle, handle)   # 10 ours, 20 the host's, in 1
+
+    native = control._Win32.__new__(control._Win32)
+    native._u = User32()
+    assert native.in_front(10, 20)
+    state["front"] = 99                  # another program is in front
+    assert not native.in_front(10, 20)
+    state["front"] = 30                  # our own owned window is in front
+    assert native.in_front(30, 20)
+    state.update(front=1, visible=False)
+    assert not native.in_front(10, 20)   # hidden (the host shows another page)
+    state.update(visible=True, iconic=True)
+    assert not native.in_front(10, 20)   # minimized
+    assert not control._NoNative().in_front(10, 20)
+
+
+# ------------------------------------------------------------------ a host's parts of a session's name
+_LABELS = dict(console="QNX", link="DIAG", project="board7", hu="bench unit 3 - premium")
+
+
+def test_an_open_request_takes_the_parts_of_a_name_and_shows_them(bridge, ssh_server):
+    """A host names a session from parts (console, how it is reached, the
+    project, the unit): the tab's hover shows the unit, the address and when it
+    opened; the host gets the parts back with the session."""
+    out, win = bridge.out, bridge.widget.main_window
+    reply = out.reply(bridge.request("connect_ssh", name="QNX · DIAG",
+                                     **_ssh_args(ssh_server), **_LABELS))
+    assert reply["ok"], reply
+    sid = reply["result"]["session"]
+    assert wait_until(lambda: out.events("session_opened"))
+    row = next(r for r in out.reply(bridge.request("sessions"))["result"] if r["session"] == sid)
+    assert {k: row.get(k) for k in _LABELS} == _LABELS
+    page = bridge._by_id[sid]._page
+    tip = win.tabs.tabToolTip(win.tabs.indexOf(page))
+    assert "bench unit 3 - premium" in tip and "127.0.0.1" in tip and "opened " in tip
+    assert "must be a string" in out.reply(bridge.request(
+        "connect_ssh", console=5, **_ssh_args(ssh_server)))["error"]
+
+
+def test_a_saved_log_is_named_from_the_parts(bridge, ssh_server, monkeypatch):
+    """Save all output and the Logs page's Save propose project_console_link_date_time."""
+    import re
+    from shellcentral.gui import log_export
+    asked = []
+    monkeypatch.setattr(log_export, "ask_save_path",
+                        lambda parent, title, base, first=None: asked.append(base) or ("", None))
+    out = bridge.out
+    sid = out.reply(bridge.request("connect_ssh", **_ssh_args(ssh_server), **_LABELS))["result"]["session"]
+    plain = out.reply(bridge.request("connect_ssh", twin=True, **_ssh_args(ssh_server)))["result"]["session"]
+    assert wait_until(lambda: len(out.events("session_opened")) == 2)
+    page, other = bridge._by_id[sid]._page, bridge._by_id[plain]._page
+    page.term.save_output()
+    page.logs_tab._save()
+    other.term.save_output()
+    assert re.fullmatch(r"board7_QNX_DIAG_\d{4}-\d\d-\d\d_\d{4}", asked[0]), asked
+    assert re.fullmatch(r"board7_QNX_DIAG_\d{4}-\d\d-\d\d_\d{4}", asked[1]), asked
+    assert asked[2] == "terminal"
+
+
+def test_each_open_request_of_the_client_lets_shell_central_to_the_front(monkeypatch):
+    """hosting="owned": taking the keyboard for a new session needs NikShBridge's
+    window in front, which only the program in front may allow (real windows:
+    Enter after a host's button opened four sessions there, one with child)."""
+    from shellcentral import embed_client
+    client = embed_client.NikShBridgeProcess.__new__(embed_client.NikShBridgeProcess)
+    allowed, sent = [], []
+    monkeypatch.setattr(client, "allow_foreground", lambda: allowed.append(1), raising=False)
+    monkeypatch.setattr(client, "call", lambda cmd, **args: sent.append((cmd, args))
+                        or {"session": "s1"}, raising=False)
+    client.connect_ssh("h", username="u")
+    client.open_serial("COM3")
+    client.open_serial_over_ssh("/dev/ttyS0", "h")
+    client.open_saved("board")
+    client.open_local_terminal()
+    assert len(allowed) == 5
+    client.open_local_terminal(focus=False)
+    assert len(allowed) == 5 and sent[-1] == ("open_local_terminal", {"focus": False})

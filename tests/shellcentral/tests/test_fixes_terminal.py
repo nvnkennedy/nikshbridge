@@ -793,7 +793,10 @@ class FakeLogHandler:
             if stop_event is not None and stop_event.is_set():
                 return
             yield line
-        if self.delay:                   # (stopped, it ends as a real stream does: else run alone, its thread outlived the run)
+        if self.delay:
+            # (stopped, it ends at once: a parked thread still sleeping 30 s outlived
+            # the test run's wait, and the process ended with "QThread: Destroyed
+            # while thread is still running")
             if stop_event is not None:
                 stop_event.wait(self.delay)
             else:

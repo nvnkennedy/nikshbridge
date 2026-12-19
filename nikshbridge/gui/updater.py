@@ -23,10 +23,10 @@ from .. import __version__, update
 
 class _CheckThread(QThread):
     """Fetches the latest version from PyPI off the UI thread."""
-    result = Signal(str)        # latest version string ("" on failure)
+    result = Signal(str, str)   # latest version string ("" on failure), and why not
 
     def run(self):
-        self.result.emit(update.latest_version() or "")
+        self.result.emit(*update.latest_or_why())
 
 
 def _relaunch_target():
@@ -63,7 +63,7 @@ def check_now(window):
     except RuntimeError:                 # its C++ side is gone: start afresh
         pass
     th = _CheckThread()
-    th.result.connect(lambda latest: _on_result(window, latest, manual=True))
+    th.result.connect(lambda latest, why: _on_result(window, latest, manual=True, why=why))
     th.finished.connect(lambda: _clear_status(window))
     _RUNNING.add(th)
     th.finished.connect(lambda t=th: _RUNNING.discard(t))
@@ -84,10 +84,17 @@ def _clear_status(window):
         pass
 
 
-def _on_result(window, latest: str, manual: bool = False):
+def _on_result(window, latest: str, manual: bool = False, why: str = ""):
     # "Check for updates" ONLY reports the PyPI version status. It no longer also
     # offers to (re)install OpenSSH on your RDP machines — that unexpected popup
     # is gone; use the "Set up SSH server" button for that, on demand.
+    if not latest and why == "not_listed":
+        if manual:
+            QMessageBox.information(
+                window, "Check for updates",
+                f"NikShBridge is not on PyPI yet, so there is no newer version to fetch from there.\n\n"
+                f"This is NikShBridge {__version__}.")
+        return
     if not latest:
         if manual:
             QMessageBox.warning(

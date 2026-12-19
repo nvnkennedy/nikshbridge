@@ -576,6 +576,7 @@ class MainWindow(QMainWindow):
         m_help = mb.addMenu("&Help")
         if "updates" in named:
             m_help.addAction(named["updates"])
+            named["updates"].setVisible(not self.embedded)       # (inside a host the host updates its tools)
         m_help.addAction(named["help"])
         m_help.addSeparator()
         m_help.addAction(named["about"])
@@ -1303,8 +1304,10 @@ class MainWindow(QMainWindow):
         network call off the UI thread and reports the version outcome. It does
         NOT probe or offer OpenSSH installs on your machines — that's on-demand
         only, via the "Set up SSH server" button."""
-        from .updater import check_now
-        check_now(self)
+        if self.embedded:
+            return                       # (inside a host the host updates its tools)
+        from . import updater
+        updater.check_now(self)
 
     def _show_inner(self, name):
         """Switch the CURRENT session to its Terminal/Files/Logs page: in
@@ -1348,7 +1351,7 @@ class MainWindow(QMainWindow):
         admin = bool(self._act_admin)        # (with these rights already, every shell here has them)
         panel.shells = [(label, admin) for label in localshell.available_shells()]
         # (later: opening one rebuilds the list, and the click still runs in it)
-        panel.open_shell.connect(lambda label, as_admin: qtutil.single_shot(0, self, lambda: self.open_shell(label, as_admin)))
+        panel.open_shell.connect(lambda label, as_admin: qtutil.single_shot(0, self, lambda: self._open_shell_asked(label, as_admin)))
         # (later: the list is rebuilt, and the click still runs in it)
         panel.pin_clicked.connect(lambda name, on: qtutil.single_shot(
             0, self, lambda: self.set_session_pinned(name, on)))
@@ -1472,7 +1475,8 @@ class MainWindow(QMainWindow):
             return
         if kind == "saved":
             self.session_list.setCurrentItem(item)
-            if self._asked_again(("saved", item.data(Qt.UserRole))):
+            key = ("saved", item.data(Qt.UserRole))       # (read now: the list may be built anew by the opening)
+            if self._asked_again(key):
                 self._keyboard_to_page()     # (Enter held down or pressed again: the one that opens)
                 return
             if item.data(ROLE_PINNED):       # (a click on it opened it already)
@@ -1480,6 +1484,7 @@ class MainWindow(QMainWindow):
             else:
                 self.open_selected()
                 self._keyboard_to_page()     # (typing goes to the session, not the list)
+            self._last_ask = (key, time.monotonic())     # (its 2 s count from now: opening takes a while)
         elif kind == "open":
             from .sessions_panel import ROLE_PAGE
             self._on_open_row(item.data(ROLE_PAGE))
@@ -2357,6 +2362,13 @@ class MainWindow(QMainWindow):
         qtutil.run_job(self._jobs, lambda: pair(*pairing, server=(session["server_host"], session["server_port"])), on_done=paired,
                        on_fail=lambda why: self.notify(f"Not paired: {why}", "error"))
 
+    def _open_shell_asked(self, label, as_admin) -> None:
+        """A row of This PC asked for *label*: it opens, and the 2 s in which the same row opens nothing more count from now."""
+        try:
+            self.open_shell(label, as_admin)
+        finally:
+            self._sessions_panel.opened(label)
+
     def open_shell(self, label, as_admin=False):
         """*label* (localshell.available_shells) in a tab, or *as_admin* in a window of its own with administrator rights: Windows asks
         the user first."""
@@ -2508,6 +2520,7 @@ class MainWindow(QMainWindow):
             # e.g. the file browser's "download finished" (it logs it itself)
             w.notify.connect(lambda text, kind: self.notify(text, kind, log=False))
         tone = glyphs.KINDS[glyphs.kind_of(s)][1]
+        w.opened_at = time.strftime("%H:%M")       # (its tab's hover)
         self._host_session_widget(w, self._numbered_title(name, w), name=name,
                                   icon=self._page_icon(w), tone=tone)
         self.log_panel.append(f"Opening '{name}'…")
@@ -2853,16 +2866,22 @@ class MainWindow(QMainWindow):
 
     def _sync_pin_buttons(self) -> None:
         """Each session's Pin button, where its page bar has one, and the
-        tooltip of a pinned session's tab while it is a tab."""
+        tooltip of its tab: the unit, where it goes and when it opened (see
+        labels.py), and for a pinned session while it is a tab, that."""
+        from . import labels
         for session in self._all_sessions():
             pinned = self.is_pinned(session)
             setter = getattr(getattr(session, "page_bar", None), "set_pin_state", None)
             if callable(setter):
                 # available with four pinned too: a click then says why not
                 setter(self._can_be_pinned(session), pinned)
+            described = getattr(session, "session", None)
+            tip = [labels.hover(described, getattr(session, "opened_at", ""))
+                   if isinstance(described, dict) else "",
+                   "Pinned: side by side with the others when there is room"
+                   if pinned and not self._in_grid(session) else ""]
             self.tabs.setTabToolTip(self.tabs.indexOf(session),
-                                    "Pinned: side by side with the others when there is room"
-                                    if pinned and not self._in_grid(session) else "")
+                                    "\n".join(part for part in tip if part))
 
     def _add_pin_action(self, menu, session) -> None:
         if not self._can_be_pinned(session):

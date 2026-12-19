@@ -347,6 +347,7 @@ class Vt100Terminal(QWidget):
         # notices): it calls feed(bytes) with what is shown (see tab_completion)
         self.feed_filter = None
         self.on_reconnect = None        # optional hook for Shift+R when disconnected
+        self.save_base = None           # callable: the name a saved copy is offered under
         self.reconnect_armed = False    # when True, Shift+R / Ctrl+R reconnect
         self.cols, self.rows = cols, rows
         try:
@@ -1409,8 +1410,8 @@ class Vt100Terminal(QWidget):
         setting's). The copy runs on a worker thread: a long session is
         hundreds of MB."""
         from . import log_export
-        path, fmt = log_export.ask_save_path(self, "Save all terminal output", "terminal",
-                                             fmt)
+        base = (self.save_base() if callable(self.save_base) else None) or "terminal"
+        path, fmt = log_export.ask_save_path(self, "Save all terminal output", base, fmt)
         if not path:
             return
         self.save_output_to(path, fmt)

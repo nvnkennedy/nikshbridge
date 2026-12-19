@@ -113,3 +113,24 @@ def test_enter_on_a_saved_session_opens_one_and_the_next_enter_is_the_sessions(w
     assert len(_sessions(window)) == 1
     _enter_on_focus(4, 0.3)
     assert len(_sessions(window)) == 1, "Enter after the first opened more sessions"
+
+
+def test_the_two_seconds_count_from_when_it_has_opened(window, monkeypatch):
+    """Opening can hold the window for a while (a slow PC): an Enter pressed meanwhile is handled after it, more than 2 s after the
+    first ask. It must not open a second one: the 2 s count from when the first has opened."""
+    real = type(window).open_shell
+
+    def slow(self, label, as_admin=False):
+        time.sleep(2.5)                  # (the window is held, as by a slow start)
+        return real(self, label, as_admin)
+    monkeypatch.setattr(type(window), "open_shell", slow)
+    lst = window.session_list
+    lst.setCurrentItem(_row(window, "shell"))
+    lst.setFocus()
+    QTest.keyClick(lst, Qt.Key_Return)
+    _spin(0.3)                           # (opens: 2.5 s)
+    lst.setCurrentItem(_row(window, "shell"))
+    lst.setFocus()
+    QTest.keyClick(lst, Qt.Key_Return)   # (the Enter that waited)
+    _spin(3.0)
+    assert len(_sessions(window)) == 1

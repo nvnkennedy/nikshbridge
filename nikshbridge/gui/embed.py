@@ -332,42 +332,57 @@ class EmbeddedSession(QObject):
 # ---- a session as the window and sessions.json describe it ----
 # One function per way to open one; save_session() writes what they return, so a
 # saved session opens exactly as the same call without saving would.
+def _with_labels(description: dict, labels: dict) -> dict:
+    """*description* with the parts of its name a host gave (labels.LABELS)."""
+    description.update({key: value for key, value in labels.items() if value})
+    return description
+
+
 def _ssh_description(host: str, *, username=None, port=22, domain=None, key_file=None,
                      name=None, jump_host=None, jump_username=None, jump_port=22,
                      jump_domain=None, legacy_algorithms=False, ignore_host_key=False,
-                     quick_commands=()) -> dict:
-    return {
+                     quick_commands=(), console=None, link=None, project=None,
+                     hu=None) -> dict:
+    return _with_labels({
         "name": name or (f"{username}@{host}" if username else host),
         "type": "ssh", "host": host, "port": port, "user": username or "",
         "domain": domain or "", "key_file": key_file or "",
         "ignore_hostkey": ignore_host_key, "legacy": legacy_algorithms,
         "use_jump": bool(jump_host), "jhost": jump_host or "", "jport": jump_port,
         "juser": jump_username or "", "jdomain": jump_domain or "",
-        "quick_cmds": ",".join(quick_commands)}
+        "quick_cmds": ",".join(quick_commands)},
+        dict(console=console, link=link, project=project, hu=hu))
 
 
 def _serial_description(device: str, *, baudrate=115200, name=None,
-                        quick_commands=()) -> dict:
-    return {"name": name or device, "type": "serial", "device": device,
-            "baud": baudrate, "via_ssh": False, "quick_cmds": ",".join(quick_commands)}
+                        quick_commands=(), console=None, link=None, project=None,
+                        hu=None) -> dict:
+    return _with_labels({"name": name or device, "type": "serial", "device": device,
+                         "baud": baudrate, "via_ssh": False,
+                         "quick_cmds": ",".join(quick_commands)},
+                        dict(console=console, link=link, project=project, hu=hu))
 
 
 def _serial_over_ssh_description(device: str, host: str, *, username=None, port=22,
                                  domain=None, key_file=None, baudrate=115200, name=None,
-                                 ignore_host_key=False, quick_commands=()) -> dict:
-    return {
+                                 ignore_host_key=False, quick_commands=(), console=None,
+                                 link=None, project=None, hu=None) -> dict:
+    return _with_labels({
         "name": name or f"{device} on {host}", "type": "serial", "device": device,
         "baud": baudrate, "via_ssh": True, "host": host, "port": port,
         "user": username or "", "domain": domain or "", "key_file": key_file or "",
-        "ignore_hostkey": ignore_host_key, "quick_cmds": ",".join(quick_commands)}
+        "ignore_hostkey": ignore_host_key, "quick_cmds": ",".join(quick_commands)},
+        dict(console=console, link=link, project=project, hu=hu))
 
 
 def _device_description(serial: str = "", *, host=None, port=5555, server_host=None, server_port=5037, first_page="Terminal", name=None,
-                        quick_commands=()) -> dict:
+                        quick_commands=(), console=None, link=None, project=None, hu=None) -> dict:
     if first_page not in ("Terminal", "Remote"):
         raise ValueError("first_page is \"Terminal\" or \"Remote\"")
-    return {"name": name or serial or host or "Device", "type": "adb", "serial": "" if host else serial or "", "host": host or "", "port": port,
-            "server_host": server_host or "", "server_port": server_port, "first_page": first_page, "quick_cmds": ",".join(quick_commands)}
+    return _with_labels({"name": name or serial or host or "Device", "type": "adb", "serial": "" if host else serial or "", "host": host or "",
+                         "port": port, "server_host": server_host or "", "server_port": server_port, "first_page": first_page,
+                         "quick_cmds": ",".join(quick_commands)},
+                        dict(console=console, link=link, project=project, hu=hu))
 
 
 _DESCRIPTIONS = {"ssh": _ssh_description, "serial": _serial_description,
@@ -474,26 +489,34 @@ class NikShBridgeWidget(QWidget):
                     jump_password: Optional[str] = None, jump_port: int = 22,
                     jump_domain: Optional[str] = None, legacy_algorithms: bool = False,
                     ignore_host_key: bool = False,
-                    quick_commands: Sequence[str] = ()) -> EmbeddedSession:
+                    quick_commands: Sequence[str] = (), console: Optional[str] = None,
+                    link: Optional[str] = None, project: Optional[str] = None,
+                    hu: Optional[str] = None) -> EmbeddedSession:
         """Open an SSH tab. Nothing is written to the saved sessions or the vault,
         and with no password it logs in with the key file, the agent or the
         default keys. Host keys are checked like the library does (known_hosts,
         a changed key is refused); ``ignore_host_key=True`` accepts any key, for
-        lab devices that are reimaged and get a new one."""
+        lab devices that are reimaged and get a new one. *console*, *link*,
+        *project* and *hu* are the parts of the session's name (see labels.py):
+        on the tab's hover, and the name a saved log is offered under."""
         return self._open(_ssh_description(
             host, username=username, port=port, domain=domain, key_file=key_file,
             name=name, jump_host=jump_host, jump_username=jump_username,
             jump_port=jump_port, jump_domain=jump_domain,
             legacy_algorithms=legacy_algorithms, ignore_host_key=ignore_host_key,
-            quick_commands=quick_commands), password or "", jump_password or "")
+            quick_commands=quick_commands, console=console, link=link, project=project,
+            hu=hu), password or "", jump_password or "")
 
     def open_serial(self, device: str, *, baudrate: int = 115200,
                     name: Optional[str] = None,
-                    quick_commands: Sequence[str] = ()) -> Optional[EmbeddedSession]:
+                    quick_commands: Sequence[str] = (), console: Optional[str] = None,
+                    link: Optional[str] = None, project: Optional[str] = None,
+                    hu: Optional[str] = None) -> Optional[EmbeddedSession]:
         """Open a serial port on this machine. ``None`` if the port is already
         open in another tab and the user chose to leave it there."""
         return self._open(_serial_description(
-            device, baudrate=baudrate, name=name, quick_commands=quick_commands))
+            device, baudrate=baudrate, name=name, quick_commands=quick_commands,
+            console=console, link=link, project=project, hu=hu))
 
     def open_serial_over_ssh(self, device: str, host: str, *,
                              username: Optional[str] = None,
@@ -501,25 +524,31 @@ class NikShBridgeWidget(QWidget):
                              domain: Optional[str] = None,
                              key_file: Optional[str] = None, baudrate: int = 115200,
                              name: Optional[str] = None, ignore_host_key: bool = False,
-                             quick_commands: Sequence[str] = ()) -> Optional[EmbeddedSession]:
+                             quick_commands: Sequence[str] = (),
+                             console: Optional[str] = None, link: Optional[str] = None,
+                             project: Optional[str] = None,
+                             hu: Optional[str] = None) -> Optional[EmbeddedSession]:
         """Open a serial port on another machine, over SSH (not saved)."""
         return self._open(_serial_over_ssh_description(
             device, host, username=username, port=port, domain=domain,
             key_file=key_file, baudrate=baudrate, name=name,
-            ignore_host_key=ignore_host_key, quick_commands=quick_commands),
+            ignore_host_key=ignore_host_key, quick_commands=quick_commands,
+            console=console, link=link, project=project, hu=hu),
             password or "")
 
     def open_device(self, serial: str = "", *, host: Optional[str] = None, port: int = 5555, server_host: Optional[str] = None,
                     server_port: int = 5037, first_page: str = "Terminal", name: Optional[str] = None,
-                    quick_commands: Sequence[str] = ()) -> EmbeddedSession:
+                    quick_commands: Sequence[str] = (), console: Optional[str] = None, link: Optional[str] = None,
+                    project: Optional[str] = None, hu: Optional[str] = None) -> EmbeddedSession:
         """Open a phone or head unit over ADB (not saved): by its *serial*, or by *host* and *port* over the network; with neither, the only
         device there is. *server_host*: another PC that shares its devices. *first_page*: "Terminal", or "Remote" for its screen.
-        RuntimeError while the ADB part is switched off."""
+        *console*, *link*, *project* and *hu*: the parts of its name (labels.py). RuntimeError while the ADB part is switched off."""
         from .. import kinds
         if "adb" not in kinds.parts_on():
             raise RuntimeError("the ADB part is switched off (the setting \"parts\")")
         return self._open(_device_description(serial, host=host, port=port, server_host=server_host, server_port=server_port,
-                                              first_page=first_page, name=name, quick_commands=quick_commands))
+                                              first_page=first_page, name=name, quick_commands=quick_commands,
+                                              console=console, link=link, project=project, hu=hu))
 
     def open_saved(self, name: str) -> Optional[EmbeddedSession]:
         """Open a session saved in NikShBridge, with its stored passwords. ``KeyError``

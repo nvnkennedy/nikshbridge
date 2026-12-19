@@ -1507,35 +1507,8 @@ def error_toast(parent, message: str, *, title: str = "Error", action_text: str 
 
 
 def saved_dialog(parent, path: str, what: str = "file") -> None:
-    """After saving, show a popup with the path (as a clickable link) and
-    Open file / Open folder / Close buttons."""
-    from PySide6.QtCore import Qt, QUrl
-    from PySide6.QtWidgets import QMessageBox, QLabel
-
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Information)
-    box.setWindowTitle("Saved")
-    box.setTextFormat(Qt.RichText)
-    box.setText(f"Saved {html.escape(what)}.")
-    # A properly percent-encoded file URL (spaces, '#', '%' in names) and an
-    # escaped label, so '<' or '&' in a path can never inject markup.
-    href = QUrl.fromLocalFile(os.path.abspath(path)).toString(QUrl.FullyEncoded)
-    box.setInformativeText(
-        f'<a href="{html.escape(href, quote=True)}">{html.escape(path)}</a>'
-    )
-    # make the file link actually clickable (opens the file in its default app)
-    for lbl in box.findChildren(QLabel):
-        lbl.setOpenExternalLinks(True)
-        lbl.setTextInteractionFlags(lbl.textInteractionFlags() | Qt.TextBrowserInteraction)
-    b_open = box.addButton("Open file", QMessageBox.AcceptRole)
-    b_folder = box.addButton("Open folder", QMessageBox.ActionRole)
-    box.addButton("Close", QMessageBox.RejectRole)
-    box.setDefaultButton(b_open)
-    box.exec()
-    clicked = box.clickedButton()
-    # the box has a parent, so without this every save leaked one dialog
-    box.deleteLater()
-    if clicked is b_open:
-        open_path(path)
-    elif clicked is b_folder:
-        reveal_path(path)
+    """After saving (a screenshot, a recording): the "<What> saved" toast at the
+    bottom right of the window, with Open, Show in folder and Copy path (see
+    :func:`saved_toast`); a host program hears of it and shows it itself. It was
+    a box in the middle of the window that had to be closed by hand."""
+    saved_toast(parent, path, what)

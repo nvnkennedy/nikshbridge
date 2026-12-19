@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBa
 from ..engine.config import SSHConfig
 from ..core import SerialHandler, SSHHandler
 from ...results import OperationResult
-from ...gui import glyphs, intro, qtutil, split_view
+from ...gui import glyphs, intro, labels, qtutil, split_view
 from ...gui.page_bar import (FILES_PAGE, PageBar, PageTabs, StripPage, page_row, quick_button, row_button, row_label,
                        row_separator, set_row_compact)
 from .ssh_setup import SetupBar, login_for
@@ -27,6 +27,7 @@ from ...gui.terminal import ReaderThread, Writer
 from ...gui.vt100 import Vt100Terminal
 from ...gui.file_browser import FileBrowser
 from ...gui.logs_tab import LogsTab
+from ...worker import beside
 
 # a connection that dies sooner than this after it opened is reconnected only
 # after a growing pause (2, 4, 8 … 30 s), not in a tight loop
@@ -115,6 +116,13 @@ class _EngineLog:
 
 
 _SHELL_WAIT = 60.0           # s a target that signs in but opens no shell is tried again
+# Typed, and nothing at all came back for this long: the link is checked (a target
+# that lost power leaves its TCP connection open here, and keys went nowhere)
+_NO_ANSWER_S = 3.0
+_LINK_CHECK_S = None         # ... and how long it has to show it is alive (None: the
+                             # handler's own, as for an explicit connect: 10 s at least)
+_NOT_SENT = ("\r\n\x1b[90m  not sent - no connection now; type again once it is "
+             "reconnected\x1b[0m\r\n").encode("utf-8")
 _SHELL_RETRY_MS = 4000       # ... and how long after each try
 _LOG_END_WAIT = 4.0          # s the log commands get to end before the connection goes
 
@@ -355,6 +363,7 @@ class SshSessionWidget(StripPage):
     ssh_setup_asked = Signal(str, dict)  # a PC without an SSH server, its login
     failed = Signal(str)                 # error message -> main window status
     notify = Signal(str, str)            # text, kind   -> main window toast
+    _link_checked = Signal(object, bool)  # handler, alive (from the check's thread)
 
     def __init__(self, session: dict, password: str, jump_password: str, parent=None):
         super().__init__(parent)
@@ -433,11 +442,18 @@ class SshSessionWidget(StripPage):
 
         # --- Logs tab ---
         self.logs_tab = LogsTab(session.get("log_cmd") or "")
+        self.term.save_base = self.logs_tab.save_base = lambda: labels.save_name(self.session)
         self.inner.addTab(self.logs_tab, "Logs")
 
         self._cfg = config_from_session(session, password, jump_password)
         self._engine_log = _EngineLog(self.log, session.get("name", ""))
         self._write_gate = qtutil.SignalGate(self.log)   # the writer thread's errors
+        self._link_gate = qtutil.SignalGate(self._link_checked)
+        self._link_checked.connect(self._on_link_checked)
+        self._typed_seq = None             # typed: _output_seq then (see _check_link)
+        self._output_seq = 0               # how many times output came
+        self._had_shell = False            # a shell was open once (the "not sent" line)
+        self._not_sent_said = False        # the "not sent" line, once per lost shell
         self._writer = None
         self._user_closed = False          # set in close_session -> no auto-reconnect
         self._reconnecting = False
@@ -566,6 +582,7 @@ class SshSessionWidget(StripPage):
             data = reader.pull(maxn)
             if data:
                 self._ls_last_output = time.monotonic()
+                self._output_seq += 1
                 if self._start_noise > 0 and reader is self.reader:
                     data = self._drop_start_noise(data)
             if self._ls_hold is None or reader is not self.reader:
@@ -735,6 +752,7 @@ class SshSessionWidget(StripPage):
         # keystrokes, pastes and resizes go out on a thread of their own
         self._writer = Writer(_channel_writer(chan), on_error=self._on_write_error,
                               name="ssh-input")
+        self._typed_seq, self._had_shell, self._not_sent_said = None, True, False
         self.reader = ReaderThread(_channel_reader(chan))
         self.reader.closed.connect(self._on_disconnected)
         self.reader.start()
@@ -870,7 +888,13 @@ class SshSessionWidget(StripPage):
         # ended (exit / logout, or an account whose shell quits at once) — then
         # it stays down until Shift+R — or the link died, and it reconnects
         # automatically for ~30 s
-        if self._user_closed or self._reconnecting:
+        sender = self.sender()
+        if isinstance(sender, ReaderThread) and sender is not self.reader:
+            return                       # a replaced reader's end, late: not this connection's
+        if self._user_closed:
+            return
+        self._drop_writer()              # (what is typed from now on is not sent: _send)
+        if self._reconnecting:
             return
         self._show_held_output()         # (what came before the end, shown first)
         status = self._exit_status()
@@ -950,6 +974,7 @@ class SshSessionWidget(StripPage):
         self.connected.emit(False, f"Session ended on {host}")
 
     def _start_reconnect(self, window: float = 30.0, delay: float = 0.0):
+        self._drop_writer()
         self._show_held_output()         # (before the notice; once only)
         self._reconnecting = True
         self._sync_reconnect()
@@ -990,11 +1015,41 @@ class SshSessionWidget(StripPage):
     def _manual_reconnect(self):
         if self._user_closed or self._reconnecting:
             return
+        self.connected.emit(False, f"Reconnecting to {self.session.get('host')}")
         self.term.reconnect_armed = False
         self._quick_drops = 0              # asked for: no back-off
         self._show_held_output()           # (before the notice)
         self.term.notice("\r\n\x1b[33m[reconnecting…]\x1b[0m\r\n".encode("utf-8"))
         self._start_reconnect()
+
+    def _check_link(self):
+        """Typed, and nothing at all came back since: is the connection alive?
+        A target that lost power leaves its TCP connection open here, and what
+        was typed went nowhere until TCP gave up. Asked on a thread of its own
+        (a session channel opened and closed, see SSHHandler._link_alive); a
+        dead link is closed there, and the session reconnects as after any drop."""
+        typed, self._typed_seq = self._typed_seq, None
+        handler = self.handler
+        if (typed is None or self._closed or self._reconnecting or self._writer is None
+                or handler is None or self._output_seq != typed):
+            return
+        gate = self._link_gate
+        wait = _LINK_CHECK_S                     # (None: the engine's own)
+
+        def check():
+            # where the connection lives: the session's worker (or this process); a dead one is closed there
+            from .. import far
+            try:
+                alive = beside(handler, far.link_alive, handler, wait)
+            except Exception:                    # (a worker that has ended: its session hears so by itself)
+                return
+            gate.emit(handler, alive)
+        threading.Thread(target=check, name="nikshbridge-link-check", daemon=True).start()
+
+    def _on_link_checked(self, handler, alive):
+        if not alive and handler is self.handler and not self._closed:
+            self.log.emit(f"[WARN] {self.session.get('name', '')}: typed, and nothing came "
+                          f"back; the connection does not answer: reconnecting")
 
     def _on_fail(self, msg):
         self._connecting = False
@@ -1024,15 +1079,24 @@ class SshSessionWidget(StripPage):
     def _send(self, data: bytes):
         """Queue input for the shell; never blocks. Ctrl-C is an interrupt: what
         is still queued (the rest of a paste) is dropped and it goes first.
-        Before the first shell is there what is typed waits for it (Ctrl-C drops it)."""
+        Before the first shell is there what is typed waits for it (Ctrl-C drops
+        it); with the connection lost, what is typed is not sent, then or later,
+        and the terminal says so once."""
         writer = self._writer
+        typed = not _TERMINAL_REPLY.fullmatch(data)
         if writer is None:
-            if self._connecting and not _TERMINAL_REPLY.fullmatch(data):
+            if typed and self._connecting:
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]
+            elif typed and self._had_shell and not self._closed and not self._not_sent_said:
+                self._not_sent_said = True
+                self.term.notice(_NOT_SENT)
             return
-        if not _TERMINAL_REPLY.fullmatch(data):
+        if typed:
             self._ls_input_seen = True       # typed: the start line is not typed now
             self.term.user_sent(data)
+            if self._typed_seq is None:
+                self._typed_seq = self._output_seq
+                qtutil.single_shot(int(_NO_ANSWER_S * 1000), self, self._check_link)
         if self._tabs is not None:
             self._tabs.sent(data)
         if data == b"\x03":
@@ -1113,6 +1177,7 @@ class SshSessionWidget(StripPage):
         self._closed = True
         self._engine_log.close()          # the handler outlives us on a teardown thread
         self._write_gate.close()
+        self._link_gate.close()
         self._user_closed = True          # stop any auto-reconnect
         self._reconnecting = False
         # a connect still in flight is stopped (to a machine that does not
@@ -1294,6 +1359,7 @@ class SerialSessionWidget(StripPage):
         crow.addStretch(1)
         crow.addWidget(self.status)
         self.term = Vt100Terminal(send_fn=self._send)
+        self.term.save_base = lambda: labels.save_name(self.session)
         self.term.resized.connect(self._on_term_resize)
         body.addWidget(self.toolbar)
         self.setup_bar = SetupBar()

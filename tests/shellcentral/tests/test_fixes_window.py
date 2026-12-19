@@ -453,7 +453,7 @@ def test_closing_the_hosted_window_ends_the_process(hosted, monkeypatch, embedde
     quits = []
     monkeypatch.setattr(QApplication, "quit", lambda *a: quits.append(True))
     widget, b = hosted(["--control", "stdio"])
-    widget.in_native_parent = embedded               # embedded: no question first
+    widget.in_native_parent = embedded               # (no session: no question)
     widget.close()
     assert wait_until(lambda: quits)
     assert widget.is_shut_down and b.ended
@@ -466,6 +466,32 @@ def test_closing_the_hosted_window_ends_the_process(hosted, monkeypatch, embedde
     assert "shut down" in b.out.reply(rid)["error"]
     pause(50)
     assert quits == [True]
+
+
+def test_a_close_message_inside_a_host_asks_while_a_session_is_open(hosted, monkeypatch):
+    """A close message to the embedded window ended NikShBridge without a word
+    while a session was open. It asks first, as the desktop app does: No keeps
+    everything; Yes ends it."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    quits, asked = [], []
+    monkeypatch.setattr(QApplication, "quit", lambda *a: quits.append(True))
+    answer = [QMessageBox.No]
+
+    def question(*args, **kwargs):
+        asked.append(args[2] if len(args) > 2 else "")
+        return answer[0]
+    monkeypatch.setattr(QMessageBox, "question", question)
+    widget, b = hosted(["--control", "stdio"])
+    widget.in_native_parent = True
+    b.request("open_local_terminal")
+    assert wait_until(lambda: b.out.events("session_opened"))
+    widget.close()
+    assert asked and not widget.is_shut_down and not b.ended
+    assert not b.out.events("closing")
+    answer[0] = QMessageBox.Yes
+    widget.close()
+    assert wait_until(lambda: quits)
+    assert widget.is_shut_down and b.ended
 
 
 # ------------------------------------------------------------------ 5: ids of concurrent opens

@@ -260,12 +260,12 @@ events rather than wait for you; answers and the other events are never dropped.
 | Command | `args` | Result |
 |---|---|---|
 | `ping` | — | `{"version", "protocol", "pid", "features"}` |
-| `connect_ssh` | `host`, and any of `username`, `password`, `port`, `domain`, `key_file`, `name`, `jump_host`, `jump_username`, `jump_password`, `jump_port`, `jump_domain`, `legacy_algorithms`, `ignore_host_key`, `quick_commands` | `{"session"}` — an SSH tab; nothing is saved. Host keys are checked unless `ignore_host_key` is true |
-| `open_serial` | `device`, and any of `baudrate`, `name`, `quick_commands` | `{"session"}` — a serial port on that machine |
-| `open_serial_over_ssh` | `device`, `host`, and any of `username`, `password`, `port`, `domain`, `key_file`, `baudrate`, `name`, `ignore_host_key`, `quick_commands` | `{"session"}` |
-| `open_saved` | `name` | `{"session"}` — a session saved in NikShBridge, with its stored passwords. With Settings › Defaults › "A saved session that is open" set to go to it, the id of that session when it is open already (it comes to the front; no `session_opened` follows) |
-| `open_device` | any of `serial`, `host`, `port`, `server_host`, `server_port`, `first_page` (`"Terminal"` or `"Remote"`), `name`, `quick_commands` | `{"session"}` — a phone or head unit over ADB; with neither `serial` nor `host` the only device there is |
-| `open_local_terminal` | — | `{"session"}` |
+| `connect_ssh` | `host`, and any of `username`, `password`, `port`, `domain`, `key_file`, `name`, `jump_host`, `jump_username`, `jump_password`, `jump_port`, `jump_domain`, `legacy_algorithms`, `ignore_host_key`, `quick_commands`, `console`, `link`, `project`, `hu`, `focus`, `twin` | `{"session"}` — an SSH tab; nothing is saved. Host keys are checked unless `ignore_host_key` is true |
+| `open_serial` | `device`, and any of `baudrate`, `name`, `quick_commands`, `console`, `link`, `project`, `hu`, `focus`, `twin` | `{"session"}` — a serial port on that machine |
+| `open_serial_over_ssh` | `device`, `host`, and any of `username`, `password`, `port`, `domain`, `key_file`, `baudrate`, `name`, `ignore_host_key`, `quick_commands`, `console`, `link`, `project`, `hu`, `focus`, `twin` | `{"session"}` |
+| `open_saved` | `name`, and any of `focus`, `twin` | `{"session"}` — a session saved in NikShBridge, with its stored passwords. With Settings › Defaults › "A saved session that is open" set to go to it, the id of that session when it is open already (it comes to the front; no `session_opened` follows) |
+| `open_device` | any of `serial`, `host`, `port`, `server_host`, `server_port`, `first_page` (`"Terminal"` or `"Remote"`), `name`, `quick_commands`, `console`, `link`, `project`, `hu`, `focus`, `twin` | `{"session"}` — a phone or head unit over ADB; with neither `serial` nor `host` the only device there is |
+| `open_local_terminal` | any of `focus`, `twin` | `{"session"}` |
 | `devices` | optional `follow` (default true) | `[{"serial", "name", "state", "connection", "ready", "hint", "sessions"}, …]`: the phones and head units adb lists as known now. Followed, each change comes as a `devices` event, the first one once adb has answered; adb's server is started where none runs. On by itself from the first device that is opened. `sessions`: the open sessions of that device |
 | `open_home` | — | `{}` |
 | `new_session_dialog` | — | `{}` — NikShBridge's own dialog |
@@ -309,6 +309,23 @@ events rather than wait for you; answers and the other events are never dropped.
 | `trigger_action` | `name` | `{}` — as if its menu item was chosen. A name from `action_names` or from `menus` (`"menu:Edit/Copy"` for an action without a name of its own) |
 | `confirm_close` | optional `ask` (default true), `detail` (default false) | `true` when nothing is open (no session, no remote-file editor with unsaved changes) or the user agreed to close; answered when they have. `ask` false: the user is not asked, and `true` only when nothing is open. With `detail`: `{"ok", "asked", "sessions"` (as `sessions`)`, "unsaved_editors"` (how many)`}`. To close whatever is open, send `shutdown` |
 | `shutdown` | optional `wait` (s, default 6, 0 to 60: more counts as 60) | `{}` — closes every session (waiting up to `wait` for remote ports to be released, and no longer) and ends the process |
+
+Every open request (`connect_ssh`, `open_serial`, `open_serial_over_ssh`, `open_saved`,
+`open_local_terminal`) gives the new session the keyboard, as `activate` does, while
+your window (or NikShBridge's) is the one in front and NikShBridge's is shown and
+not minimized: a button of yours that kept the keyboard would otherwise be pressed
+again by the user's Enter. `"focus": false` leaves the keyboard where it is (a
+session you open in the background). The same request again (the same command and
+arguments, the same password) while the first one's session still connects, and
+less than two seconds after the last of them, is answered with that session's id:
+one session, however often a key is pressed. `"twin": true` opens a second one all
+the same. Both are in `features` as `open_focus` and `open_twin`.
+
+`console`, `link`, `project` and `hu` are the parts of a session's name as you see
+it (the console, how it is reached, the project, the unit; text, all optional):
+the tab's hover shows the unit, where the session goes and when it opened, a saved
+log is offered as `project_console_link_YYYY-MM-DD_HHMM` (the time of saving), and
+`sessions` gives them back with each session. In `features` as `session_labels`.
 
 Once NikShBridge has shut down (by `shutdown`, or any of the ways under
 [Ending it](#ending-it)), it answers only `ping`, `shutdown` and the queries

@@ -131,3 +131,86 @@ def test_keys_typed_before_a_serial_port_opens_reach_it(gui, monkeypatch, ctrl_c
         widget.close_session()
         qtutil.wait_for_teardowns(5)
         widget.deleteLater()
+
+
+# ---- a link that goes quiet (a unit that lost power leaves its TCP connection open here), with the engine in its worker ----
+class _QuietProxy:
+    """Between a session and the made-up server; quiet(): the links open now go silent both ways and stay open. Links made after
+    that pass again (the unit is back up)."""
+
+    def __init__(self, port):
+        import socket
+        import threading
+        self.target, self.links, self.sockets = port, [], []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        import socket
+        import threading
+        while True:
+            try:
+                near, _ = self.sock.accept()
+            except OSError:
+                return
+            far = socket.create_connection(("127.0.0.1", self.target))
+            link = {"quiet": False}
+            self.links.append(link)
+            self.sockets += [near, far]
+            for src, dst in ((near, far), (far, near)):
+                threading.Thread(target=self._pump, args=(src, dst, link), daemon=True).start()
+
+    @staticmethod
+    def _pump(src, dst, link):
+        while True:
+            try:
+                data = src.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            if not link["quiet"]:
+                try:
+                    dst.sendall(data)
+                except OSError:
+                    return
+
+    def quiet(self):
+        for link in self.links:
+            link["quiet"] = True
+
+    def close(self):
+        for s in [self.sock] + self.sockets:
+            try:
+                s.close()
+            except OSError:
+                pass
+
+
+def test_a_quiet_link_is_found_in_the_worker_when_typing_gets_no_answer(gui, ssh_session, ssh_server, monkeypatch):
+    from nikshbridge.ssh.gui import session_widgets as sw
+    monkeypatch.setattr(sw, "_NO_ANSWER_S", 0.5)
+    monkeypatch.setattr(sw, "_LINK_CHECK_S", 1.0)
+    proxy = _QuietProxy(ssh_server.port)
+    widget = SshSessionWidget(dict(ssh_session, port=proxy.port), "good", "")
+    widget.resize(900, 600)
+    widget.show()
+    try:
+        assert gui(lambda: widget._writer is not None and "$" in text_of(widget.term), 30)
+        assert widget.handler.worker.process.pid is not None      # (the engine is in its worker)
+        proxy.quiet()
+        widget._send(b"a")
+        assert gui(lambda: "[reconnected]" in text_of(widget.term), 40), text_of(widget.term)[-400:]
+        _settle(gui, 0.5)
+        widget._send(b"hello\r")
+        assert gui(lambda: "hello" in _after_last(widget), 10), _after_last(widget)[-300:]
+    finally:
+        worker = widget.handler.worker if widget.handler is not None else None
+        widget.close_session()
+        if worker is not None:
+            gui(lambda: not worker.alive)
+        widget.deleteLater()
+        proxy.close()

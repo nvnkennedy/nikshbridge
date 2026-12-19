@@ -241,21 +241,24 @@ class FunctionThread(QThread):
 
 
 def while_wanted(call, thread, jobs):
-    """*call*, as long as *thread* is in *jobs*: a result that was on its way when the widget closed still arrives, and the widget may
-    be deleted by then."""
+    """*call*, as long as *thread* is in *jobs*. A result the worker emitted just
+    before its widget closed is already on its way when close_jobs disconnects
+    it, and still arrives: by then the widget may be deleted ("Internal C++
+    object already deleted")."""
     try:
         inspect.signature(call).bind(None)
         takes = 1
     except TypeError:
-        takes = 0                            # (a slot may leave the result out)
-    except ValueError:
+        takes = 0                        # (a slot may leave the result out)
+    except ValueError:                   # (no signature to read: a built-in)
         takes = 1
     return lambda result=None: call(*(result,)[:takes]) if thread in jobs else None
 
 
 def run_job(jobs: set, fn, on_done=None, on_fail=None) -> FunctionThread:
     """Start *fn* on a worker thread tracked in *jobs* (a set owned by the
-    widget). Call :func:`close_jobs` on that set when the widget closes."""
+    widget). Call :func:`close_jobs` on that set when the widget closes: from
+    then on, nothing of the job reaches the widget."""
     thread = FunctionThread(fn)
     if on_done is not None:
         thread.done.connect(while_wanted(on_done, thread, jobs))

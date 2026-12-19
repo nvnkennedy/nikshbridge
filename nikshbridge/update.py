@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from typing import Optional
 
@@ -53,13 +54,21 @@ def is_newer(latest: Optional[str], current: Optional[str] = None) -> bool:
 
 def latest_version(timeout: float = 5.0) -> Optional[str]:
     """The newest release on PyPI, or None if it could not be fetched."""
+    return latest_or_why(timeout)[0] or None
+
+
+def latest_or_why(timeout: float = 5.0) -> tuple:
+    """``(version, "")``, or ``("", why)``: ``"not_listed"`` (PyPI has no
+    NikShBridge yet: 404) or ``"unreachable"`` (no answer, or not one to read)."""
     try:
         request = urllib.request.Request(
             PYPI_JSON, headers={"User-Agent": f"nikshbridge/{__version__}"})
         with urllib.request.urlopen(request, timeout=timeout) as reply:
-            return str(json.load(reply)["info"]["version"])
+            return str(json.load(reply)["info"]["version"]), ""
+    except urllib.error.HTTPError as exc:
+        return "", "not_listed" if exc.code == 404 else "unreachable"
     except Exception:
-        return None
+        return "", "unreachable"
 
 
 def owning_python(exe_path: Optional[str] = None) -> Optional[str]:

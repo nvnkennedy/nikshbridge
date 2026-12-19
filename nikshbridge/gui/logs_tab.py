@@ -282,6 +282,7 @@ class _LogThread(QThread):
 
 class LogsTab(QWidget):
     title = "Logs"
+    save_base = None                    # callable: the name a saved log is offered under
     _save_done = Signal(str, str)       # status text, the file ("": not saved); from the worker
     _find_done = Signal(int, int)       # search id, matches: from the find worker
     _target_known = Signal(object)      # a LogTarget that has its answer
@@ -832,7 +833,8 @@ class LogsTab(QWidget):
 
     def _save(self):
         from . import log_export
-        path, fmt = log_export.ask_save_path(self, "Save log", "log")
+        base = (self.save_base() if callable(self.save_base) else None) or "log"
+        path, fmt = log_export.ask_save_path(self, "Save log", base)
         if path:
             self._save_to(path, fmt)
 
