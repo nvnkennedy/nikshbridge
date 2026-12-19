@@ -45,6 +45,7 @@ test_logs_sources.py::test_a_real_shell_answers_what_the_target_has   [linux] ex
 test_ssh_setup_dialog.py::test_nothing_is_cut_off                     [linux] nothing is cut off; with Ubuntu's font the dialog is 19 pixels higher than the test allows (it is for Windows PCs)
 # Found on GitHub's Mac, 14.12.2026. First what the test expects of another system:
 test_about.py::test_about_names_the_version_the_developer_and_the_licence          [darwin] a Mac's message boxes have no title
+test_close_question.py::test_the_question_shows_the_rows_and_cancel_is_the_default [darwin] a Mac's message boxes have no title
 test_embed_host.py::test_a_question_to_the_user_is_told_before_and_after           [darwin] a Mac's message boxes have no title
 test_pages_and_start.py::test_hosted_the_keys_are_the_ones_that_work_there         [darwin] a Mac writes the keys with its own signs
 test_local_terminal.py::test_local_terminal_tab_types_runs_and_closes              [darwin] counts the typed line in a terminal that wraps it between the Mac's notice on bash
