@@ -369,7 +369,8 @@ def replace_remote(sftp, tmp, dst, existed=True) -> None:
 _UNKNOWN = _transfer.UNKNOWN
 
 
-def put_atomic(sftp, local, remote, callback=None, existing=_UNKNOWN) -> str:
+def put_atomic(sftp, local, remote, callback=None, existing=_UNKNOWN,
+               known_at=None) -> str:
     """Upload *local* to *remote* by NikShBridge's one transfer policy (the same as
     SSHHandler.push, see shellcentral._transfer): to a temporary name in the same
     folder, renamed over the old file with its mode, owner and group — a cancel
@@ -377,10 +378,10 @@ def put_atomic(sftp, local, remote, callback=None, existing=_UNKNOWN) -> str:
     replacing would change what the file is (hard links, a device) or cannot be
     done (a folder that is not writable, an owner that cannot be kept, no room
     for a second copy). *existing* is the listing entry of what is at *remote*
-    (None: nothing) when the caller knows. Returns ``""``, or ``"in place
-    (why)"``."""
+    (None: nothing) when the caller knows, from a listing made at
+    ``time.monotonic()`` *known_at*. Returns ``""``, or ``"in place (why)"``."""
     return _transfer.put_file(sftp, local, remote, callback=callback,
-                              existing=existing)
+                              existing=existing, known_at=known_at)
 
 
 def get_atomic(sftp, remote, local, callback=None) -> int:
@@ -952,11 +953,11 @@ class _TransferThread(QThread):
         _mkdir_p(sftp, posixpath.dirname(remote))
         return self._put_file(sftp, local, remote), 1
 
-    def _put_file(self, sftp, local, remote, existing=_UNKNOWN) -> int:
+    def _put_file(self, sftp, local, remote, existing=_UNKNOWN, known_at=None) -> int:
         self._on_file(remote)
         self._writing, self._replacing = remote, existing is not None
         self._weight = os.path.getsize(local)
-        how = put_atomic(sftp, local, remote, self._on_bytes, existing)
+        how = put_atomic(sftp, local, remote, self._on_bytes, existing, known_at)
         if how:
             self.in_place.append(f"{remote} was written {how}")
         return os.path.getsize(local)
@@ -992,6 +993,7 @@ class _TransferThread(QThread):
             self._folder.refuse(exc, local_dir, folder=True, target=remote_dir)
             return 0, 0
         _mkdir_p(sftp, remote_dir)
+        listed_at = time.monotonic()
         try:
             # what is there already, in one listing: one lstat per file before
             # each upload would cost a round trip per file
@@ -1009,7 +1011,7 @@ class _TransferThread(QThread):
             elif os.path.isfile(lpath):
                 existing = _UNKNOWN if there is None else there.get(name)
                 try:
-                    size, files = self._put_file(sftp, lpath, rpath, existing), 1
+                    size, files = self._put_file(sftp, lpath, rpath, existing, listed_at), 1
                 except OSError as exc:
                     self._folder.refuse(exc, lpath, target=rpath)
                     continue

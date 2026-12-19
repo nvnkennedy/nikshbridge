@@ -99,8 +99,8 @@ def throttle(monkeypatch, delay=0.02):
     def slow(callback):
         return lambda done, total: (time.sleep(delay), callback(done, total))
     monkeypatch.setattr(sb, "get_atomic", lambda s, r, l, cb=None: get(s, r, l, slow(cb)))
-    monkeypatch.setattr(sb, "put_atomic", lambda s, l, r, cb=None, existing=sb._UNKNOWN:
-                        put(s, l, r, slow(cb), existing))
+    monkeypatch.setattr(sb, "put_atomic", lambda s, l, r, cb=None, existing=sb._UNKNOWN,
+                        known_at=None: put(s, l, r, slow(cb), existing, known_at))
 
 
 @pytest.fixture()

@@ -4263,13 +4263,14 @@ class SSHHandler:
                                              remote_path, callback, copy=copy)
                 copy.check()
             else:
-                existing = _transfer.UNKNOWN
+                existing, made_at = _transfer.UNKNOWN, None
                 if make_dirs:
                     parent = posixpath.dirname(remote_path)
                     if parent and self._mkdir_p(sftp, parent):
                         existing = None              # a new, empty folder
+                        made_at = time.monotonic()
                 self._emit(logging.INFO, f"PUSH {local_path} -> {remote_path}")
-                self._put_file(sftp, local_path, remote_path, callback, existing)
+                self._put_file(sftp, local_path, remote_path, callback, existing, made_at)
                 size, count = os.path.getsize(local_path), 1
         except _Cancelled as exc:
             raise self._transfer_cancelled(watch, sftp, shared, what) from exc
@@ -4308,6 +4309,7 @@ class SSHHandler:
         if copy is None:
             copy = _folder_copy.FolderCopy("push", sftp, local_dir)
         inside = {os.path.realpath(local_dir)} if _inside is None else _inside
+        listed_at = time.monotonic()         # (what *there* says is this old)
         if there is _transfer.UNKNOWN:
             there = {} if self._mkdir_p(sftp, remote_dir) else \
                 self._remote_listing(sftp, remote_dir)
@@ -4357,7 +4359,7 @@ class SSHHandler:
             else:
                 self._emit(logging.INFO, f"PUSH {_folder_copy.shown(lpath)} -> {rpath}")
                 try:
-                    self._put_file(sftp, lpath, rpath, callback, known)
+                    self._put_file(sftp, lpath, rpath, callback, known, listed_at)
                     size = os.path.getsize(lpath)
                 except OSError as exc:
                     copy.refuse(exc, lpath, target=rpath)
@@ -4368,12 +4370,12 @@ class SSHHandler:
         return total, count
 
     def _put_file(self, sftp, local, remote, callback,
-                  existing=_transfer.UNKNOWN) -> None:
+                  existing=_transfer.UNKNOWN, known_at=None) -> None:
         check = getattr(callback, "_shellcentral_check", None)
         if check is not None:
             check()                      # cancelled: not the next file
         how = _transfer.put_file(sftp, local, remote, callback=callback,
-                                 existing=existing)
+                                 existing=existing, known_at=known_at)
         shared = _transfer.SHARED_MEMORY in how
         if how and not (shared and getattr(self, "_told_shared_memory", False)):
             if shared:

@@ -427,9 +427,12 @@ def test_local_temporary_names_stay_within_max_path(tmp_path):
 
 # ------------------------------------------------- round trips for new files
 def test_many_small_new_files_cost_no_more_requests_than_in_2_0(ssh, ssh_server,
-                                                                 tmp_path, requests_seen):
+                                                                 tmp_path, requests_seen,
+                                                                 monkeypatch):
     """2.0 sent OPEN, CLOSE and a STAT (put's size check) per new file; the first
-    fix added an LSTAT and a RENAME, +25-50 % on 5,000 small files at 80 ms."""
+    fix added an LSTAT and a RENAME, +25-50 % on 5,000 small files at 80 ms. (While
+    the folder's listing is under a second old; after that, see the next test.)"""
+    monkeypatch.setattr(_transfer, "_LOOK_AFTER_S", 3600.0)
     tree = tmp_path / "many"
     tree.mkdir()
     n = 30
@@ -442,6 +445,50 @@ def test_many_small_new_files_cost_no_more_requests_than_in_2_0(ssh, ssh_server,
                if t not in (paramiko.sftp.CMD_WRITE, paramiko.sftp.CMD_READ)]
     assert len(control) <= 3 * n + 6, len(control)
     assert sorted(os.listdir(ssh_server.root / "many")) == sorted(os.listdir(tree))
+
+
+
+def test_a_listing_a_second_old_costs_one_look_per_new_file(ssh, ssh_server, tmp_path,
+                                                             requests_seen, monkeypatch):
+    """A name the folder's listing saw free a second or more ago is looked at again
+    before the new file is renamed there: one LSTAT more per file, no more."""
+    monkeypatch.setattr(_transfer, "_LOOK_AFTER_S", 0.0, raising=False)
+    tree = tmp_path / "many"
+    tree.mkdir()
+    n = 30
+    for i in range(n):
+        (tree / f"f{i}.txt").write_text(str(i))
+    ssh.sftp()
+    del requests_seen[:]
+    ssh.push(str(tree), "/many", recursive=True)
+    control = [t for t in requests_seen
+               if t not in (paramiko.sftp.CMD_WRITE, paramiko.sftp.CMD_READ)]
+    assert len(control) <= 4 * n + 6, len(control)
+    assert sorted(os.listdir(ssh_server.root / "many")) == sorted(os.listdir(tree))
+
+
+def test_a_folder_upload_leaves_a_file_that_came_after_the_listing(ssh, ssh_server,
+                                                                    tmp_path, monkeypatch):
+    """The folder is listed once; a file another program puts there later, before
+    its own name's turn, is not replaced (it was, by posix-rename)."""
+    monkeypatch.setattr(_transfer, "_LOOK_AFTER_S", 0.0, raising=False)
+    tree = tmp_path / "up"
+    tree.mkdir()
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tree / name).write_text("ours " + name)
+    (ssh_server.root / "up").mkdir()
+    came = ssh_server.root / "up" / "c.txt"
+
+    def meanwhile(done, total):
+        if not came.exists():
+            came.write_text("theirs")
+    with pytest.raises(Exception) as raised:
+        ssh.push(str(tree), "/up", recursive=True, callback=meanwhile)
+    assert came.read_text() == "theirs"
+    assert "c.txt" in str(raised.value)
+    left = sorted(os.listdir(ssh_server.root / "up"))
+    assert left == ["a.txt", "b.txt", "c.txt"], left          # (no temporary copy)
+    assert (ssh_server.root / "up" / "a.txt").read_text() == "ours a.txt"
 
 
 # ------------------------------------------------- downloads

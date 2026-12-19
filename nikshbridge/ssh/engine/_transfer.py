@@ -640,10 +640,20 @@ def _rename_unsupported(exc) -> bool:
 
 
 _CANNOT_REPLACE = "it cannot be replaced (in use, or a mount point)"
+# a new file whose name was last seen free this long ago (the folder's listing,
+# or the look before its upload, and the upload itself) looks again whether a file
+# came there meanwhile before it is renamed there; sooner it is not asked (a
+# request more for every small file)
+_LOOK_AFTER_S = 1.0
+
+
+def _came_meanwhile(dst: str) -> IOError:
+    return IOError(errno.EEXIST, f"{dst} was not written: a file came there during the "
+                                 f"upload, and it is left as it is")
 
 
 def rename_over(sftp, tmp: str, dst: str, existed: bool = True, *,
-                aside: Optional[str] = None) -> None:
+                aside: Optional[str] = None, look: bool = False) -> None:
     """Move the finished *tmp* to *dst*. posix-rename replaces in one step. A
     server without it (whose plain rename never replaces) gets the old file
     moved aside (to *aside*, default ``.<name>.0.shellcentral-old``) first and put
@@ -654,7 +664,14 @@ def rename_over(sftp, tmp: str, dst: str, existed: bool = True, *,
     for another reason than not knowing posix-rename: a bind-mounted
     /etc/resolv.conf (EBUSY), a Windows file held open without delete sharing
     — is left untouched and :class:`_InPlace` raised (an IOError), so the
-    caller writes it in place, as 2.0 did."""
+    caller writes it in place, as 2.0 did.
+
+    Not *existed* and *look*: a file that came to *dst* while *tmp* was written
+    is left as it is and EEXIST raised. posix-rename stays the rename (a program
+    that watches the folder sees the file moved in, as before); a file coming in
+    the one round trip between the look and the rename would still be replaced."""
+    if not existed and look and _lstat_or_none(sftp, dst) is not None:
+        raise _came_meanwhile(dst)
     if not _flag(_NO_POSIX_RENAME, sftp):
         try:
             sftp.posix_rename(tmp, dst)
@@ -750,8 +767,9 @@ def _size_or_zero(sftp, path: str) -> int:
         return 0
 
 
-def _create(sftp, fl, size, path, callback, mode) -> None:
-    """Nothing at *path*: write a temporary file and rename it into place;
+def _create(sftp, fl, size, path, callback, mode, known_at=None) -> None:
+    """Nothing at *path* (seen at ``time.monotonic()`` *known_at*; None: not
+    known when): write a temporary file and rename it into place;
     :class:`_NoRename` where the folder does not let us (nothing is left then)."""
     try:
         fh, tmp, _slot = _open_temp(sftp, path)
@@ -773,12 +791,15 @@ def _create(sftp, fl, size, path, callback, mode) -> None:
         if perm is not None:
             _late_mode(sftp, tmp, perm, _early_mode(perm))
         try:
-            rename_over(sftp, tmp, path, existed=False)
+            rename_over(sftp, tmp, path, existed=False,
+                        look=known_at is None or time.monotonic() - known_at >= _LOOK_AFTER_S)
         except socket.timeout:
             raise
         except IOError as exc:
-            if _lstat_or_none(sftp, path) is not None:
-                raise                    # somebody else's file came there meanwhile
+            if exc.errno == errno.EEXIST:
+                raise
+            if _lstat_or_none(sftp, path) is not None:   # (a plain rename never replaces)
+                raise _came_meanwhile(path) from None
             raise _NoRename(f"files cannot be renamed in this folder: {exc}") from None
     except BaseException as exc:
         if not isinstance(exc, socket.timeout):
@@ -902,7 +923,7 @@ def _write_direct(sftp, fl, size, path, callback, mode=None, new=True) -> None:
 
 def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
                existing=UNKNOWN, mode=None, in_place=True,
-               hard_links_in_place=True) -> str:
+               hard_links_in_place=True, known_at: Optional[float] = None) -> str:
     """Write the seekable *fl* (*size* bytes) to *remote* by the policy above.
 
     *existing* is what is at *remote* when the caller knows it — a listing entry
@@ -915,9 +936,13 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
     would empty before it is read — :class:`NotInPlace` is raised instead of
     writing in place when *in_place* is False (it is the same file), or
     *hard_links_in_place* is False and the file has other hard links (one of
-    them may be the source)."""
+    them may be the source). *known_at*: the ``time.monotonic()`` of the listing
+    *existing* came from (None: not known when); a new file whose name was seen
+    free a second or more before it is renamed there looks again first, and a
+    file that came there meanwhile is left as it is (EEXIST)."""
     if existing is UNKNOWN or (existing is not None and file_type(
             getattr(existing, "st_mode", None)) == _S_IFLNK):
+        known_at = time.monotonic()
         remote, existing = resolve(sftp, remote)
     folder = posixpath.dirname(remote)
     if existing is None:
@@ -925,7 +950,7 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
         if not why:
             start = fl.tell()
             try:
-                _create(sftp, fl, size, remote, callback, mode)
+                _create(sftp, fl, size, remote, callback, mode, known_at)
                 return ""
             except _NoRename as fallback:
                 why = str(fallback)
@@ -971,19 +996,20 @@ def put_stream(sftp, fl, size: int, remote: str, *, callback=None,
 
 
 def put_file(sftp, local: str, remote: str, *, callback=None, existing=UNKNOWN,
-             mode=None) -> str:
+             mode=None, known_at: Optional[float] = None) -> str:
     """Upload the local file *local* to *remote* (see :func:`put_stream`)."""
     local = long_path(local)
     size = os.stat(local).st_size
     with open(local, "rb") as fl:
         return put_stream(sftp, fl, size, remote, callback=callback,
-                          existing=existing, mode=mode)
+                          existing=existing, mode=mode, known_at=known_at)
 
 
-def put_data(sftp, data: bytes, remote: str, *, existing=UNKNOWN, mode=None) -> str:
+def put_data(sftp, data: bytes, remote: str, *, existing=UNKNOWN, mode=None,
+             known_at: Optional[float] = None) -> str:
     """Write *data* as *remote* (see :func:`put_stream`)."""
     return put_stream(sftp, io.BytesIO(data), len(data), remote, existing=existing,
-                      mode=mode)
+                      mode=mode, known_at=known_at)
 
 
 # --------------------------------------------------------------------------- #

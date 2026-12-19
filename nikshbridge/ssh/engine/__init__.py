@@ -23,7 +23,7 @@ so anything Paramiko can do is possible.
 
 from __future__ import annotations
 
-__version__ = "1.5.1"
+__version__ = "1.5.2"
 
 # Light modules stay eager â€” they're cheap to import (no paramiko/pywinrm/pyserial).
 from .config import SSHConfig, FTPConfig
