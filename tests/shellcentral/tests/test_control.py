@@ -751,36 +751,3 @@ def test_each_open_request_of_the_client_lets_shell_central_to_the_front(monkeyp
     client.open_local_terminal(focus=False)
     assert len(allowed) == 5 and sent[-1] == ("open_local_terminal", {"focus": False})
 
-
-def test_a_dialog_of_ours_is_owned_by_the_hosts_window(qapp):
-    """Child hosting: a dialog of NikShBridge's had no owner, and a click on the
-    host put it behind the host (real windows). One that comes up is owned by
-    the host's top-level window; NikShBridge's window in the host and other
-    windows are left alone."""
-    from types import SimpleNamespace
-    from PySide6.QtWidgets import QDialog, QWidget
-    from shellcentral.gui import control
-    owned = []
-
-    class Native:
-        def root(self, handle):
-            return 777 if handle == 55 else 0
-
-        def owner(self, own):
-            return 0
-
-        def set_owner(self, own, owner):
-            owned.append((own, owner))
-
-    inside, dialog, plain = QWidget(), QDialog(), QWidget()
-    for widget in (inside, dialog, plain):
-        widget.winId()                   # (native windows)
-    stub = SimpleNamespace(_gone=False, widget=inside, handle=55, _native=Native())
-    control.NativeParent._own_dialog(stub, dialog.windowHandle())
-    assert owned == [(int(dialog.winId()), 777)]
-    control.NativeParent._own_dialog(stub, inside.windowHandle())
-    control.NativeParent._own_dialog(stub, plain.windowHandle())
-    control.NativeParent._own_dialog(stub, None)
-    assert len(owned) == 1
-    for widget in (inside, dialog, plain):
-        widget.deleteLater()

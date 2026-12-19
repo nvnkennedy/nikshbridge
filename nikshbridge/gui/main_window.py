@@ -2454,6 +2454,8 @@ class MainWindow(QMainWindow):
     def open_shell(self, label, as_admin=False):
         """*label* (localshell.available_shells) in a tab, or *as_admin* in a window of its own with administrator rights: Windows asks
         the user first."""
+        if getattr(self, "_is_shut", False):
+            return None
         if not as_admin:
             return self.open_local_terminal(shell=label)
         from . import localshell
@@ -2482,6 +2484,8 @@ class MainWindow(QMainWindow):
 
     def open_local_terminal(self, *_, device=None, shell=""):
         """A shell on THIS machine in its own tab (PowerShell / cmd, or $SHELL). *device*: the one its adb commands are for."""
+        if getattr(self, "_is_shut", False):
+            return None                  # (asked before the window was shut down: it opens nothing)
         from .local_terminal import LocalTerminalWidget
         panel = LocalTerminalWidget(session={"name": "", "type": "local", "for_device": device, "shell": shell})
         panel.shell_changed.connect(lambda label, page=panel: self._shell_changed(page, label))
@@ -2559,6 +2563,8 @@ class MainWindow(QMainWindow):
     def open_session_config(self, s, pw="", jpw=""):
         """Open a session from its description, saved or not. Returns its page, or
         None when the user chose not to take over a serial port already open."""
+        if getattr(self, "_is_shut", False):
+            return None
         name = s.get("name")
         # lazy import (loads paramiko on first connect, not at window startup)
         kind = s.get("type")
@@ -3207,7 +3213,9 @@ class MainWindow(QMainWindow):
 
     def shut_down(self):
         """Close every session and stop all background work: no questions, no
-        waiting, and the application keeps running. Safe to call twice."""
+        waiting, and the application keeps running. Safe to call twice. What was
+        asked before and comes after (a click queued for later) opens nothing."""
+        self._is_shut = True
         pauser = getattr(self, "_adb_pause", None)
         if pauser is not None:
             pauser.close()               # (the gate opens: nothing stays paused after the window)

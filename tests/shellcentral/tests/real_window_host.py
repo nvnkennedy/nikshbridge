@@ -302,6 +302,10 @@ def main(hosting, hold):
         type_text("\n", mine)
         pump(0.4)
     out["enter_opens"] = len(opened)
+    for extra in opened:                 # (the checks below work in the first session)
+        client.close_session(extra)
+    client.activate(session)
+    pump(0.8)
 
     # a dialog of NikShBridge's stays in front when the host's window is clicked
     before = set(top_windows_of(pid))
@@ -316,6 +320,8 @@ def main(hosting, hold):
         pump(0.6)
         out["dialog_in_front_after_host_click"] = pid_of(u.WindowFromPoint(w.POINT(*middle))) == pid
         out["dialog_owner_root"] = u.GetAncestor(u.GetWindow(dlg, 4), 2) == root
+        out["dialog_raw"] = {"dlg": dlg, "owner": u.GetWindow(dlg, 4), "root": root, "own": own,
+                             "front": u.GetForegroundWindow()}
         u.PostMessageW(dlg, 0x0010, 0, 0)                      # WM_CLOSE
         until(lambda: not u.IsWindowVisible(dlg), 5)
     else:

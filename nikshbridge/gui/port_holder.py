@@ -326,10 +326,13 @@ class _Win:
         u.GetWindow.restype = w.HWND
 
         def look(handle, _param):
-            owner = w.DWORD()
-            u.GetWindowThreadProcessId(handle, ct.byref(owner))
-            if owner.value == pid and u.IsWindowVisible(handle) and not u.GetWindow(handle, 4):
-                asked.append(handle)
+            process = w.DWORD()
+            u.GetWindowThreadProcessId(handle, ct.byref(process))
+            if process.value == pid and u.IsWindowVisible(handle):
+                owner = u.GetWindow(handle, 4)                      # GW_OWNER
+                # a main window: no owner, or one never shown (Tk's, for one)
+                if not owner or not u.IsWindowVisible(owner):
+                    asked.append(handle)
             return True
         u.EnumWindows(each(look), 0)
         for handle in asked:

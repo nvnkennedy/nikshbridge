@@ -41,10 +41,12 @@ def test_a_port_is_found_in_the_serial_port_map():
 def test_the_program_that_has_a_device_open_is_found():
     """A program of ours holds a character device open (NUL stands in for a COM
     port, which a test cannot rely on): it is found and named."""
+    # (the interpreter itself: a venv's python.exe is a launcher that starts it as a
+    # process of its own, and the device would be open in that one)
     child = subprocess.Popen(
-        [sys.executable, "-c", "import sys, time; f = open('NUL', 'w'); "
-         "print('ready', flush=True); time.sleep(60)"],
-        stdout=subprocess.PIPE, text=True)
+        [getattr(sys, "_base_executable", sys.executable), "-c",
+         "import sys, time; f = open('NUL', 'w'); print('ready', flush=True); time.sleep(60)"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         assert child.stdout.readline().strip() == "ready"
         assert child.pid in port_holder.holders_of("\\Device\\Null")

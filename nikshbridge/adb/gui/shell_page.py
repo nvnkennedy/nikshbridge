@@ -166,6 +166,8 @@ class ShellPage(QWidget):
         self._lost_at = None         # when the connection went (R5-D: its rule is written once)
         self._lost_states = []       # the states told under that rule, each once
         self._was_open = False       # a shell was open here once (else nothing was lost: it waits)
+        self._nowhere_said = False   # what is typed while there is no shell: said once per loss
+        self._shut = False           # closed, and nothing brings it back by itself (the red rule)
         self._closed = False
         self._typed = ("", 0.0)      # the line the last Enter was pressed on, and when
         self._refused_at = 0.0
@@ -286,6 +288,7 @@ class ShellPage(QWidget):
             return
         self.shell = shell
         self._was_open = True
+        self._nowhere_said = self._shut = False
         self._back()                     # (after a loss: the green rule, with the time away)
         gate = self._log_gate
         self.writer = Writer(shell.write, name="adb-shell-input", chunk=1024,
@@ -379,6 +382,7 @@ class ShellPage(QWidget):
     def _closed_rule(self, what: str, why: str = "") -> None:
         """The shell closed and nothing brings it back by itself: a red rule with the time and Shift+R, the reason under it.
         Never open here yet: it says "not connected", and Shift+R tries again."""
+        self._shut = True
         if self._lost_at is None:
             self._lost_at, self._lost_states = time.time(), []
         if self._was_open:
@@ -433,7 +437,7 @@ class ShellPage(QWidget):
 
     def pause(self, why: str) -> None:
         """No shell until :meth:`reconnect`: the device, or adb, restarts."""
-        self._paused = why
+        self._paused, self._shut = why, False
         self._end_shell()
         if self._wanted:
             self._lost("" if why == _AWAY else why)
@@ -473,6 +477,10 @@ class ShellPage(QWidget):
         if writer is None or shell is None:
             if self._opening is not None and not self._paused:
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]        # (goes to the shell with its first prompt)
+            elif not self._nowhere_said and not self._closed:
+                self._nowhere_said = True          # (once per loss: a new shell says it again)
+                why = "the shell is closed" if self._shut or not self._paused else "it waits for the device"
+                self.log.emit(f"[WARNING] adb shell: what is typed goes nowhere - {why}; Shift+R reconnects")
             return
         if b"\r" in data or b"\n" in data or b"\x04" in data:
             text = self._line_head() + data.decode("utf-8", "replace")

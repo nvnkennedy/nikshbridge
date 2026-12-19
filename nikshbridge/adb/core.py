@@ -3130,6 +3130,8 @@ class ADBHandler:
                 timeout=20,
             )
             if not self._output_failed(r):
+                if len(getattr(self, "_youtube_pages", ())) > 1:
+                    self._youtube_in_front()
                 return True
             # VIEW failed — try launching the matching app directly
             try:
@@ -3147,6 +3149,19 @@ class ADBHandler:
         return self._guard("open_url", _do, safe=safe)
 
     _COMPONENT_RE = re.compile(r"^\s*([A-Za-z][\w.]*)/([\w.$]+)\s*$", re.M)
+
+    def _youtube_in_front(self) -> None:
+        """YouTube went to a browser: of the apps that open any link, only the
+        one that came to the front has it (its media keys are YouTube's own).
+        Asked a few times while it comes up; untold, all of them stay."""
+        for _ in range(3):
+            said = self._run(["shell", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"],
+                             timeout=10, check=False).stdout or ""
+            found = mediakeys._FRONT_RE.search(said)
+            if found and found.group(1) in self._youtube_pages:
+                self._youtube_pages = frozenset({found.group(1)})
+                return
+            time.sleep(0.4)
 
     def _open_in_its_own(self, target: str, hint: str) -> bool:
         """Open *target* in the app made for it, or its web app; False when the

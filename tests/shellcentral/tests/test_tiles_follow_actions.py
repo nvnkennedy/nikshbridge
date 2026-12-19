@@ -44,6 +44,7 @@ def test_the_sessions_panels_shell_rows_follow_their_actions(win):
     label = panel.shells[0][0]
     asked = []
     panel.open_shell.connect(lambda name, admin: asked.append(name))
+    win.open_shell = lambda *a, **k: None    # (no real shell: it outlived the test)
 
     def row():
         lst = panel.session_list
@@ -58,3 +59,14 @@ def test_the_sessions_panels_shell_rows_follow_their_actions(win):
     panel._shell_last = ("", False, 0.0)
     panel.shell_asked(label, False)
     assert asked == [label]
+
+
+def test_a_shut_down_window_opens_nothing_asked_before(win):
+    """A click queued just before the window shut down (a host closing it) opened
+    a shell after it: nothing closed that shell, and its reader thread outlived
+    the program (Qt ended the process with 0xC0000409 on the way out)."""
+    win.shut_down()
+    assert win.open_shell("anything") is None
+    assert win.open_local_terminal() is None
+    assert win.open_session_config({"name": "x", "type": "ssh", "host": "h"}) is None
+    assert not win._all_sessions()

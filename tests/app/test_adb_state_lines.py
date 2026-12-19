@@ -54,3 +54,15 @@ def test_a_session_that_never_connected_says_not_connected(qapp, opened, device,
     page.give_up("connect failed: no device")
     wait(qapp, lambda: _count(tab, rf"^──── not connected {_TIME} · Shift\+R tries again ─+$") == 1, f"{_lines(tab)[-6:]}")
     assert not any("shell closed" in line for line in _lines(tab))
+
+
+def test_typing_into_a_closed_shell_is_said_once_in_the_log(qapp, opened):  # noqa: F811
+    """(ADB Central 4e3638a) What is typed while the shell is closed or waits for the device goes nowhere: the log says so once per loss."""
+    tab = opened().ready()
+    page = tab.page.shell.pages[0]
+    page.away()
+    tab.page.term._send(b"ls\r")
+    tab.page.term._send(b"pwd\r")
+    wait(qapp, lambda: any("what is typed goes nowhere" in line for line in tab.lines), f"{tab.lines[-5:]}")
+    assert sum("what is typed goes nowhere" in line for line in tab.lines) == 1
+    assert any("waits for the device" in line for line in tab.lines if "goes nowhere" in line)

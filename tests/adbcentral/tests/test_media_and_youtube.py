@@ -299,3 +299,27 @@ def test_the_youtube_app_itself_is_not_marked_for_youtubes_letters(fake_adb):
     device = make()
     assert device.open_url("youtube") is True
     assert not device._youtube_pages  # (an app has media controls: its own keys are the media keys)
+
+
+def test_only_the_browser_youtube_opened_in_is_marked(fake_adb):
+    """Every app that opens web links counted as YouTube (second reader, 19.12.)."""
+    from test_engine_cli_features import handler as make
+
+    links = [f"  {BROWSER}/.Main", "  com.other.browser/.Main"]
+    fake_adb.add("@@B", stdout="\n".join([*links, "@@B", *links, "@@L", *links, "@@E"]))
+    fake_adb.add("am start", stdout="Starting: Intent { }")
+    fake_adb.add("dumpsys window", stdout=f"  mCurrentFocus=Window{{1f2 u0 {BROWSER}/{BROWSER}.Main}}\n")
+    device = make()
+    assert device.open_url("youtube") is True
+    assert device._youtube_pages == frozenset({BROWSER})
+
+
+def test_when_the_front_app_is_not_told_every_browser_stays_marked(fake_adb):
+    from test_engine_cli_features import handler as make
+
+    links = [f"  {BROWSER}/.Main", "  com.other.browser/.Main"]
+    fake_adb.add("@@B", stdout="\n".join([*links, "@@B", *links, "@@L", *links, "@@E"]))
+    fake_adb.add("am start", stdout="Starting: Intent { }")
+    device = make()
+    assert device.open_url("youtube") is True
+    assert device._youtube_pages == frozenset({BROWSER, "com.other.browser"})
