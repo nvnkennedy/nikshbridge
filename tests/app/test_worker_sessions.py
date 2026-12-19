@@ -219,3 +219,8 @@ def test_a_shell_that_is_late_is_tried_again_and_a_no_is_taken(gui, ssh_session,
         assert said == ([True] if answer is booting else ["failed"]) and (len(tries) > 2) is (answer is booting), tries
         widget.close_session()
         widget.deleteLater()
+        # (one made-up server answers every connection: what the first widget still does while it goes - a retry, a channel of a
+        #  link that closes - must not be counted for the second; CI Linux 19.12. counted three for the "no", cause NOT PROVEN)
+        from nikshbridge.gui import qtutil
+        qtutil.wait_for_teardowns(10)
+        gui(lambda: False, 0.5)
