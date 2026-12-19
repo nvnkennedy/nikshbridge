@@ -886,9 +886,15 @@ class Vt100Terminal(QWidget):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
+        self._keys_here = set()                  # (a key held down from elsewhere does not repeat in here)
         self._blink_on = True
         self._restart_blink()
         self.update()                            # solid cursor
+
+    def keyReleaseEvent(self, event):  # noqa: N802 - Qt API
+        if not event.isAutoRepeat():
+            self.__dict__.setdefault("_keys_here", set()).discard(event.key())
+        super().keyReleaseEvent(event)
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
@@ -1161,6 +1167,12 @@ class Vt100Terminal(QWidget):
         key, mods = event.key(), event.modifiers()
         if key in _MODIFIER_KEYS:
             return                       # a bare Ctrl/Shift must not scroll or send
+        # (second reader, 19.12.) Enter held down on a row of the Sessions list opens a session and the keyboard comes here: the
+        # repeats of a key pressed before this terminal had the keyboard are not typed (into a serial port they stop U-Boot's countdown)
+        here = self.__dict__.setdefault("_keys_here", set())
+        if event.isAutoRepeat() and key not in here:
+            return
+        here.add(key)
         ctrl = bool(mods & Qt.ControlModifier)
         shift = bool(mods & Qt.ShiftModifier)
         if key == Qt.Key_F4 and mods & Qt.AltModifier:
