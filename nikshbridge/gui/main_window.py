@@ -143,6 +143,27 @@ def _ask(box, close) -> bool:
     return box.clickedButton() is close
 
 
+class _SessionsPopup(QWidget):
+    """The Sessions panel over the page in a narrow window (M3): a popup, so it is a window of its own above a running
+    screen, Windows draws its shadow, and a click elsewhere or Esc closes it."""
+    folded = Signal()
+
+    def __init__(self, window):
+        super().__init__(window, Qt.Popup)
+        self.setObjectName("sessionsPopup")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+    def take(self, panel) -> None:
+        if panel.parentWidget() is not self:
+            self.layout().addWidget(panel)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.folded.emit()
+
+
 @dataclass(frozen=True)
 class WindowOptions:
     """How a :class:`MainWindow` is hosted. The defaults are the desktop app.
@@ -1481,15 +1502,64 @@ class MainWindow(QMainWindow):
         if self._sidebar_by_host:
             self._sync_sidebar()
             return
+        pop = getattr(self, "_sessions_pop", None)
         if show is None:
-            show = not self.sidebar_shown()
+            show = not (self.sidebar_shown() or (pop is not None and pop.isVisible()))
         show = bool(show)
+        if show and self._narrow():
+            self._sessions_over_page()   # (too narrow for both side by side: over the page; nothing is remembered)
+            return
+        if not show and pop is not None and pop.isVisible():
+            pop.hide()
+            return
         panel = self._sessions_panel
         changed = show == panel.isHidden()
         self.show_sessions(show)
         if changed:
             from . import settings as _s
             _s.save({"sessions_shown": show})
+
+    def _narrow(self) -> bool:
+        """Too narrow for the Sessions panel and the page side by side: the window is narrower than the handle, the
+        panel's least width and the width the page asks for (its size hint: its least, 243 px, would squeeze a terminal
+        to a strip) together. Measured, no fixed number: about 736 px with the start page."""
+        handle = getattr(self, "_sessions_handle", None)
+        page = self.centralWidget()
+        least_page = max(page.minimumSizeHint().width(), page.sizeHint().width()) if page is not None else 0
+        need = (handle.width() if handle is not None else 0) + self._sessions_panel.minimumWidth() + max(least_page, 1)
+        return self.width() < need
+
+    def _sessions_over_page(self) -> None:
+        """M3: the panel over the page, in a popup beside the handle (a window of its own: above a running screen,
+        with Windows' shadow); picking a session, a click elsewhere or Esc folds it. The page does not move."""
+        from PySide6.QtCore import QPoint
+        pop = getattr(self, "_sessions_pop", None)
+        if pop is None:
+            pop = self._sessions_pop = _SessionsPopup(self)
+            pop.folded.connect(self._sessions_folded)
+        panel, handle, dock = self._sessions_panel, self._sessions_handle, self._sidebar_dock
+        pop.take(panel)
+        panel.show()
+        top_left = handle.mapToGlobal(QPoint(handle.width(), 0))
+        width = max(panel.minimumWidth(), panel.sizeHint().width())
+        pop.setGeometry(top_left.x(), dock.mapToGlobal(QPoint(0, 0)).y(), width, dock.height())
+        pop.show()
+        pop.raise_()
+        self.session_list.setFocus()
+
+    def _sessions_folded(self) -> None:
+        """The popup closed: the panel goes back beside the handle, folded; the keyboard back to the page."""
+        panel = self._sessions_panel
+        drawer = self._sessions_handle.parentWidget()
+        panel.hide()
+        drawer.layout().insertWidget(0, panel)
+        self._sync_sidebar()
+        self._keyboard_to_page()
+
+    def _fold_sessions_pop(self) -> None:
+        pop = getattr(self, "_sessions_pop", None)
+        if pop is not None and pop.isVisible():
+            pop.hide()
 
     def show_sessions(self, show) -> None:
         """Show or hide the panel without remembering it (a setting a host
@@ -1565,6 +1635,7 @@ class MainWindow(QMainWindow):
 
     def _on_session_activated(self, item):
         from .sessions_panel import ROLE_KIND, ROLE_PINNED
+        qtutil.single_shot(0, self, self._fold_sessions_pop)      # (over the page: picking a session folds it)
         try:
             kind = item.data(ROLE_KIND) if item is not None else None
         except RuntimeError:             # the row is gone: the list was rebuilt
@@ -1676,6 +1747,25 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         if self.embedded:                # (the desktop window's room is its screen)
             self._room_may_have_changed()
+        if hasattr(self, "_sessions_panel"):
+            self._follow_width()
+
+    def _follow_width(self) -> None:
+        """M3: made narrow, the panel beside the page folds to its handle (still wanted: wide again, it comes back);
+        the popup over the page folds when the window gets wide."""
+        if getattr(self, "_sidebar_by_host", False):
+            return
+        from . import settings as _s
+        narrow, panel = self._narrow(), self._sessions_panel
+        pop = getattr(self, "_sessions_pop", None)
+        over_page = pop is not None and pop.isVisible()
+        if narrow and not over_page and not panel.isHidden():
+            self.show_sessions(False)    # (not remembered: the setting still says shown)
+        elif not narrow:
+            if over_page:
+                pop.hide()
+            if panel.isHidden() and _s.get("sessions_shown") and not over_page:
+                self.show_sessions(True)
 
     def _host_session_widget(self, w, title, make_current=True, name=None, icon=None,
                              tone="accent"):
