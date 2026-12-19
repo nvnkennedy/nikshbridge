@@ -284,6 +284,9 @@ def main(argv=None):
             pass
     app = QApplication([sys.argv[0]] + list(args.qt_args))
     app.setApplicationName("NikShBridge")
+    from . import one_window
+    if one_window.already_running():     # (one window: the open one comes forward, this start ends)
+        return 0
     from . import gc_guard
     gc_guard.install()                   # (no Qt object destroyed on a worker)
     # apply the saved theme + its matching app/taskbar icon (dark = original
@@ -307,6 +310,7 @@ def main(argv=None):
 
     global _window
     _window = MainWindow()
+    _window._first_window = one_window.FirstWindow(_window)      # (a second start asks it to come forward)
     _window._follows_devices = _window._remembers_pins = True
     if settings_mod.get("parts") is not None:
         _window._follow_parts()
