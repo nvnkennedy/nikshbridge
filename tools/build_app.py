@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from nikshbridge import __version__  # noqa: E402
 
 # parts of Qt and Python that nothing here uses
-LEAVE_OUT = ["tkinter", "unittest", "pydoc_data", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtOpenGL", "PySide6.QtTest", "pytest",
+LEAVE_OUT = ["tkinter", "unittest", "pydoc_data", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtOpenGL", "PySide6.QtTest", "pytest",
              "numpy", "PIL", "setuptools", "pip"]
 
 
