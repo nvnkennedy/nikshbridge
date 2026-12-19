@@ -1529,6 +1529,7 @@ class SerialSessionWidget(StripPage):
                 done()
             return
         self._released = True
+        self._early, self._never_open = b"", False      # (second reader: nothing typed meanwhile is sent when it opens again)
         dev = self.session.get("device", "the port")
         qtutil.park_thread(self._ct, orphan={"ok": lambda h, *_: _close_handler(h)})
         reader, self.reader = self.reader, None

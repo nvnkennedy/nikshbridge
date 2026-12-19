@@ -243,7 +243,7 @@ class AdbPause(QObject):
         self._watch_was_on = bool(watch is not None and watch.running())
         if self._watch_was_on:
             watch.stop()
-        adbproc.pause(reason or "a host program pauses the ADB part", wait=0.0)
+        adbproc.pause(reason or "a host program pauses the ADB part", wait=0.0, seconds=float(self.timeout_s) + 60.0)
         self._log("[INFO] Pausing the ADB part" + (f" ({reason})" if reason else "") + ": adb and scrcpy are let go")
         folders, cancelled = tool_folders(), self._cancelled
         run_job(self._jobs, lambda: stop_all(folders, cancelled),

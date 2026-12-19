@@ -297,14 +297,17 @@ def check_paused() -> None:
         raise AdbPaused(why)
 
 
-def pause(reason: str = "", wait: float = 5.0) -> bool:
+def pause(reason: str = "", wait: float = 5.0, seconds: float = 3600.0) -> bool:
     """From now on no adb and no scrcpy starts from this process (a host
     program replaces their files): every start raises :class:`AdbPaused`.
     Starts already on their way get *wait* seconds to be on record; False
     when one of them has not finished by then.  What runs already is
-    :func:`end_clients`' business."""
+    :func:`end_clients`' business. The other NikShBridges of the account are told (a "pause" note for *seconds*, see
+    :mod:`nikshbridge.adb.neighbours`): none of them starts adb's server again meanwhile."""
+    from . import neighbours
     with _Gate.cond:
         _Gate.reason = str(reason or "")
+    neighbours.say("pause", "paused", str(reason or ""), seconds)
     return wait_started(wait)
 
 
@@ -323,8 +326,10 @@ def wait_started(wait: float) -> bool:
 
 def resume() -> None:
     """adb and scrcpy may start again.  Twice is fine."""
+    from . import neighbours
     with _Gate.cond:
         _Gate.reason = None
+    neighbours.unsay("pause")
 
 
 @contextmanager
