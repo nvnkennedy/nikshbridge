@@ -273,3 +273,51 @@ import os; os._exit(0)
 """
     done = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, NIKSHBRIDGE_HOME=str(tmp_path)), capture_output=True, text=True, timeout=120)
     assert "alive" in done.stdout, done.stderr[-800:]
+
+
+def test_a_twin_device_session_has_a_title_of_its_own_and_its_work_is_told(widget, device, gui, monkeypatch):
+    """A host's findings in Shell Central 1.5.2 (points 1 and 3), for NikShBridge's own ADB rows: a second session of one device has a
+    title of its own; work starting and ending on the device (a recording) is told as session_busy, once each, not while it runs."""
+    import io
+    import json
+
+    from fakedevice import SERIAL
+
+    from nikshbridge.adb.gui import busy
+    from nikshbridge.gui.control import ControlBridge
+    out = io.BytesIO()
+    bridge = ControlBridge(widget, out)
+
+    def lines():
+        return [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+
+    def events(name):
+        return [line for line in lines() if line.get("event") == name]
+
+    def ask(cmd, **args):
+        ask.n += 1
+        bridge._on_line(json.dumps({"id": ask.n, "cmd": cmd, "args": args}).encode())
+        assert gui(lambda: any(line.get("id") == ask.n for line in lines()))
+        return next(line for line in lines() if line.get("id") == ask.n)
+    ask.n = 0
+    work = []
+    monkeypatch.setattr(busy, "current", lambda: list(work))
+    first = ask("open_device", serial=SERIAL, name="Head unit")["result"]["session"]
+    assert gui(lambda: events("session_opened"), 30)
+    second = ask("open_device", serial=SERIAL, name="Head unit", twin=True)["result"]["session"]
+    assert gui(lambda: len(events("session_opened")) == 2, 30)
+    titles = {e["session"]: e["title"] for e in events("session_opened")}
+    assert (titles[first], titles[second]) == ("Head unit", "Head unit (2)")
+    rows = {r["session"]: r for r in ask("sessions")["result"]}
+    assert (rows[first]["title"], rows[second]["title"]) == ("Head unit", "Head unit (2)")
+    assert rows[first]["name"] == rows[second]["name"] == "Head unit"           # (as before)
+    work.append({"kind": "recording", "serial": SERIAL, "since": 0, "detail": "screen"})
+    assert gui(lambda: len(events("session_busy")) == 2, 5)
+    assert {e["session"]: e["busy"] for e in events("session_busy")} == {
+        first: ["Head unit, a recording runs"], second: ["Head unit (2), a recording runs"]}
+    gui(lambda: False, 1.5)                  # (three more looks: nothing new to tell)
+    assert len(events("session_busy")) == 2
+    work.clear()
+    assert gui(lambda: len(events("session_busy")) == 4, 5)
+    assert [e["busy"] for e in events("session_busy")[2:]] == [[], []]
+    bridge.finish(0)

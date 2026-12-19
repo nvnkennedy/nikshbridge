@@ -63,7 +63,7 @@ def test_a_hosts_rows_carry_what_it_connects_to(window, monkeypatch):
             self.session = {"name": "COM13", "type": "serial", "device": "COM13", "baud": 115200}
     ssh, serial = _Ssh(), _Serial()
     monkeypatch.setattr(window, "_all_sessions", lambda: [ssh, serial])
-    bridge = type("Bridge", (), {})()
+    bridge = type("Bridge", (), {"_row": control.ControlBridge._row})()
     bridge.widget = type("Widget", (), {"main_window": window})()
     for page, kind in ((ssh, "ssh"), (serial, "serial")):
         session = type("S", (), {"widget": page, "name": page.session["name"], "kind": kind, "state": "connected", "serial": None})()
