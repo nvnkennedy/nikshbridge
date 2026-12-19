@@ -213,9 +213,13 @@ class AdbSession(Device, StripPage):
         if (session or {}).get("first_page") == PAGES["controls"]:
             self.inner.setCurrentIndex(self._index_of(PAGES["controls"]))
         self.inner.currentChanged.connect(self._on_inner_tab)
-        # the tab's key while something can be reconnected; a terminal has it by itself
+        # the session's key while something can be reconnected, whatever has the
+        # keyboard (the session list, a button, the screen); a text box and a
+        # terminal whose shell is open take it as a letter. (Only a session on
+        # screen has it; of several in cells, the active one.)
         self._key = QShortcut(QKeySequence("Shift+R"), self, activated=self._manual_reconnect,
-                              context=Qt.WidgetWithChildrenShortcut)
+                              context=Qt.WindowShortcut)
+        self._key.activatedAmbiguously.connect(self._reconnect_key_if_active)
         self._key.setEnabled(False)
         self.page_bar.set_reconnect_state(False, False)
         devices.join(self)
@@ -281,9 +285,10 @@ class AdbSession(Device, StripPage):
 
     def _show_reconnect(self, on: bool) -> None:
         self._needs_reconnect = bool(on)
-        self._key.setEnabled(self._needs_reconnect)
+        asking = self._reconnecting and not self._session_closed       # (a wait: Reconnect asks at once)
+        self._key.setEnabled(self._needs_reconnect or asking)
         # (its button is there when there is something to reconnect; the window's menu asks whether it is enabled)
-        self.page_bar.set_reconnect_state(self._needs_reconnect, not self._busy())
+        self.page_bar.set_reconnect_state(self._needs_reconnect, asking or not self._busy())
 
     def _busy(self) -> bool:
         return (self._session_closed or self._reconnecting or self._adbd_busy or self._adb_restart_in_progress
@@ -335,7 +340,11 @@ class AdbSession(Device, StripPage):
         self.failed.emit(f"{self.session.get('name')}: {message}")
 
     def _manual_reconnect(self) -> None:
-        """Reconnect in the strip and the menus, Shift+R at a closed terminal: the device where it is away, else the shell."""
+        """Reconnect in the strip and the menus, Shift+R at a closed terminal: the device where it is away, else the shell.
+        While the session waits for the device, it asks the device at once."""
+        if self._reconnecting and not self._session_closed:
+            self.reconnect_device()
+            return
         if self._busy():
             return
         if self._needs_reconnect:
@@ -348,6 +357,12 @@ class AdbSession(Device, StripPage):
             self.reconnect_device()
         elif not self.shell.reconnect():
             self.term_page.restart()
+
+    def _reconnect_key_if_active(self) -> None:
+        """Shift+R with several sessions on screen (cells): the active one's."""
+        current = getattr(self.window(), "_current_session_widget", None)
+        if not callable(current) or current() is self:
+            self._manual_reconnect()
 
     def _open_pages(self) -> None:
         """The device has answered: the pages can be built."""

@@ -414,8 +414,18 @@ def _state_if_served(handler):
 
 
 class _ReconnectThread(QThread):
-    """Wait for a device to become fully shell-ready after a transport reset."""
+    """Wait for a device to become fully shell-ready after a transport reset.
+
+    The wait has no end while it is wanted (cancel() ends it): after *timeout*
+    seconds it says so once (``long``) and goes on, a little slower.  A network
+    device is asked with a plain TCP connection first: ``adb connect`` to one
+    that is off holds on for 20 seconds, and misses the moment it is back."""
     done = Signal(bool)
+    long = Signal()
+
+    PROBE_S = 1.0  # for a device in the network to take a connection
+    CONNECT_S = 8.0  # for adb's own, once it does
+    SLOWER = ((60.0, 2.0), (300.0, 5.0))  # after so many seconds: at least so far apart
 
     def __init__(self, handler, timeout=180, *, initial_delay=3.0, poll_interval=2.0):
         import threading
@@ -426,6 +436,7 @@ class _ReconnectThread(QThread):
         self.initial_delay = initial_delay
         self.poll_interval = poll_interval
         self._cancelled = threading.Event()
+        self._wake = threading.Event()  # set by cancel() and try_now()
         self._deadline = None  # set once the polling starts
         # Says whether the adb server runs, where the main window starts it
         # again should it die: a poll here would start one of adb's own.
@@ -439,40 +450,91 @@ class _ReconnectThread(QThread):
         its wait this way, and its next poll would have made adb start a
         server of its own."""
         self._cancelled.set()
+        self._wake.set()
+
+    def try_now(self):
+        """Ask the device at once, not at the next turn (Reconnect, Shift+R)."""
+        self._wake.set()
+
+    def _pause(self, seconds) -> bool:
+        """Wait *seconds*, or until :meth:`try_now`; True once cancelled."""
+        self._wake.wait(seconds)
+        if not self._cancelled.is_set():
+            self._wake.clear()
+        return self._cancelled.is_set()
 
     def time_left(self) -> float:
-        """Seconds this wait still has; all of them until it starts polling."""
+        """Seconds until this wait counts as long; all of them until it starts
+        polling."""
         deadline = self._deadline
         return float(self.timeout) if deadline is None else max(0.0, deadline - time.time())
 
+    def _answers(self, host, port) -> bool:
+        """Whether *host* takes a TCP connection.  Behind another PC's adb
+        server only that PC can tell: then adb is asked straight away."""
+        import socket
+
+        if getattr(getattr(self.handler, "config", None), "adb_server_host", None):
+            return True
+        try:
+            socket.create_connection((host, int(port)), timeout=self.PROBE_S).close()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def _connect(self, host, port) -> None:
+        """``adb connect``, and a connection that adb still holds from before
+        the device went away is dropped first: it stays "offline"."""
+        connect = getattr(self.handler, "_adb_connect", None)
+        if connect is None:
+            self.handler.connect_tcp(host, port, safe=True)
+            return
+        from ..config import format_host_port
+
+        target = format_host_port(host, int(port))
+        if connect(target, self.CONNECT_S, cancel=self._cancelled) != "already":
+            return
+        if self.handler.get_state() in ("offline", None) and not self._cancelled.is_set():
+            self.handler._run_global(["disconnect", target], timeout=5, check=False)
+            if not self._cancelled.is_set():
+                connect(target, self.CONNECT_S, cancel=self._cancelled)
+
     def run(self):
-        import time
         from ..results import OperationResult
 
         # A reboot genuinely needs time to disappear.  An ADB-server restart
         # does not: it only needs the new server to re-enumerate USB, which is
         # normally available within a few hundred milliseconds.
-        if self.initial_delay and self._cancelled.wait(self.initial_delay):
+        if self.initial_delay and self._pause(self.initial_delay):
             return
-        deadline = self._deadline = time.time() + self.timeout
+        began = time.time()
+        self._deadline = began + self.timeout
         host = getattr(getattr(self.handler, "config", None), "host", None)
         port = getattr(getattr(self.handler, "config", None), "port", 5555)
-        cancelled = self._cancelled.is_set
+        cancelled, said = self._cancelled.is_set, False
 
-        while time.time() < deadline and not cancelled():
+        while not cancelled():
+            if not said and time.time() >= self._deadline:
+                said = True
+                self.long.emit()
+            waited = time.time() - began
+            apart = max([self.poll_interval] + [gap for after, gap in self.SLOWER if waited >= after])
             if self.served is not None and not self.served():
-                if self._cancelled.wait(self.poll_interval):
+                if self._pause(self.poll_interval):
                     return
                 continue
             try:
+                there = True
                 if host:
-                    try:
-                        self.handler.connect_tcp(host, port, safe=True)
-                    except Exception:
-                        pass
-
+                    there = self._answers(host, port)
+                    if there and not cancelled():
+                        try:
+                            self._connect(host, port)
+                        except Exception:
+                            pass
                 # (cancel() while one adb command runs: the next is not started)
-                if not cancelled() and self.handler.get_state() == "device" and not cancelled():
+                if (there and not cancelled() and self.handler.get_state() == "device"
+                        and not cancelled()):
                     res = self.handler.shell("echo 1", timeout=3, safe=True)
                     if isinstance(res, OperationResult) and res.success and res.value.ok:
                         if not self._cancelled.wait(0.5):
@@ -480,10 +542,8 @@ class _ReconnectThread(QThread):
                         return
             except Exception:
                 pass
-            if self._cancelled.wait(self.poll_interval):
+            if self._pause(apart):
                 return
-        if not cancelled():
-            self.done.emit(False)
 
 
 class _PromptThread(QThread):
@@ -1383,8 +1443,15 @@ class Device:
             self.start_connect()
 
     def reconnect_device(self):
-        """Retry after a failed connect, a reconnect timeout, or a recovery reboot."""
-        if self._session_closed or self._reconnecting:
+        """Retry after a failed connect or a recovery reboot; while the session
+        waits for the device already, ask it at once."""
+        if self._session_closed:
+            return
+        if self._reconnecting:
+            waiting = self._rc
+            if waiting is not None:
+                self.status.setText("Reconnecting… asking the device now")
+                waiting.try_now()
             return
         self._show_reconnect(False)
         if self.handler is None:
@@ -1510,8 +1577,10 @@ class Device:
             except Exception as exc:
                 self.log.emit(f"[WARNING] screen: {exc}")
 
-    def _wait_and_reconnect(self, *, adb_restart=False, manual=False, at_least=None):
-        """Wait for the device and bring the tab back when it answers.
+    def _wait_and_reconnect(self, *, adb_restart=False, manual=False, at_least=None,
+                            rebooting=False):
+        """Wait for the device, for as long as the session is open, and bring it
+        back when it answers.  *rebooting*: it is still there for a moment.
 
         *at_least*: seconds an earlier wait still had (see
         :meth:`prepare_for_adb_restart`); this one waits no less."""
@@ -1547,14 +1616,17 @@ class Device:
         self._rc = _ReconnectThread(
             self.handler,
             timeout=timeout,
-            initial_delay=0.1 if quick else 3.0,
-            poll_interval=0.5 if quick else 2.0,
+            initial_delay=3.0 if rebooting else (0.1 if quick else 0.5),
+            poll_interval=0.5 if quick else 1.0,
         )
         if self._window_mends_server(self.handler):
             port = self.handler.config.adb_server_port
             self._rc.served = lambda: _server_runs(port)
         self._rc.done.connect(self._on_reconnected)
+        self._rc.long.connect(self._on_long_wait)
         self._rc.start()
+        if not adb_restart:
+            self._show_reconnect(True)  # (it asks at once, as Shift+R does)
 
     def _page_recovery(self, key, action, **kwargs):
         """Call *action* on the page behind *key* if it was built; a page
@@ -1661,16 +1733,20 @@ class Device:
             self._logcat_recovery("resume_after_reconnect")
             self._phone_recovery("resume_after_reconnect")
             self._files_recovery("returned", reload=True)
-        else:
-            self.status.setText("Device didn't come back (timed out)")
-            self._files_recovery("give_up", "The device did not come back.")
-            self.shell.give_up("the device did not come back")
-            self._offer_reconnect()
-            self._phone_recovery("resume_after_reconnect", reload=False)
-            self.log.emit(
-                "[ERROR] device did not return to 'device' state (timed out). "
-                "If it's in recovery/bootloader this is expected; otherwise replug and click Reconnect."
-            )
+
+    def _on_long_wait(self) -> None:
+        """The device has been away for long.  The session goes on waiting; what
+        else can be done is offered (recovery and bootloader have no shell)."""
+        if self._session_closed or not self._reconnecting:
+            return
+        self._reboot_in_progress = False
+        self.status.setText("Still waiting for the device. The session reconnects when it answers")
+        self._files_recovery("give_up", "The device has not come back yet.")
+        self._offer_reconnect()
+        self._phone_recovery("resume_after_reconnect", reload=False)
+        self.log.emit(
+            "[WARNING] the device has not come back yet; the session goes on waiting and reconnects "
+            "when it answers (Shift+R asks at once). In recovery or the bootloader it has no shell")
 
     def _run_action(self, label, fn, on_ok, *, on_error=None, gated=True):
         """Run one engine call off the UI thread and report its outcome.
@@ -2530,7 +2606,7 @@ class Device:
         if mode is None:
             # Give adbd time to actually leave before considering the device
             # ready. This avoids reconnecting to the old pre-reboot transport.
-            self._wait_and_reconnect()
+            self._wait_and_reconnect(rebooting=True)
             return
 
         # Recovery / bootloader / sideload intentionally do not return an ADB

@@ -155,6 +155,7 @@ def test_a_wait_ended_during_an_adb_command_runs_no_other(cancelled_in):
             return OperationResult(True, "shell", value=types.SimpleNamespace(ok=True))
 
     thread = _ReconnectThread(Handler(), timeout=5, initial_delay=0.0, poll_interval=0.01)
+    thread._answers = lambda _host, _port: True  # (no look into the real network)
     results = []
     thread.done.connect(results.append)
     thread.run()  # in this thread: the result, if any, arrives at once
@@ -266,7 +267,8 @@ def test_a_device_that_does_not_come_back_gives_the_phone_page_back(qapp, phone_
     _pump(qapp, lambda: False, timeout=0.2)
     asked = _phone_queries(device)
     tab._adb_restart_in_progress = False
-    tab._on_reconnected(False)  # the wait after the restart timed out
+    tab._reconnecting = True
+    tab._on_long_wait()  # the device is still not back
     _pump(qapp, lambda: False, timeout=0.3)
     assert _phone_queries(device) == asked
     tab.phone.btn_refresh.click()

@@ -331,3 +331,53 @@ def test_a_real_window_that_was_busy_takes_the_mouse_again(panel, through, monke
         window.proc.kill()
         window.proc.wait(5)
         mp._silent_until.clear()
+
+
+# ---- keys let go in another window -------------------------------------------------------
+# (bench, 16.12.: the picture stood still without a word. scrcpy does not
+#  notice in here that it lost the keyboard: after Alt+Tab, Alt stayed down for
+#  it, and each letter was a shortcut of its own; z pauses the picture)
+def _told_keys(monkeypatch, held=()):
+    posted = []
+    api = types.SimpleNamespace(IsWindow=lambda hwnd: True,
+                                PostMessageW=lambda hwnd, msg, key, how: posted.append((hwnd, msg, key, how)) or True)
+    monkeypatch.setattr(mp, "_IS_WIN", True)
+    monkeypatch.setattr(mp, "_win_api", lambda: (None, api))
+    monkeypatch.setattr(mp, "_held_modifiers", lambda: frozenset(held))
+    return posted
+
+
+def test_every_modifier_that_is_up_is_told_to_scrcpy(monkeypatch):
+    posted = _told_keys(monkeypatch, held=[0xA2])  # (the left Ctrl is still held)
+    mp._let_go_of_keys(1234)
+    assert len(posted) == 7 and {p[:2] for p in posted} == {(1234, 0x0101)}
+    assert [p[2] for p in posted].count(0x12) == 2 and [p[2] for p in posted].count(0x11) == 1
+    for *_rest, how in posted:
+        assert -(1 << 31) <= how < 0  # (a signed LPARAM; "was down" and "goes up" are its top bits)
+        assert how & 0xFFFF == 1 and (how >> 16) & 0xFF in (0x1D, 0x38, 0x2A, 0x36, 0x5B, 0x5C)
+
+
+@pytest.mark.parametrize("change", ["behind", "back", "let go"])
+def test_scrcpy_is_told_when_keys_may_have_been_let_go_elsewhere(panel, through, monkeypatch, change):  # noqa: F811
+    told, held = [], [frozenset({0xA4})]
+    monkeypatch.setattr(mp, "_let_go_of_keys", told.append)
+    monkeypatch.setattr(mp, "_held_modifiers", lambda: held[0])
+    through.ctrl, through.front = False, change != "back"
+    panel._check_view_mode()
+    panel._check_view_mode()
+    assert told == []  # (nothing changed)
+    if change == "let go":
+        held[0] = frozenset()
+    else:
+        through.front = not through.front
+    panel._check_view_mode()
+    assert told == [1234]
+
+
+def test_scrcpy_is_told_when_another_field_takes_the_keyboard(panel, through, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(mp, "_let_go_of_keys", told.append)
+    monkeypatch.setattr(mp, "_release_child_focus", lambda *_a, **_k: True)
+    panel._native_keyboard = True
+    panel._release_native_keyboard()
+    assert told == [1234]

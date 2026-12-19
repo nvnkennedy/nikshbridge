@@ -70,8 +70,8 @@ def test_list_packages_getprop_media_and_mount_quote_their_arguments(fake_adb):
     assert device_words(fake_adb) == ["pm", "list", "packages", "a b&c"]
     h.getprop("ro.x;id")
     assert device_words(fake_adb) == ["getprop", "ro.x;id"]
-    assert h.media("play;reboot") is True
-    assert device_words(fake_adb) == ["cmd", "media_session", "dispatch", "play;reboot"]
+    assert h.media("stop;reboot") is True
+    assert device_words(fake_adb) == ["cmd", "media_session", "dispatch", "stop;reboot"]
     h.mount_rw("/my dir")
     assert device_words(fake_adb) == ["mount", "-o", "remount,rw", "/my dir"]
 

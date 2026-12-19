@@ -399,8 +399,9 @@ class ShellPage(QWidget):
         self.give_up("the adb server did not start")
 
     def away(self) -> None:
-        """The device is gone; the session waits for it."""
+        """The device is gone; the session waits for it. Shift+R asks it at once."""
         self.pause("connection lost: waiting for the device")
+        self.term.reconnect_armed = self.reconnect_asked is not None
 
     def give_up(self, why: str) -> None:
         """Nothing brings the shell back by itself."""

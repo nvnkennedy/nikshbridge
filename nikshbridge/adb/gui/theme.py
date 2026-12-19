@@ -811,11 +811,12 @@ def stylesheet(name: str = "dark") -> str:
     QMenu::item:selected {{ background: {c["sel"]}; color: {c["sel_text"]}; }}
     QMenu::item:disabled {{ color: {c["dim"]}; }}
     QMenu::separator {{ height: 1px; background: {c["border"]}; margin: 5px 10px; }}
-    /* A tickable entry shows its box also while it is not ticked. */
-    QMenu::indicator {{ width: 14px; height: 14px; left: 8px;
-        border: 1px solid {c["dim"]}; border-radius: 4px; background: {c["input"]}; }}
-    QMenu::indicator:checked {{ background: {c["accent"]}; border-color: {c["dim"]}; {check_image} }}
-    QMenu::indicator:exclusive {{ border-radius: 8px; }}
+    /* A tickable entry shows its box also while it is not ticked: large, its
+       edge in the text's colour, the tick white on the accent. */
+    QMenu::indicator {{ width: 16px; height: 16px; left: 4px;
+        border: 2px solid {c["text"]}; border-radius: 5px; background: {c["input"]}; }}
+    QMenu::indicator:checked {{ background: {c["accent"]}; {check_image} }}
+    QMenu::indicator:exclusive {{ border-radius: 10px; }}
     QMenu::indicator:exclusive:checked {{ {dot_image} }}
     QMenu::indicator:disabled {{ border-color: {c["frame"]}; background: {c["panel"]}; }}
     QMenu::indicator:checked:disabled {{ background: {c["frame"]}; }}

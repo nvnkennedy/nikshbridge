@@ -1,7 +1,7 @@
 {
   "adbcentral": {
     "repo": "nvnkennedy/adbcentral",
-    "commit": "be52396cabb5e5333ccf1bdfe7b0ad9d2df2a389",
+    "commit": "c001e752296200d9ccc66e9e130b1bf540c849a2",
     "version": "v1.4.0",
     "words": [
       ["ADB Central", "NikShBridge"],
@@ -108,9 +108,12 @@
       ["adbcentral/gui/icons.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/theme.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/dialog_parts.py", "nikshbridge/adb/gui/"],
+      ["adbcentral/gui/picture_watch.py", "nikshbridge/adb/gui/"],
       ["adbcentral/gui/*", null],
       ["adbcentral/*.py", "nikshbridge/adb/"],
       ["tests/conftest.py", false],
+      ["tests/test_findstr_on_the_device.py", false],
+      ["tests/test_reconnect_without_end.py", false],
       ["tests/test_android_shell_*.py", false],
       ["tests/test_android_tab_completion.py", false],
       ["tests/test_local_*.py", false],

@@ -441,8 +441,8 @@ def test_failed_connect_and_reconnect_timeout_offer_a_retry(app, monkeypatch):
         tab.handler = object()
         tab._enable_actions(False)
         tab._reconnecting = True
-        tab._on_reconnected(False)
-        assert not tab._reconnecting
+        tab._on_long_wait()  # (away for minutes: the tab goes on waiting)
+        assert tab._reconnecting
         assert not tab.btn_reconnect.isHidden()
         assert tab.btn_reboot.isEnabled()
     finally:

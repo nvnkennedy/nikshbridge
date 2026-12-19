@@ -33,6 +33,7 @@ from typing import Callable, NamedTuple, Optional, Sequence, Union
 
 from . import adbproc
 from . import folder_copy
+from . import mediakeys
 from .config import ADBConfig, ScrcpyOptions, adb_server_args, format_host_port, validate_port, replace_file
 from .devices import _parse_line, is_mdns_serial, is_network_serial, list_devices
 from . import touch
@@ -2892,10 +2893,23 @@ class ADBHandler:
     }
 
     def media(self, action: str, *, safe: Optional[bool] = None):
-        """Control media via the active session, falling back to media keyevents.
-        *action*: play-pause | play | pause | next | previous | stop |
-        fast-forward | rewind | mute."""
+        """Control what plays.  *action*: play-pause | play | pause | next |
+        previous | stop | fast-forward | rewind | mute.
+
+        The first five go to whatever plays, a web page too, and are checked:
+        ADBError when nothing took it (see :mod:`nikshbridge.adb.mediakeys`)."""
         def _do():
+            if action in mediakeys.KEYS:
+                def ask():
+                    return self._run(["shell", mediakeys.ASK], timeout=15, check=False).stdout or ""
+
+                def run(words):
+                    res = self._logged_run(f"media {action}", self._shell_args(*words), timeout=15)
+                    return not self._output_failed(res, extra=("can't find service",))
+
+                took = mediakeys.press(ask, run, action)
+                self._emit(logging.DEBUG, f"  -> media {action}: {took}")
+                return True
             r = self._logged_run(
                 f"media {action}",
                 self._shell_args("cmd", "media_session", "dispatch", action),
@@ -3033,13 +3047,20 @@ class ADBHandler:
 
     def open_url(self, url: str, *, safe: Optional[bool] = None):
         """Open a URL/URI with a VIEW intent — routes to the matching app
-        (e.g. a youtube.com URL opens the YouTube app) or the browser. If that
-        fails (common on IVIs with no browser), launch the matching app
-        package directly. *url* may also be a :attr:`WEB_SHORTCUTS` name such
-        as ``"youtube"`` or ``"maps"``."""
+        or the browser. If that fails (common on IVIs with no browser), launch
+        the matching app package directly. *url* may also be a
+        :attr:`WEB_SHORTCUTS` name such as ``"youtube"`` or ``"maps"``.
+
+        An address with an app of its own (:attr:`_URL_APPS`: YouTube, Maps…)
+        goes to that app, else to its installed web app, and to the browser
+        only when the device has neither: a head unit's test browser takes
+        every link otherwise."""
 
         def _do():
             target = self._normalise_url(self.WEB_SHORTCUTS.get(str(url).strip().lower(), url))
+            hint = next((hint for hint in self._URL_APPS if hint in target.lower()), None)
+            if hint is not None and self._open_in_its_own(target, hint):
+                return True
             r = self._logged_run(
                 f"open {target}",
                 self._shell_args("am", "start", "-a", "android.intent.action.VIEW", "-d", target),
@@ -3061,6 +3082,50 @@ class ADBHandler:
             return False
 
         return self._guard("open_url", _do, safe=safe)
+
+    _COMPONENT_RE = re.compile(r"^\s*([A-Za-z][\w.]*)/([\w.$]+)\s*$", re.M)
+
+    def _open_in_its_own(self, target: str, hint: str) -> bool:
+        """Open *target* in the app made for it, or its web app; False when the
+        device has none (see :meth:`open_url`)."""
+        view = "cmd package query-activities --brief -a android.intent.action.VIEW -d "
+        script = (f"{view}{shlex.quote(target)}; echo @@B; {view}https://example.com/; echo @@L; "
+                  "cmd package query-activities --brief -a android.intent.action.MAIN "
+                  "-c android.intent.category.LAUNCHER; echo @@E")
+        said = self._run(["shell", script], timeout=20, check=False).stdout or ""
+        if "@@E" not in said:
+            return False  # (an Android without that command: the link decides)
+        takes, _b, rest = said.partition("@@B")
+        browsers, _l, starts = rest.partition("@@L")
+        any_link = {package for package, _activity in self._COMPONENT_RE.findall(browsers)}
+        own = [package for package, _activity in self._COMPONENT_RE.findall(takes)
+               if package not in any_link]
+        launchers = self._COMPONENT_RE.findall(starts)
+        known = [package for package in self._URL_APPS[hint]
+                 if package in own or package in {name for name, _activity in launchers}]
+        word = hint.split(".")[0].rstrip(":")
+        named = [f"{package}/{activity}" for package, activity in launchers
+                 if word in f"{package}/{activity}".lower() and package not in known]
+        for package in list(dict.fromkeys(known + own)):
+            if package in own:
+                res = self._logged_run(
+                    f"open {target} in {package}",
+                    self._shell_args("am", "start", "-a", "android.intent.action.VIEW",
+                                     "-d", target, "-p", package), timeout=20)
+                if not self._output_failed(res):
+                    self._emit(logging.INFO, f"{target}: opened by {package}")
+                    return True
+            elif self._launch_package(package):
+                return True
+        for component in named:  # (an installed web app: an icon of its own, no link)
+            res = self._logged_run(f"start {component}",
+                                   self._shell_args("am", "start", "-n", component), timeout=20)
+            if not self._output_failed(res):
+                self._emit(logging.INFO, f"{target}: opened by {component}")
+                return True
+        self._emit(logging.INFO, f"{target}: no app or web app of its own on this device, "
+                                 "so the browser gets it")
+        return False
 
     def web_search(self, query: str, *, safe: Optional[bool] = None):
         """Open a web search for *query* in the browser."""
