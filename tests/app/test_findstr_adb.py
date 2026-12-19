@@ -165,11 +165,12 @@ def test_a_shell_that_ends_at_the_setup_line_shows_what_it_said(qapp, opened, de
     tab.says("this shell refuses it", seconds=15)
 
 
-def test_the_mark_and_a_clean_screen_in_one_piece_keeps_the_prompt():
+def test_the_mark_and_a_clean_screen_in_one_piece_keeps_the_prompt(monkeypatch):
     """(The console sent ``nikshbridge-ready\\x1b[H...\\x1b[2J...fake:/ $`` with no line end after the mark: the prompt was cut.)"""
-    from PySide6.QtCore import QObject
-    page = QObject()
-    page._after_setup = lambda shell: None              # (what waited goes after the mark: not part of this test)
+    # (no timers: a parentless stand-in kept alive only by its own timers' lambdas was deleted by them while one of its timers was
+    #  being deleted - Qt ended the process in the next test that ran events, CI 19.12.)
+    monkeypatch.setattr(shell_page.qtutil, "single_shot", lambda msec, owner, fn: None)
+    page = type("P", (), {})()
     shell = type("S", (), {"hidden": [bytearray(), 1e18], "console": True})()
     got = shell_page.ShellPage._unhidden(page, b"echo... \x1b[?25lnikshbridge-ready\x1b[H\x1b[2J\x1b[?25lfake:/ $\x1b[K", shell)
     assert got.endswith(b"fake:/ $\x1b[K") and b"nikshbridge-ready" not in got and shell.hidden is None
