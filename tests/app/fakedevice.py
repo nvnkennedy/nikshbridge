@@ -96,9 +96,11 @@ def shell():
             continue
         if not line:
             return 0
-        change(lines=read().get("lines", []) + [line.rstrip("\r\n")[:60]])
+        # (each line read, into a file of its own: device.json is read by every adb command, and written to it as well it was
+        #  sometimes in use at the moment a made-up adb read it - on a slow machine its server did not start in time)
+        with open(os.path.join(os.path.dirname(PATH), "lines.txt"), "a", encoding="utf-8") as fh:
+            fh.write(line.rstrip("\r\n")[:60].replace("\n", " ") + "\n")
         if "findstr()" in line:                 # (NikShBridge's setup line: a shell runs it and prints its mark)
-            change(setups=read().get("setups", 0) + 1)
             if read().get("setup_exits"):
                 out("this shell refuses it\n")
                 return 3
@@ -300,23 +302,15 @@ class FakeDevice:
 
     def setups(self) -> int:
         """How many setup lines (findstr) the shells were given."""
-        for _ in range(100):
-            try:
-                with open(self.file, encoding="utf-8") as fh:
-                    return json.load(fh).get("setups", 0)
-            except (PermissionError, ValueError):    # (its shell writes it this moment)
-                time.sleep(0.02)
-        raise OSError("the fake device's file stays in use")
+        return sum("findstr()" in line for line in self.lines())
 
     def lines(self) -> list:
         """The lines the shells read, in order (the first 60 characters of each)."""
-        for _ in range(100):
-            try:
-                with open(self.file, encoding="utf-8") as fh:
-                    return json.load(fh).get("lines", [])
-            except (PermissionError, ValueError):
-                time.sleep(0.02)
-        raise OSError("the fake device's file stays in use")
+        try:
+            with open(os.path.join(os.path.dirname(self.file), "lines.txt"), encoding="utf-8") as fh:
+                return fh.read().splitlines()
+        except FileNotFoundError:
+            return []
 
     def shells(self) -> list:
         """The interactive shells started, with their pids."""
