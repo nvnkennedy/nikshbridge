@@ -3396,6 +3396,13 @@ class MainWindow(QMainWindow):
         waiting, and the application keeps running. Safe to call twice. What was
         asked before and comes after (a click queued for later) opens nothing."""
         self._is_shut = True
+        pop = getattr(self, "_sessions_pop", None)
+        if pop is not None:                      # (its hiding while the window goes must not call the window back)
+            try:
+                pop.folded.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            pop.hide()
         note = getattr(self, "_version_note", None)
         if note is not None:
             note.close_jobs()

@@ -41,6 +41,31 @@ COMPACT_WIDTH = 190
 HANDLE_WIDTH = 22
 
 
+class _SessionList(QListWidget):
+    """The list of the Sessions panel. Its drags (a saved session onto a folder, M2) are its own: an event filter on its viewport,
+    kept by the panel, was called by a viewport whose panel was half gone (a window deleted in a later test: a crash, 19.12.)."""
+
+    def __init__(self, panel):
+        super().__init__()
+        self._panel = panel
+
+    def dragEnterEvent(self, event):  # noqa: N802 - Qt API
+        if not self._panel._drag_event(event):
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):  # noqa: N802 - Qt API
+        if not self._panel._drag_event(event):
+            super().dragMoveEvent(event)
+
+    def dragLeaveEvent(self, event):  # noqa: N802 - Qt API
+        self._panel._drag_event(event)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):  # noqa: N802 - Qt API
+        if not self._panel._drag_event(event):
+            super().dropEvent(event)
+
+
 class _RowDelegate(QStyledItemDelegate):
     """Paints the rows: group headers, and a session as icon, name and (in
     grey, below or on the right) its host or port."""
@@ -307,17 +332,16 @@ class SessionsPanel(QFrame):
         head.addStretch(1)
         column.addWidget(self.head)
 
-        self.session_list = QListWidget()
+        self.session_list = _SessionList(self)
         self.session_list.setObjectName("sessionTree")
         self.session_list.setItemDelegate(_RowDelegate(self))
         self.session_list.setMouseTracking(True)
         self.session_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.session_list.itemClicked.connect(self._on_clicked)
-        # (M2) a saved session can be dragged onto a folder; the list itself never moves a row
+        # (M2) a saved session can be dragged onto a folder; the list itself never moves a row (see _SessionList)
         self.session_list.setDragEnabled(True)
         self.session_list.viewport().setAcceptDrops(True)
         self.session_list.setDropIndicatorShown(False)
-        self.session_list.viewport().installEventFilter(self)
         column.addWidget(self.session_list, 1)
         self.empty = EmptyCard()
         self.empty.save_clicked.connect(self.save_first)
@@ -490,33 +514,32 @@ class SessionsPanel(QFrame):
         item = self.session_list.currentItem()
         return item if item is not None and item.data(ROLE_KIND) == "saved" else None
 
-    def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+    def _drag_event(self, event) -> bool:
+        """A drag over the list (from the list's own drag handlers): True when it is a saved session's, handled here."""
         kind = event.type()
-        if watched is self.session_list.viewport() and kind in (QEvent.DragEnter, QEvent.DragMove, QEvent.DragLeave, QEvent.Drop):
-            if kind == QEvent.DragLeave:
-                self._mark_drop(None)
-                return False
-            item = self._dragged(event)
-            if item is None:
-                return False                     # (not ours: as before, the window's own drops)
-            target = self._drop_target(event.position().toPoint())
-            here = target is not None and target != (item.data(ROLE_FOLDER) or "")
-            if kind == QEvent.Drop:
-                self._mark_drop(None)
-                event.setDropAction(Qt.IgnoreAction)          # (the list moves no row by itself)
-                event.accept()
-                if here:
-                    name = item.data(Qt.UserRole)
-                    qtutil.single_shot(0, self, lambda: self.moved_to_folder.emit([name], target))
-                return True
-            self._mark_drop(target if here and target else None)
-            if kind == QEvent.DragEnter or here:
-                event.setDropAction(Qt.MoveAction)
-                event.accept()
-            else:
-                event.ignore()
+        if kind == QEvent.DragLeave:
+            self._mark_drop(None)
+            return False
+        item = self._dragged(event)
+        if item is None:
+            return False                         # (not ours: as before, the window's own drops)
+        target = self._drop_target(event.position().toPoint())
+        here = target is not None and target != (item.data(ROLE_FOLDER) or "")
+        if kind == QEvent.Drop:
+            self._mark_drop(None)
+            event.setDropAction(Qt.IgnoreAction)              # (the list moves no row by itself)
+            event.accept()
+            if here:
+                name = item.data(Qt.UserRole)
+                qtutil.single_shot(0, self, lambda: self.moved_to_folder.emit([name], target))
             return True
-        return super().eventFilter(watched, event)
+        self._mark_drop(target if here and target else None)
+        if kind == QEvent.DragEnter or here:
+            event.setDropAction(Qt.MoveAction)
+            event.accept()
+        else:
+            event.ignore()
+        return True
 
     def _mark_drop(self, folder) -> None:
         if folder != self.drop_folder:
