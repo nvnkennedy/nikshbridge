@@ -266,7 +266,8 @@ class ShellPage(QWidget):
         if isinstance(keeps, int) and not isinstance(keeps, bool):
             self.term.keeps = keeps * 1024 * 1024 or 1 << 50
         self._early = b""                       # typed while the first shell opens
-        self._pending = None                    # typed since, until its first prompt: goes after the setup line, in order
+        self._pending = None                    # typed since, until its setup line is done: goes after it, in order
+        self._fresh_asked = False               # a fresh shell the user asked for (Restart, Stop): what is typed meanwhile goes to it
         self._folder = self._back_to = ""       # the last prompt's folder; the one a fresh shell is to go to
         self.term.resized.connect(self._on_resize)
         self.term.on_reconnect = self._reconnect_key
@@ -330,6 +331,7 @@ class ShellPage(QWidget):
         self._on_resize(self.term.cols, self.term.rows)
         folder, self._back_to = self._back_to, ""
         early, self._early = self._early, b""
+        self._fresh_asked = False
         if folder and folder not in ("/", "~"):
             import shlex
             early = f"cd {shlex.quote(folder)}\r".encode() + early
@@ -343,13 +345,10 @@ class ShellPage(QWidget):
         blind: no prompt of a shell (a login, a menu), no setup line, and what waited is not sent (the log says so)."""
         if shell is not self.shell:
             return
-        if self.at_prompt():
-            pending, self._pending = bytes(self._pending or b""), None
+        if self._prompt_shown():
             shell.hidden = [bytearray(), time.monotonic() + HIDE_S]
             self.writer.send(setup_line(clear=bool(shell.console)))
-            if pending:
-                self._send(pending)
-            return
+            return                               # (what waits goes once its mark is seen: its echo is never cut)
         if tries <= 0:
             dropped, self._pending = self._pending, None
             if dropped:
@@ -462,6 +461,14 @@ class ShellPage(QWidget):
                 self._refusal_gate.emit(line)
         return data
 
+    def _after_setup(self, shell) -> None:
+        """The setup line is done (its mark came, or 3 s passed, or the shell ended): what was typed meanwhile goes now, in order."""
+        if shell is not self.shell:
+            return
+        data, self._pending = bytes(self._pending or b""), None
+        if data:
+            self._send(data)
+
     def _unhidden(self, data: bytes, shell) -> bytes:
         """What *shell* sent since its setup line is held until its mark; then the mark is left out and all after it is shown.
         A Windows console sends the mark and the clean screen in one piece, with no line end between them."""
@@ -470,6 +477,7 @@ class ShellPage(QWidget):
         k = held.find(MARK)
         if k >= 0:
             shell.hidden = None
+            qtutil.single_shot(0, self, lambda: self._after_setup(shell))
             rest = bytes(held[k + len(MARK):])
             if shell.console:
                 return rest
@@ -477,6 +485,7 @@ class ShellPage(QWidget):
             return b"\r\x1b[K" + rest              # (no clean screen here: the prompt takes the first prompt's line again)
         if time.monotonic() >= until or len(held) > 65536:
             shell.hidden = None                 # (no mark, or the shell ended: what came is shown as it came)
+            qtutil.single_shot(0, self, lambda: self._after_setup(shell))
             return bytes(held)
         return b""
 
@@ -495,6 +504,7 @@ class ShellPage(QWidget):
             return
         if self._opening is None:
             self.term.notice(b"\r\n")
+            self._fresh_asked = True
             self._open()
         self.term.setFocus()
 
@@ -543,7 +553,7 @@ class ShellPage(QWidget):
                 return
             self._pending = bytearray()          # (Ctrl+C drops what waits, and goes to the shell as ever)
         if writer is None or shell is None:
-            if self._opening is not None and not self._paused and not self._was_open:
+            if self._opening is not None and not self._paused and (not self._was_open or self._fresh_asked):
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]        # (goes to the shell with its first prompt)
             elif not self._nowhere_said and not self._closed:
                 self._nowhere_said = True          # (once per loss: a new shell says it again; nothing typed meanwhile is sent later)
@@ -599,6 +609,7 @@ class ShellPage(QWidget):
             return                       # it answered, and asks something now: "(gdb)", "Quit? (y/n)"
         self._say("it did not end on Ctrl+C: a fresh shell opens", "33")
         self._back_to = self._folder
+        self._fresh_asked = True
         self._open()
 
     def clear(self) -> None:
@@ -628,7 +639,12 @@ class ShellPage(QWidget):
             return ""
 
     def at_prompt(self) -> bool:
-        """Whether the shell waits for a command: the cursor sits right after something that ends as a prompt does."""
+        """Whether the shell waits for a command: its setup line is done and the cursor sits right after something that ends as a
+        prompt does."""
+        return self._prompt_shown() and self._pending is None and (self.shell is None or self.shell.hidden is None)
+
+    def _prompt_shown(self) -> bool:
+        """A prompt on the screen (its setup line may still be on its way)."""
         return (self.live and not self.term.screen.in_alt_screen
                 and self._line_head().rstrip().endswith(("$", "#")))       # (">" is sqlite, or a line not finished; "%" a progress)
 

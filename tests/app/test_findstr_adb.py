@@ -141,7 +141,7 @@ def test_typed_while_a_lost_shell_opens_again_is_not_sent_later(qapp, opened, de
     tab = opened().ready()
     wait(qapp, lambda: device.setups() == 1, "no setup line")
     device.play(first_prompt_s=2.0)
-    tab.page.term_page.restart()
+    tab.page.term_page.reconnect()                 # (as after a loss: the device is back; not a Restart the user asked for)
     wait(qapp, lambda: tab.page.term_page.opening or not tab.page.term_page.live, "no reopen")
     tab.type("echo late\r")
     wait(qapp, lambda: device.setups() == 2, "no second setup line")
@@ -167,7 +167,9 @@ def test_a_shell_that_ends_at_the_setup_line_shows_what_it_said(qapp, opened, de
 
 def test_the_mark_and_a_clean_screen_in_one_piece_keeps_the_prompt():
     """(The console sent ``nikshbridge-ready\\x1b[H...\\x1b[2J...fake:/ $`` with no line end after the mark: the prompt was cut.)"""
-    page = type("P", (), {})()
+    from PySide6.QtCore import QObject
+    page = QObject()
+    page._after_setup = lambda shell: None              # (what waited goes after the mark: not part of this test)
     shell = type("S", (), {"hidden": [bytearray(), 1e18], "console": True})()
     got = shell_page.ShellPage._unhidden(page, b"echo... \x1b[?25lnikshbridge-ready\x1b[H\x1b[2J\x1b[?25lfake:/ $\x1b[K", shell)
     assert got.endswith(b"fake:/ $\x1b[K") and b"nikshbridge-ready" not in got and shell.hidden is None
