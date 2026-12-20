@@ -672,11 +672,71 @@ def stale_setting_note(name: str = "adb") -> str | None:
     return _stale_setting_text(name, setting, _discover_with_source(name)[0])
 
 
-def _resolve(name: str, explicit) -> dict:
+def _versions_read(name: str, setting: str | None) -> bool:
+    """True when choosing among the copies of *name* runs none of them now:
+    the release of each one compared is known already (see
+    :func:`tool_version`), or there is one copy only."""
+    paths = [p for p, _s in _nikshbridge_copies(name)]
+    hit = _path_candidate(name, setting) if setting else None
+    if hit and not any(_same_path(hit, p) for p in paths):
+        paths.append(hit)
+    if len(paths) < 2:
+        return True
+    keys = [_version_key(name, p) for p in paths]
+    with _VERSIONS_LOCK:
+        return all(k is None or k in _VERSIONS for k in keys)
+
+
+# The questions being answered again on a thread of their own (see _resolve).
+_REFRESHING: dict = {}
+_REFRESH_LOCK = threading.Lock()
+
+
+def _refresh_later(name: str, explicit) -> None:
+    """Answer :func:`_resolve`'s question again on a daemon thread, one at a
+    time per question: the next question gets the new answer."""
+    key = (name, explicit)
+
+    def run():
+        try:
+            _resolve(name, explicit)
+        except Exception:
+            pass  # (asked again by the next question)
+        finally:
+            with _REFRESH_LOCK:
+                if _REFRESHING.get(key) is threading.current_thread():
+                    del _REFRESHING[key]
+
+    with _REFRESH_LOCK:
+        if key in _REFRESHING:
+            return
+        thread = threading.Thread(target=run, name=f"NikShBridge-which-{name}", daemon=True)
+        _REFRESHING[key] = thread
+        thread.start()
+
+
+def wait_choice_refresh(timeout: float) -> bool:
+    """Wait up to *timeout* seconds for the answers being worked out again
+    (:func:`_resolve` with *wait* False); True when none is left."""
+    until = time.monotonic() + timeout
+    with _REFRESH_LOCK:
+        threads = list(_REFRESHING.values())
+    for thread in threads:
+        thread.join(max(0.0, until - time.monotonic()))
+    return not any(t.is_alive() for t in threads)
+
+
+def _resolve(name: str, explicit, wait: bool = True) -> dict:
     """:func:`_choose`, kept for a few seconds per question (explicit path,
     environment variable, Settings path and pin), then looked at again when
     NikShBridge's copies or the Settings copy changed on disk: an update another
-    process installed is used from the next start, without a restart."""
+    process installed is used from the next start, without a restart.
+
+    With *wait* False (the window's thread) a copy changed on disk is not run
+    here to read its release: the first run of a copy just swapped in takes
+    seconds on Windows.  The answer given before is given again while its
+    copy is still there, and the copies are looked at again on a thread of
+    their own; the next question gets that answer."""
     env = (os.environ.get(_ENV_VARS[name]) or "").strip() or None
     setting = _gui_setting(name)
     pinned = _gui_pinned(name)
@@ -685,15 +745,21 @@ def _resolve(name: str, explicit) -> dict:
     cache_key = (name, explicit, env, setting, pinned)
     now = time.monotonic()
     cached = _CACHE.get(cache_key)
+    prints = None
     if cached:
-        choice, when, prints = cached
+        choice, when, before = cached
         if choice.get("path") and os.path.isfile(choice["path"]):
             if now - when < _CHOICE_TTL_S:
                 return dict(choice)
-            if _fingerprint(name, setting) == prints:
+            prints = _fingerprint(name, setting)
+            if prints == before:
                 _CACHE[cache_key] = (choice, now, prints)
                 return dict(choice)
-    prints = _fingerprint(name, setting)
+            if not wait and not _versions_read(name, setting):
+                _refresh_later(name, explicit)
+                return dict(choice)
+    if prints is None:
+        prints = _fingerprint(name, setting)
     choice = _choose(name, explicit)
     _log_choice(name, choice)
     if choice.get("path"):
@@ -701,17 +767,6 @@ def _resolve(name: str, explicit) -> dict:
             _CACHE.clear()
         _CACHE[cache_key] = (choice, now, prints)
     return dict(choice)
-
-
-def refresh_choice(name: str) -> dict:
-    """:func:`_resolve` of *name* read again now, whatever it kept: after an update
-    swapped a copy, on the updater's thread. The window's next look (a device tab
-    asks which adb its connection gets) then finds the choice and each copy's
-    release kept, and runs no executable itself: the first run of a freshly
-    swapped one takes seconds on Windows, and the window stood still that long."""
-    for key in [k for k in list(_CACHE) if k[0] == name]:
-        _CACHE.pop(key, None)
-    return _resolve(name, None)
 
 
 def _found_or_raise(name: str, explicit) -> str | None:

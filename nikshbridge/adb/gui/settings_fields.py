@@ -30,7 +30,7 @@ def sections(field) -> list:
             f("scrcpy_path_pinned", "scrcpy: use exactly this copy", "bool", _PIN),
             f("auto_update_tools", "Keep both at their newest release", "bool", "Looked at once a day.", scope="host"),
             f("stop_adb_on_exit", "Close adb and scrcpy when the program closes", "bool", "Never a server that another program started.", scope="host"),
-            f("keep_adb_server", "Keep the adb server running for the next start", "bool", "Starting it takes about 5 seconds.", scope="host"),
+            f("keep_adb_server", "Keep the adb server running for the next start", "bool", "Starting it takes about 5 seconds. Off: the server NikShBridge started stops when it closes. A program holding NikShBridge keeps it for itself with NIKSHBRIDGE_KEEP_ADB_SERVER=1 instead.", scope="host"),
             f("auto_save_targets", "Save a device that was opened", "bool", "In NikShBridge's own window only.", scope="host")]},
         {"key": "adb_screen", "title": "Screen of a device", "help": "", "fields": [
             f("screen_backend", "Picture by", "choice", "Screens that run take it at once.",

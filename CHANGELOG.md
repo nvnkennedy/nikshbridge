@@ -1,13 +1,16 @@
 # Changes
 
-## 1.0.1 (not released yet)
+## 1.1.0 (not released yet)
 
-- A device opened right after adb or scrcpy was updated no longer holds the window: which copy runs, and each copy's release, are
-  read by the update itself on its own thread (the window ran the new executables, whose first start takes seconds on Windows).
+It joins ADB Central up to 1.7.0.
+
+- A device opened after another program updated the adb NikShBridge shares no longer holds the window: the window keeps the copy it
+  knows, and the new one is read on a thread of its own (it ran the new executable, whose first start takes seconds on Windows).
 - With the ADB part on, adb's server starts as NikShBridge starts, and the code of a device's tab is loaded a moment after the window
   shows: devices are found sooner, and the first one opens without a pause.
 - The adb server NikShBridge started ends when it closes, as its scrcpy windows do (Settings › ADB › "Keep the adb server running for
-  the next start" brings the old way back; a server another program started is never ended).
+  the next start" brings the old way back; a server another program started is never ended). A program holding NikShBridge keeps
+  it for itself with `NIKSHBRIDGE_KEEP_ADB_SERVER=1`, without changing the user's setting; see docs/HOSTS.md.
 - The README names the PyPI page, the website and the Windows download.
 
 ## 1.0.0 (20.12.2026)

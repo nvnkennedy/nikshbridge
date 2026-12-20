@@ -652,6 +652,19 @@ def discover() -> list:
 
 
 # ---- the program's end ----
+def keep_adb_server(setting: bool) -> bool:
+    """Whether the adb server NikShBridge started stays when it closes: ``NIKSHBRIDGE_KEEP_ADB_SERVER`` (``1`` keeps it, ``0``
+    stops it) when set, else *setting* (Settings > ADB). The variable is for a program that holds NikShBridge and goes on using the
+    server after it: it sets it for its own NikShBridge only, where the setting is the user's (as ADB Central 1.7.0's
+    ADBCENTRAL_KEEP_ADB_SERVER)."""
+    value = (os.environ.get("NIKSHBRIDGE_KEEP_ADB_SERVER") or "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    return bool(setting)
+
+
 def finish() -> None:
     """When the program ends, after its sessions closed (blocks a few seconds at most): its scrcpy windows end, and the adb server it
     started only where the settings say so (``keep_adb_server`` off)."""
@@ -662,7 +675,7 @@ def finish() -> None:
     from . import settings
     if settings.get("stop_adb_on_exit", True):       # (off: separate scrcpy windows stay, and adb's server with them)
         scrcpy.stop_all()
-        if not settings.get("keep_adb_server", True):
+        if not keep_adb_server(settings.get("keep_adb_server", False)):
             try:
                 with tools.server_lock_patience(4.0):
                     tools.settle_adb_server_start(timeout=3.0)

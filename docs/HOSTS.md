@@ -189,6 +189,13 @@ with exit code 2 and the reason on stderr, before anything is sent on stdout.
 A host without Python uses the Windows app of the GitHub release, which needs none, and
 ships it itself.
 
+**adb in a host.** With the ADB part on, NikShBridge starts adb's server as it starts, and stops the server it started when it
+closes (never one another program started). A host that goes on using adb after NikShBridge closes starts it with
+`NIKSHBRIDGE_KEEP_ADB_SERVER=1` in its environment: the server stays, and the user's own setting (Settings › ADB › "Keep the adb
+server running for the next start", `keep_adb_server`) is left as it is. One adb for the host and NikShBridge:
+`NIKSHBRIDGE_ADB` and `NIKSHBRIDGE_SCRCPY` name the copies to use, `NIKSHBRIDGE_AUTO_FETCH=0` keeps NikShBridge from fetching or
+updating them. (`env` of `launch` / `NikShBridgeHost` replaces the environment: pass `dict(os.environ, …)`.)
+
 **The keyboard.** (`--hosting child`; an `owned` window is activated by a click, as
 any window.) A click inside NikShBridge gives it the keyboard (it joins its
 input to your window's thread, as Windows does for a parent and child window), and

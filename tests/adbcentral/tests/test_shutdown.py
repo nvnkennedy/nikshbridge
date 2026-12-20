@@ -102,14 +102,43 @@ def exit_world(monkeypatch, tmp_path, settings_file):
     return state
 
 
-def test_closing_the_app_closes_scrcpy_and_keeps_the_adb_server_for_the_next_start(exit_world):
-    """Starting the adb server takes about 5 s: stopped on every exit, every
-    start waited that long for its devices (since 1.1.0 it stays)."""
+def test_closing_the_app_closes_scrcpy_and_the_adb_server_it_started(exit_world):
+    """1.7.0: what NikShBridge started closes with it, the adb server too
+    (1.1.0 to 1.6.3 kept the server for the next start unless told not to)."""
     from adbcentral.gui import settings as settings_mod
 
-    assert settings_mod.DEFAULTS["keep_adb_server"] is True
+    assert settings_mod.DEFAULTS["keep_adb_server"] is False
+    exit_world["run"]()
+    assert exit_world["scrcpy"] == 1 and exit_world["stopped"] == 1
+
+
+def test_closing_the_app_can_keep_the_adb_server_for_the_next_start(exit_world):
+    """Starting the adb server takes about 5 s: kept, the next start shows
+    the devices with the window (Settings > Startup)."""
+    from adbcentral.gui import settings as settings_mod
+
+    settings_mod.set("keep_adb_server", True)
     exit_world["run"]()
     assert exit_world["scrcpy"] == 1 and exit_world["stopped"] == 0
+
+
+def test_a_host_program_keeps_the_server_without_changing_the_users_settings(
+        exit_world, monkeypatch):
+    """A program that holds NikShBridge and uses adb itself keeps the server
+    for its own NikShBridge with NIKSHBRIDGE_KEEP_ADB_SERVER; the Settings the
+    user's own NikShBridge reads stay as they are."""
+    from adbcentral.gui import settings as settings_mod
+
+    monkeypatch.setenv("NIKSHBRIDGE_KEEP_ADB_SERVER", "1")
+    exit_world["run"]()
+    assert exit_world["stopped"] == 0 and settings_mod.get("keep_adb_server") is False
+    settings_mod.set("keep_adb_server", True)
+    monkeypatch.setenv("NIKSHBRIDGE_KEEP_ADB_SERVER", "0")
+    exit_world["run"]()
+    assert exit_world["stopped"] == 1
+    monkeypatch.setenv("NIKSHBRIDGE_KEEP_ADB_SERVER", "")  # empty: the setting decides
+    exit_world["run"]()
+    assert exit_world["stopped"] == 1
 
 
 def test_closing_the_app_can_stop_the_adb_server_it_started(exit_world):

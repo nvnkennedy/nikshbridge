@@ -29,7 +29,12 @@ def gui_adb_path() -> str | None:
     started from the same environment use the same adb.  The GUI used to
     ignore ``NIKSHBRIDGE_ADB`` once the managed copy existed, and the two adbs
     then kept restarting each other's server.  None while the only adb is a
-    system one (PATH, SDK): workers then find it themselves."""
+    system one (PATH, SDK): workers then find it themselves.
+
+    On the window's thread a copy another program has just updated is not
+    run to read its release (seconds on Windows, the window held meanwhile):
+    the adb found before is given while it is there, and the new copy from
+    the next question on (see :func:`nikshbridge.adb.tools._resolve`)."""
     env = (os.environ.get("NIKSHBRIDGE_ADB") or "").strip()
     if env:
         try:
@@ -44,7 +49,8 @@ def gui_adb_path() -> str | None:
     try:
         from ..tools import _resolve
 
-        choice = _resolve("adb", None)
+        choice = _resolve("adb", None,
+                          wait=threading.current_thread() is not threading.main_thread())
         if choice.get("path") and choice.get("source") in ("setting", "winget", "nikshbridge"):
             return choice["path"]
     except Exception:

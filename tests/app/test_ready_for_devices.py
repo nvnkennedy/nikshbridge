@@ -61,3 +61,17 @@ def test_the_adb_server_it_started_ends_with_nikshbridge():
     from nikshbridge.adb.gui import settings
     assert settings.DEFAULTS["stop_adb_on_exit"] is True
     assert settings.DEFAULTS["keep_adb_server"] is False
+
+
+@pytest.mark.parametrize("value, setting, kept", [
+    ("1", False, True), ("true", False, True), ("0", True, False), ("off", True, False), ("", True, True), (None, False, False),
+])
+def test_a_host_keeps_the_server_for_itself_without_the_users_setting(monkeypatch, value, setting, kept):
+    """A program that holds NikShBridge and goes on using adb after it sets NIKSHBRIDGE_KEEP_ADB_SERVER for its own NikShBridge:
+    the setting is the user's, read by their own NikShBridge too (ADB Central 1.7.0: ADBCENTRAL_KEEP_ADB_SERVER)."""
+    from nikshbridge.adb.gui import devices
+    if value is None:
+        monkeypatch.delenv("NIKSHBRIDGE_KEEP_ADB_SERVER", raising=False)
+    else:
+        monkeypatch.setenv("NIKSHBRIDGE_KEEP_ADB_SERVER", value)
+    assert devices.keep_adb_server(setting) is kept
