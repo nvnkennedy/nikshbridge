@@ -182,7 +182,11 @@ def test_watch_only_takes_no_typing_closes_no_tab_and_opens_nothing(gui, monkeyp
     assert window.tabs.indexOf(page) >= 0, "the user closed a tab while a test runs"
     assert any("a test runs" in text for _kind, text in told)
     sent = []
-    monkeypatch.setattr(page, "writer", type("W", (), {"send": lambda self, data: sent.append(data)})(), raising=False)
+    # (the page's own writer stays: replaced, the real one was never closed and outlived the test on CI)
+    if page.writer is not None:
+        monkeypatch.setattr(page.writer, "send", sent.append)
+    if getattr(page, "editor", None) is not None:
+        monkeypatch.setattr(page.editor, "feed", sent.append)
     page._on_keys(b"dir\r")
     assert sent == [] and "watch only: a test runs" in text_of(page.term)
     refused = bridge.ask("open_local_terminal")
@@ -218,11 +222,19 @@ def test_a_held_session_drops_without_a_card(gui, monkeypatch):
 
 
 # ---- asleep ----
-def test_a_target_asleep_is_not_tried_and_shift_r_is_one_reconnect(session, gui, ssh_server, bridge, no_holds):  # noqa: F811
+def test_asleep_answers_the_hosts_that_sleep(bridge, no_holds):
+    answer = bridge.ask("asleep", hosts=["Target-1", "127.0.0.1"], reason="the target is off")
+    assert answer["ok"] and answer["result"] == {"asleep": ["127.0.0.1", "target-1"]}, answer
+    assert no_holds.asleep_reason("TARGET-1") == "the target is off"
+    assert bridge.ask("asleep", hosts=[])["result"] == {"asleep": []}
+    bad = bridge.ask("asleep", hosts="127.0.0.1")
+    assert bad["ok"] is False
+
+
+def test_a_target_asleep_is_not_tried_and_shift_r_is_one_reconnect(session, gui, ssh_server, no_holds):  # noqa: F811
     widget = session()
     assert gui(lambda: "$" in text_of(widget.term))
-    answer = bridge.ask("asleep", hosts=["127.0.0.1"], reason="the target is off · it reconnects when it is up")
-    assert answer["ok"] and answer["result"] == {"asleep": ["127.0.0.1"]}, answer
+    no_holds.set_asleep(["127.0.0.1"], "the target is off · it reconnects when it is up")
     ssh_server.transports[0].close()                 # the target is switched off
     assert gui(lambda: "the target is off · it reconnects when it is up" in text_of(widget.term), 20)
     _settle(gui, 4)
@@ -230,9 +242,6 @@ def test_a_target_asleep_is_not_tried_and_shift_r_is_one_reconnect(session, gui,
     assert widget.quiet_drop
     widget._manual_reconnect()                       # Shift+R: one reconnect of its own
     assert gui(lambda: widget._writer is not None and not widget._reconnecting, 40), "Shift+R did not reconnect"
-    assert bridge.ask("asleep", hosts=[])["result"] == {"asleep": []}
-    bad = bridge.ask("asleep", hosts="127.0.0.1")
-    assert bad["ok"] is False
 
 
 def test_a_host_reserves_the_port_of_an_open_session_and_hears_once_it_is_free(gui, monkeypatch, bridge, no_holds):

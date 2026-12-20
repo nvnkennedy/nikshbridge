@@ -72,7 +72,7 @@ def test_the_setting_is_in_settings_and_the_schema():
     assert settings.DEFAULTS["duplicate_session_action"] == "new"
     fields = {f["key"]: f for s in settings_api.schema()["sections"] for f in s["fields"]}
     assert [c["value"] for c in fields["duplicate_session_action"]["choices"]] == [
-        "new", "switch"]
+        "new", "terminal", "switch"]                 # (1.2.0: ADB Central's "Terminal only", a terminal in the open tab)
 
 
 

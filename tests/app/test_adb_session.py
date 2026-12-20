@@ -320,7 +320,6 @@ def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, open
     assert follow.isCheckable() and follow.isChecked()          # (a terminal follows its output from the start)
     tab.type("flood 300\r")
     tab.says("line 299")
-    term._feed(b"".join(b"not drawn yet %d\r\n" % i for i in range(60)))      # (in a flood the pump draws every third tick only)
     follow.click()                                              # off: what comes does not move the view
     assert not follow.isChecked()
     shown = top_line()
@@ -344,6 +343,25 @@ def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, open
         here.setattr(devices, "watch", lambda: type("Watch", (), {"restart_server": lambda self: asked.append("restart")})())
         buttons["Restart ADB"].click()
     assert asked == ["restart"]
+
+
+def test_follow_output_off_in_a_flood_counts_the_lines_not_drawn_yet(qapp):
+    """(The row's Follow output, the helper's check, on a bare terminal: it fed lines into a live device's terminal, which
+    failed on CI's Mac only.) In a flood the pump draws every third tick only: turning Follow output off counts what was fed
+    and not drawn yet first, or the view was moved back by those lines as well at the next refresh."""
+    from nikshbridge.gui.vt100 import Vt100Terminal
+    term = Vt100Terminal(send_fn=lambda data: None, cols=80, rows=24)
+    try:
+        term.feed(b"".join(b"line %d\r\n" % i for i in range(300)))
+        term._feed(b"".join(b"not drawn yet %d\r\n" % i for i in range(60)))      # (fed, not drawn)
+        term.follow_output(False)
+        top = len(term.screen.history.top) - term._view_offset
+        shown = term.screen.row_text(top).rstrip()
+        term.feed(b"".join(b"later %d\r\n" % i for i in range(100)))
+        assert term.screen.row_text(len(term.screen.history.top) - term._view_offset).rstrip() == shown
+        assert shown.startswith("not drawn yet"), shown
+    finally:
+        term.deleteLater()
 
 
 # ---- the pages ----

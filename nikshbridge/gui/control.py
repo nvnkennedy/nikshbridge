@@ -1849,7 +1849,7 @@ class ControlBridge(QObject):
         timeout = 60.0 if timeout is None else _number("timeout", timeout, 0, _MAX_RUN)
         target = self._session(session)
         handler = target.handler
-        if target.kind == "adb":
+        if getattr(target, "kind", "") == "adb":     # (a stand-in of a session may have no kind: SSH, as before)
             work = self._device_run(session, target, command, timeout)
         elif handler is None or not hasattr(type(handler), "run"):
             raise ProtocolError(f"session {session!r} has no SSH connection to run on")
