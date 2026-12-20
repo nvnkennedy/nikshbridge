@@ -1,6 +1,6 @@
 # Changes
 
-## 1.1.0 (not released yet)
+## 1.1.0 (20.12.2026)
 
 It joins ADB Central up to 1.7.0.
 
