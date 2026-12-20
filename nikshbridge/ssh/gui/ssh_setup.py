@@ -75,7 +75,8 @@ class SetupBar(QFrame):
         self.host = host or ""
         self.text.setTextFormat(Qt.RichText)
         self.text.setText(f"<b>{html.escape(self.host)} is on, but no SSH server is running "
-                          f"there.</b> NikShBridge can install one, no download needed.")
+                          f"there.</b> NikShBridge can install one: Microsoft's OpenSSH, "
+                          "downloaded the first time (15 MB).")
         # (the text beside it has the whole name)
         self.button.setText(f"Set up SSH on {self.host}…" if len(self.host) <= 20
                             else "Set up SSH there…")

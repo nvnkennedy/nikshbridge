@@ -10,6 +10,7 @@ Credentials (password never echoed, never stored in plaintext):
     --password           prompt interactively (hidden)
     --password-stdin     read it from standard input (scripts / CI)
     NIKSHBRIDGE_PASSWORD    environment variable, if neither flag is given
+                         (Shell Central's SHELLCENTRAL_PASSWORD too)
     --use-stored         read from the OS credential vault
     store-credential     save to the OS vault, then exit
     --key FILE           use a private key instead of a password
@@ -153,9 +154,10 @@ def _sweep_setup_stages(tmp: str) -> None:
 
 def launch_setup_server(install_pip: bool = False, port: int = 22) -> bool:
     """
-    Launch the bundled, OFFLINE OpenSSH-Server setup (for the GUI's "Set up SSH
-    server" button). Triggers the UAC prompt and opens a visible window that
-    shows progress and the final verification.
+    Launch the OpenSSH-Server setup (for the GUI's "Set up SSH server" button):
+    the bundled script, with Microsoft's OpenSSH that openssh.fetch downloaded
+    before; the setup itself needs no network. Triggers the UAC prompt and
+    opens a visible window that shows progress and the final verification.
 
     The script + the OpenSSH ZIPs are first copied to a stable temp folder so
     the elevated process (and the install) survive even if the GUI — or, when
@@ -228,9 +230,30 @@ def launch_setup_server(install_pip: bool = False, port: int = 22) -> bool:
 DOCS_URL = "https://pypi.org/project/nikshbridge/"
 
 
+def _readme_file() -> str:
+    """The README an installed NikShBridge carries (a wheel has it as the
+    package's description), written to a file to open; "" without one."""
+    import tempfile
+    from importlib import metadata
+    try:
+        found = metadata.metadata("nikshbridge")
+        text = found.get_payload() or found.get("Description") or ""
+    except Exception:
+        return ""
+    if not text.strip():
+        return ""
+    path = os.path.join(tempfile.gettempdir(), "nikshbridge-README.md")
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except OSError:
+        return ""
+    return path
+
+
 def open_docs(argv=None) -> int:
     """Console entry point (`nikshbridge ssh docs`): open the rendered docs in a
-    browser, falling back to the README bundled in the package."""
+    browser, falling back to the README the installed package carries."""
     import webbrowser
     try:
         if webbrowser.open(DOCS_URL):
@@ -238,11 +261,11 @@ def open_docs(argv=None) -> int:
             return 0
     except Exception:
         pass
-    readme = os.path.join(os.path.dirname(__file__), "README.md")
-    if os.path.exists(readme):
+    readme = _readme_file()
+    if readme:
         from pathlib import Path
         webbrowser.open(Path(readme).resolve().as_uri())
-        print(f"Opened bundled README: {readme}")
+        print(f"Opened the README: {readme}")
     else:
         print(f"Docs: {DOCS_URL}")
     return 0
@@ -639,10 +662,23 @@ def _resolve_password(args, login_user: str, host: str | None) -> Secret | None:
         return prompt_password(f"Password for {login_user}: ")
     if getattr(args, "password_stdin", False):
         return Secret(sys.stdin.readline().rstrip("\r\n"))
-    env = os.environ.get("NIKSHBRIDGE_PASSWORD")
+    env = _env("PASSWORD")
     if env is not None:
         return Secret(env)
     return None
+
+
+def _env_name(name: str):
+    """Which variable gives *name*: NIKSHBRIDGE_<name>, else Shell Central's
+    SHELLCENTRAL_<name> (scripts written for it still work); None without one."""
+    return next((v for v in ("NIKSHBRIDGE_" + name, "SHELLCENTRAL_" + name)
+                 if v in os.environ), None)
+
+
+def _env(name: str):
+    """The value of :func:`_env_name`'s variable; None without one."""
+    found = _env_name(name)
+    return os.environ[found] if found else None
 
 
 def _stdin_is_console() -> bool:
@@ -674,11 +710,12 @@ def _winrm_password(args, login_user: str) -> Secret:
     error where it came from.
 
     An explicit choice (--use-stored, --password, --password-stdin) wins.
-    NIKSHBRIDGE_PASSWORD is used only when there is nobody to ask: it is usually
-    set for the SSH targets, and a wrong password sent to a domain account
-    counts toward locking it, so at a terminal the password is asked for."""
+    NIKSHBRIDGE_PASSWORD (or Shell Central's name) is used only when there is
+    nobody to ask: it is usually set for the SSH targets, and a wrong password
+    sent to a domain account counts toward locking it, so at a terminal the
+    password is asked for."""
     interactive = _stdin_is_console()
-    from_env = os.environ.get("NIKSHBRIDGE_PASSWORD") is not None
+    from_env = _env_name("PASSWORD")
     if args.use_stored:
         source = "the OS credential vault (--use-stored)"
     elif args.password:
@@ -686,10 +723,10 @@ def _winrm_password(args, login_user: str) -> Secret:
     elif args.password_stdin:
         source = "standard input (--password-stdin)"
     elif from_env and not interactive:
-        source = "NIKSHBRIDGE_PASSWORD"
+        source = from_env
     elif interactive:
         if from_env:
-            print("NIKSHBRIDGE_PASSWORD is set, but at a terminal the WinRM password "
+            print(f"{from_env} is set, but at a terminal the WinRM password "
                   "is asked for (a wrong one counts toward locking the account); "
                   "--password-stdin passes it on purpose.", file=sys.stderr)
         return prompt_password(f"Password for {login_user}@{args.host}: ")
@@ -739,7 +776,7 @@ def _build_config(args) -> SSHConfig:
     domain = args.domain or base.get("domain") or None
     login_user = f"{domain}\\{user}" if domain else user
     password = _resolve_password(args, login_user, host)
-    jump_password = os.environ.get("NIKSHBRIDGE_JUMP_PASSWORD") or None
+    jump_password = _env("JUMP_PASSWORD") or None
     if name:
         from ..gui.sessions import SessionStore
         if password is None and not args.passwordless:

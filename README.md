@@ -118,7 +118,8 @@ The whole window can live inside another application: a ready widget for Qt prog
 
 ## Your data
 
-- Sessions and settings are in `~/.nikshbridge`. The variable `NIKSHBRIDGE_HOME` names another folder.
+- Sessions and settings are in `~/.nikshbridge`. The variable `NIKSHBRIDGE_HOME` names another folder. Scripts written for Shell
+  Central keep working: `SHELLCENTRAL_PASSWORD` and `SHELLCENTRAL_JUMP_PASSWORD` count where NikShBridge's name is not set.
 - Passwords are kept only in the password store of your system, for example the Windows Credential Manager.
 
 ## Work on it

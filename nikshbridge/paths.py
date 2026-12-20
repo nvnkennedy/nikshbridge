@@ -1,6 +1,7 @@
 """Where NikShBridge keeps its per-user state: one answer for the window, the engines and the commands.
 
-``NIKSHBRIDGE_HOME`` relocates it (portable installs, tests).
+``NIKSHBRIDGE_HOME`` relocates it (portable installs, tests). Shell Central's ``SHELLCENTRAL_HOME`` does not: following it would move
+the folder of someone who has it set, and their sessions would seem gone (old_tools reads Shell Central's sessions there).
 """
 
 from __future__ import annotations

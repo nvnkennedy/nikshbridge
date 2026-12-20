@@ -39,5 +39,15 @@ def test_no_network_says_where_to_put_it(page):
         openssh.fetch()
 
 
+def test_the_setup_bar_does_not_promise_no_download(app):
+    """(It said "no download needed", as in Shell Central, whose package had OpenSSH in it; here it is fetched the first time.)"""
+    from nikshbridge.ssh.gui.ssh_setup import SetupBar
+    bar = SetupBar()
+    bar.offer("lab-pc")
+    said = bar.text.text().lower()
+    bar.deleteLater()
+    assert "lab-pc" in said and "no download" not in said and "download" in said
+
+
 def test_the_real_list_is_pinned():
     assert all(len(checksum) == 64 for checksum in openssh.FILES.values()) and openssh.RELEASE in openssh.URL

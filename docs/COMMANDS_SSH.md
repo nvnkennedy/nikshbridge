@@ -41,14 +41,15 @@ list and the shell history). It comes from, in this order:
 1. `--use-stored`: the OS credential vault (see [store-credential](#nikshbridge-ssh-store-credential));
 2. `--password`: a hidden prompt;
 3. `--password-stdin`: one line read from standard input, for scripts;
-4. the `NIKSHBRIDGE_PASSWORD` environment variable;
+4. the `NIKSHBRIDGE_PASSWORD` environment variable (Shell Central's `SHELLCENTRAL_PASSWORD` when it is not set);
 5. the password stored with a saved session, when `--session` is used.
 
 With none of these, NikShBridge logs in with your SSH key (`--key`, the SSH agent,
 or the default keys in `~/.ssh`) and, failing that, tries a blank password, which
 is what many lab targets use. `--passwordless` restricts it to keys.
 
-A jump host's password comes from `NIKSHBRIDGE_JUMP_PASSWORD` or, with `--session`,
+A jump host's password comes from `NIKSHBRIDGE_JUMP_PASSWORD` (or Shell Central's
+`SHELLCENTRAL_JUMP_PASSWORD`) or, with `--session`,
 the session's own jump password, else the shared one from the GUI's Settings
 (also when `--jump-host` adds a jump host to a session saved without one).
 
@@ -100,7 +101,8 @@ every character instead.
 ### State folder
 
 Saved sessions and settings live in `~/.nikshbridge`. Set
-`NIKSHBRIDGE_HOME` to use another folder.
+`NIKSHBRIDGE_HOME` to use another folder. Shell Central's `SHELLCENTRAL_HOME`
+does not move it; it says where Shell Central's sessions are taken over from.
 
 ## Connection options
 

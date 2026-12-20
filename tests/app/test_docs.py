@@ -51,6 +51,48 @@ def test_every_public_name_of_the_widget_is_documented():
     assert not {n for n in names - qt if n not in page}
 
 
+def test_the_menus_hosts_md_names_are_the_windows(gui):
+    """(It named File, Edit, View, Session, Themes, Help: Shell Central's menus.) The list of the menus is the window's, and each
+    "menu:..." place written there is one in them."""
+    from nikshbridge.gui import qtutil
+    from nikshbridge.gui.control import _plain
+    from nikshbridge.gui.embed import NikShBridgeWidget
+    widget, places = NikShBridgeWidget(), set()
+
+    def walk(menu, place):
+        for action in menu.actions():
+            here = f"{place}/{_plain(action.text())}"
+            if qtutil.menu_of(action) is not None:
+                walk(qtutil.menu_of(action), here)
+            elif not action.isSeparator():
+                places.add(here)
+    try:
+        titles = [_plain(menu.title()) for menu in widget.menus()]
+        for menu in widget.menus():
+            walk(menu, "menu:" + _plain(menu.title()))
+    finally:
+        widget.shutdown()
+        widget.deleteLater()
+    assert qtutil.wait_parked(15)
+    page = text("HOSTS.md")
+    written = set(re.findall(r'"(menu:[^"]+)"', page))
+    assert written and not written - places, sorted(written - places)
+    assert re.search(r"NikShBridge's menus \(([^)]+)\)", page).group(1).split(", ") == titles
+
+
+def test_docs_without_a_browser_open_the_readme_the_package_carries(monkeypatch):
+    """(Shell Central opened the README in its package; here it looked for one that is not there.) No browser for the web page: the
+    README an installed NikShBridge carries opens instead, from a wheel too."""
+    import webbrowser
+    from urllib.parse import urlparse
+    from urllib.request import url2pathname
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or url.startswith("file:"))
+    assert ssh_cli.open_docs() == 0
+    assert opened[0] == ssh_cli.DOCS_URL and len(opened) == 2 and opened[1].startswith("file:"), opened
+    assert "# NikShBridge" in Path(url2pathname(urlparse(opened[1]).path)).read_text(encoding="utf-8")
+
+
 def test_links_inside_the_references_lead_somewhere():
     for name in ("HOSTS.md", "COMMANDS_SSH.md", "COMMANDS_ADB.md"):
         page = text(name)

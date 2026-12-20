@@ -1814,7 +1814,7 @@ class ControlBridge(QObject):
         return self.widget.action_names()
 
     # the menus for a host that shows them in its own. An action's name is its
-    # public one (action_names), else its place: "menu:Edit/Copy".
+    # public one (action_names), else its place: "menu:Session/Copy".
     def cmd_menus(self, rid):
         self._menus = self._read_menus()
         return self._menus

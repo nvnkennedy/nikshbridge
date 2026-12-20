@@ -321,7 +321,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `press_toast` | `toast`, `action` | `{}` — press a button of a message of a device's page: an `id` of its `actions`; an error when it has none of that name |
 | `action_names` | — | `["session", "local", …]` (see [Action names](#joining-the-hosts-menus-and-toolbars)) |
 | `menus` | — | NikShBridge's menus as they are now, for a host that shows them in its own: `[{"text", "visible", "items"}, …]`, an item an action `{"name", "text", "enabled", "checkable", "checked", "visible", "shortcut", "tip"}`, a menu, or `{"separator": true}`. `actions_changed` says when to ask again |
-| `trigger_action` | `name` | `{}` — as if its menu item was chosen. A name from `action_names` or from `menus` (`"menu:Edit/Copy"` for an action without a name of its own) |
+| `trigger_action` | `name` | `{}` — as if its menu item was chosen. A name from `action_names` or from `menus` (`"menu:Session/Copy"` for an action without a name of its own) |
 | `confirm_close` | optional `ask` (default true), `detail` (default false) | `true` when nothing is open (no session, no remote-file editor with unsaved changes) or the user agreed to close; answered when they have. `ask` false: the user is not asked, and `true` only when nothing is open. With `detail`: `{"ok", "asked", "sessions"` (as `sessions`)`, "unsaved_editors"` (how many)`}`. To close whatever is open, send `shutdown` |
 | `shutdown` | optional `wait` (s, default 6, 0 to 60: more counts as 60) | `{}` — closes every session (waiting up to `wait` for remote ports to be released, and no longer) and ends the process |
 
@@ -667,7 +667,7 @@ Each returns an [`EmbeddedSession`](#embeddedsession) and shows the new tab.
 |---|---|
 | `action_names()` | The names `action()` accepts. |
 | `action(name)` | An NikShBridge command as a `QAction`, to put on the host's own toolbar or menu. It is the window's own action (the one in its menus), so it follows NikShBridge's state. `KeyError` for an unknown name. |
-| `menus()` | NikShBridge's menus (File, Edit, View, Session, Themes, Help) as `QMenu`s (Themes is hidden while the host decides the theme): `host.menuBar().addMenu(menu)`. Pair it with `menu_bar=False`. Their shortcuts still only work while the focus is inside NikShBridge. |
+| `menus()` | NikShBridge's menus (File, View, Device, Session, Tools, Help) as `QMenu`s (Device is hidden while the ADB part is off, the themes in View while the host decides the theme): `host.menuBar().addMenu(menu)`. Pair it with `menu_bar=False`. Their shortcuts still only work while the focus is inside NikShBridge. |
 | `main_window` | The `MainWindow` inside, for anything this API does not cover. Its methods are internal and can change in any release. |
 
 Action names:
