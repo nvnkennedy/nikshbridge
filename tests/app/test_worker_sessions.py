@@ -190,7 +190,11 @@ def test_the_logs_page_follows_and_stops(session, gui):
     logs._start()
     gui(lambda: False, 1)
     logs._stop()
-    assert gui(lambda: not logs._running(logs._stopping), 10)
+    # Stop does not cut short the question what log tools the target has: a stream stopped while it is asked ends when it is answered,
+    # or at its limit (LogTarget._TIMEOUT, 10 s: this server never answers it), and then by Ctrl-C, TERM and KILL (up to ~13 s).
+    # The wait was 10 s, the question's own limit: here it ended after 9.5 s, on macOS (CI, 19. and 20.12.) after more than 10.
+    from nikshbridge.ssh.gui.log_sources import LogTarget
+    assert gui(lambda: not logs._running(logs._stopping), LogTarget._TIMEOUT + 15)
 
 
 def test_a_shell_that_is_late_is_tried_again_and_a_no_is_taken(gui, ssh_session, ssh_server, monkeypatch):
