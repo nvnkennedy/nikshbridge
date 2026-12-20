@@ -747,6 +747,11 @@ def test_real_shell_busy_with_a_command_does_not_freeze_a_paste(qapp, tmp_path, 
         s = widget.term.screen
         return "".join(s.row_text(i) for i in range(s.total_rows))
 
+    def ran(word):
+        # its output: a row of its own (the typed line has "echo" before it)
+        s = widget.term.screen
+        return any(s.row_text(i).strip() == word for i in range(s.total_rows))
+
     widget = LocalTerminalWidget()
     try:
         assert wait_until(lambda: widget.shell is not None and screen().strip(), 30)
@@ -764,9 +769,16 @@ def test_real_shell_busy_with_a_command_does_not_freeze_a_paste(qapp, tmp_path, 
             # a console throws away what is typed while it handles Ctrl+C (the
             # rest of the paste too): type again once the prompt is back
             assert wait_until(lambda: "KeyboardInterrupt" in screen(), 30)
-            wait_until(lambda: False, 0.7)
-        widget._on_keys(b"echo after-the-interrupt\r")
-        assert wait_until(lambda: screen().count("after-the-interrupt") >= 2, 30)
+            # (PowerShell "PS ...> ", cmd "C:\\...>"; a fixed 0.7 s was not always
+            # enough on CI's Windows 3.11, 20.12. - the cause NOT proven: the screen
+            # below tells, if it fails again, whether the line was thrown away)
+            wait_until(lambda: widget._cursor_line_head().rstrip().endswith(">"), 15)
+        for _ in range(3):
+            widget._on_keys(b"echo after-the-interrupt\r")
+            if wait_until(lambda: ran("after-the-interrupt"), 10):
+                break
+        else:
+            pytest.fail("the shell never ran a line typed after Ctrl+C:\n" + screen())
     finally:
         shell = widget.shell
         widget.close_session()
