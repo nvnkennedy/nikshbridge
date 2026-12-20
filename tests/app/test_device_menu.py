@@ -420,6 +420,37 @@ def test_the_new_session_form_lists_the_devices_as_the_window_finds_them(gui):
     form.deleteLater()
 
 
+def test_the_new_session_form_shows_every_device_in_a_list_to_pick_from(gui):
+    """The user, 20.12.: "lets say multiple devices are plugged in, then it needs to show like adbcentral of all the devices down
+    and i can choose". As ADB Central's "Devices on this PC": each device a row with its state; a click picks it, a double click
+    opens it; none, and the list says how to get one."""
+    from nikshbridge.adb.gui.devices import Found
+    from nikshbridge.kinds.forms import AdbForm
+    form = AdbForm()
+    form.show()
+    form.show_devices([Found("A1", "Phone", "device", "USB"), Found("B2", "Tablet", "device", "Wi-Fi"),
+                       Found("C3", "Head unit", "unauthorized", "USB")])
+    rows = [form.devices.item(i).text() for i in range(form.devices.count())]
+    assert form.devices.isVisibleTo(form) and len(rows) == 3, rows
+    assert all(serial in row for serial, row in zip(("A1", "B2", "C3"), rows)) and "unauthorized" in rows[2], rows
+    form.devices.setCurrentRow(1)
+    assert form.device.currentData() == ("device", "B2")
+    form.device.setCurrentIndex(0)
+    assert form.devices.currentRow() == 0
+    opened = []
+    form.opened.connect(lambda: opened.append(True))
+    form.devices.itemDoubleClicked.emit(form.devices.item(2))
+    assert form.device.currentData() == ("device", "C3") and opened == [True]
+    form.show_devices([])
+    assert form.devices.count() == 1 and "C3" in form.devices.item(0).text() and "not connected" in form.devices.item(0).text()
+    fresh = AdbForm()                       # (the one picked stays while it is away; with none picked the list says how)
+    fresh.show_devices([])
+    assert fresh.devices.count() == 1 and not fresh.devices.item(0).flags() & Qt.ItemIsSelectable
+    assert "USB debugging" in fresh.devices.item(0).text()
+    for made in (form, fresh):
+        made.deleteLater()
+
+
 def test_a_session_for_whichever_device_is_plugged_in_can_be_edited():
     from nikshbridge.kinds.forms import AdbForm
     form = AdbForm()

@@ -184,6 +184,7 @@ class SessionDialog(QDialog):
         lay.addWidget(self.console_form)
         self.adb_form = AdbForm()
         self.adb_form.changed.connect(self._refit_later)
+        self.adb_form.opened.connect(self.accept)            # (a device double-clicked in its list)
         lay.addWidget(self.adb_form)
 
         # --- SSH group ---

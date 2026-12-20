@@ -61,3 +61,45 @@ print(title_bars.set_dark(handle, True), title_bars.is_dark(handle), title_bars.
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env, cwd=ROOT)
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["True", "True", "True", "False"], done.stdout
+
+
+def test_a_window_comes_with_the_themes_title_bar_and_a_switch_changes_those_open():
+    """(It was set when a window got the keyboard - after it was on screen; one that never got it kept Windows' own colours,
+    and a theme switch left the open ones as they were until each was activated.) Qt makes each window with the theme's title
+    bar before it is on screen, and a switch changes those open. Windows' own calls, on windows never shown."""
+    code = r"""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog
+from nikshbridge.gui import theme, title_bars
+app = QApplication([])
+
+def made():
+    d = QDialog(); d.setAttribute(Qt.WA_DontShowOnScreen, True)
+    return d, int(d.winId())
+theme.set_active("light"); title_bars.follow(app)
+white, white_handle = made()
+theme.set_active("dark"); title_bars.theme_changed("dark"); app.processEvents()
+black, black_handle = made()
+print(title_bars.is_dark(white_handle) is not None, title_bars.is_dark(black_handle), title_bars.is_dark(white_handle))
+theme.set_active("light"); title_bars.theme_changed("light"); app.processEvents()
+print(title_bars.is_dark(white_handle), title_bars.is_dark(black_handle))
+"""
+    env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
+    env["PYTHONPATH"] = ROOT
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env, cwd=ROOT)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["True", "True", "True", "False", "False"], done.stdout
+
+
+def test_a_window_that_comes_on_screen_has_its_title_drawn_anew(gui, monkeypatch):
+    """A dark window that came up behind another program had its title's text in a light one's colours until it was
+    activated (the user, 20.12., after the first fix). Each window of ours that comes on screen is drawn once more."""
+    from nikshbridge.gui import title_bars
+    drawn = []
+    monkeypatch.setattr(title_bars, "_has_title", lambda handle: handle == 4242)
+    monkeypatch.setattr(title_bars, "_redraw_title", drawn.append)
+    title_bars._shown(None, 0x8002, 4242, 0, 0, 0, 0)
+    title_bars._shown(None, 0x8002, 4242, -4, 0, 0, 0)          # (a part of it, not the window)
+    title_bars._shown(None, 0x8002, 5151, 0, 0, 0, 0)           # (no title bar: a menu, a tooltip)
+    gui(lambda: drawn, 2)
+    assert drawn == [4242]

@@ -23,7 +23,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, QEvent, QPoint, QSize, QTimer, QThread, Signal
 from PySide6.QtGui import QIcon, QKeySequence
-from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QDockWidget,
+from PySide6.QtWidgets import (QMainWindow, QSizePolicy, QWidget, QVBoxLayout, QHBoxLayout, QDockWidget,
                                QLabel, QLineEdit, QMessageBox, QToolButton,
                                QApplication, QDialog, QFormLayout, QSpinBox,
                                QDialogButtonBox, QWidgetAction)
@@ -1469,6 +1469,8 @@ class MainWindow(QMainWindow):
         self._sync_theme_menu()
         self._refresh_tab_icons()
         self._refresh_home()
+        from . import title_bars
+        title_bars.theme_changed(name)       # (the title bars of the windows open now; in our own process only)
         self.theme_changed.emit(name)
 
     _icon_mode = None                    # "light" / "dark": the taskbar's mode the icon was set for (hosted: none)
@@ -2228,7 +2230,7 @@ class MainWindow(QMainWindow):
         self._adb_chip = _Chip("ADB off", "dim", "adb, for phones and head units")
         self._adb_chip.clicked.connect(self._show_adb_menu)          # (the server's menu, as ADB Central's chip had it)
         self._adb_chip.hide()
-        self._devices_chip = _Chip("No devices", "dim", "The devices adb sees")
+        self._devices_chip = _Chip("No devices", "dim", "The devices adb sees", gives_way=True)
         self._devices_chip.clicked.connect(lambda: self._sessions_by_key(True))
         self._devices_chip.hide()
         self._log_chip = _Chip("Log", "dim", "Show or hide the log")
@@ -2236,7 +2238,7 @@ class MainWindow(QMainWindow):
         self._summary = _Chip("0 sessions open", "dim", "Open sessions")
         self._summary.clicked.connect(lambda: self._sessions_by_key(True))
         from .. import __version__
-        self._version_chip = _Chip(f"NikShBridge {__version__}", "dim", "NikShBridge's version - About")
+        self._version_chip = _Chip(f"NikShBridge {__version__}", "dim", "NikShBridge's version - About", gives_way=True)
         self._version_chip.clicked.connect(self.show_about)
         for chip in (self._adb_chip, self._devices_chip, *self._chips()):
             bar.addPermanentWidget(chip)
@@ -3726,9 +3728,10 @@ class _Where(QLabel):
 
 
 class _Chip(QToolButton):
-    """A chip in the status bar: a coloured dot and a few words."""
+    """A chip in the status bar: a coloured dot and a few words. *gives_way*: it never holds the window wide (the version, the
+    devices): in a narrow window its words are shortened, then left out; wide again, they are whole."""
 
-    def __init__(self, text, state="dim", tip="", parent=None):
+    def __init__(self, text, state="dim", tip="", parent=None, gives_way=False):
         super().__init__(parent)
         self.setObjectName("statusChip")
         self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -3737,12 +3740,51 @@ class _Chip(QToolButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(tip)
         self.setFixedHeight(18)
+        self.gives_way = gives_way
+        self.full_text, self._whole = "", None
+        if gives_way:                        # (a tool button is Fixed: its layout would take the whole width as the least)
+            self.setSizePolicy(QSizePolicy.Preferred, self.sizePolicy().verticalPolicy())
         self.set_state(text, state)
 
     def set_state(self, text, state="dim"):
+        self.full_text = text
         self.setText(text)
         self.setIcon(_dot_icon(state))
         self.setProperty("state", state)
+        if self.gives_way:
+            self._whole = None
+            self.updateGeometry()
+            self._fit()
+
+    def sizeHint(self):
+        if not self.gives_way:
+            return super().sizeHint()
+        if self._whole is None:              # (measured with the whole words, not the shortened ones shown)
+            shown = self.text()
+            self.blockSignals(True)
+            QToolButton.setText(self, self.full_text)
+            self._whole = super().sizeHint()
+            QToolButton.setText(self, shown)
+            self.blockSignals(False)
+        return self._whole
+
+    def minimumSizeHint(self):
+        return QSize(0, self.sizeHint().height()) if self.gives_way else super().minimumSizeHint()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.gives_way:
+            self._fit()
+
+    def _fit(self) -> None:
+        whole = self.sizeHint().width()
+        if self.width() >= whole:
+            text = self.full_text
+        else:
+            room = self.width() - (whole - self.fontMetrics().horizontalAdvance(self.full_text))
+            text = self.fontMetrics().elidedText(self.full_text, Qt.ElideRight, room) if room > 12 else ""
+        if text != self.text():
+            QToolButton.setText(self, text)
 
 
 def _dot_icon(state):

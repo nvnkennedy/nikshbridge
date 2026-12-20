@@ -55,10 +55,25 @@ def test_the_line_ends_with_its_mark_and_a_clean_screen():
     assert b"findstr()" in line and shell_page.MARK not in line          # (its echo is not its mark)
 
 
+def test_with_the_welcome_block_it_is_plain_letters_and_short_enough_to_type():
+    """On Windows the device prints the welcome block (after its console's clean screen): it is typed as a printf format in plain
+    letters, and a line of a usual block stays far below what a device's shell takes in a line (about 4000)."""
+    from nikshbridge.gui import intro
+    block = intro.build(intro.adb_chips({"name": "Bench"}, {"manufacturer": "Volkswagen", "model": "MIB3 head unit",
+                                                             "android_version": "13", "abi": "arm64-v8a"}, "192.168.170.10:5555"),
+                        200).encode("utf-8")
+    line = shell_page.setup_line(clear=True, welcome=block)
+    assert line.endswith(b"\r") and line.count(b"\r") == 1 and b"\n" not in line and b"\x1b" not in line
+    assert all(32 <= byte < 127 for byte in line[:-1]), "a byte typed that is not a plain letter"
+    assert len(line) < shell_page.LONGEST_LINE < 4000, len(line)
+    assert shell_page.setup_line(clear=False, welcome=block) == shell_page.setup_line(clear=False)   # (elsewhere: shown here)
+
+
 def test_the_terminal_gets_it_once_and_shows_none_of_it(qapp, opened, device):
     tab = opened().ready()
     assert "findstr" not in tab.all_text() and shell_page.MARK.decode() not in tab.all_text()
-    assert tab.text().startswith("fake:/ $"), tab.text()
+    # (the welcome block above it, then the prompt)
+    assert "\n".join(row for row in tab.text().split("\n") if not row.startswith(("┌", "│", "└"))).startswith("fake:/ $"), tab.text()
     tab.type("echo typed after\r")
     tab.says("typed after")
     assert device.setups() == 1

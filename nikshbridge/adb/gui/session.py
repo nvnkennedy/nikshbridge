@@ -315,22 +315,29 @@ class AdbSession(Device, StripPage):
     # ---- connecting ----
     def _on_connected(self, handler, info=None):
         if not self._session_closed and self.handler is None and not getattr(self, "_intro_shown", False):
-            self._show_intro(handler, info)
+            self._intro_shown = True
+            self._intro_from = (handler, info)
+            self.term_page.set_welcome(self._welcome)
         with self._quietly():
             super()._on_connected(handler, info)
 
-    def _show_intro(self, handler, info) -> None:
-        """The welcome block in the terminal, once, before the device's prompt (as SSH, serial and local terminals
-        have it, and ADB Central's had): NikShBridge and its version, the session's kind, the device, its Android,
-        its serial or address."""
+    def _welcome(self) -> bytes:
+        """The welcome block of the terminal, once, above the device's first prompt (as SSH, serial and local terminals
+        have it, and ADB Central's had): NikShBridge and its version, the session's kind, the device, its Android, its
+        serial or address. Made when the first prompt is there, with what is known of the device by then (the connect's
+        quick identity, else the details that came after it)."""
         from ...gui import intro
-        self._intro_shown = True
-        identity = {k: v for k, v in (info or {}).items() if not str(k).startswith("_")} if isinstance(info, dict) else {}
+        handler, info = getattr(self, "_intro_from", (None, None))
+        identity = {k: v for k, v in info.items() if not str(k).startswith("_")} if isinstance(info, dict) else {}
+        details = getattr(self, "_details", None) or {}
+        for key in ("manufacturer", "model", "android_version", "abi"):
+            if not identity.get(key) and details.get(key):
+                identity[key] = details[key]
         try:
-            self.term.notice(intro.build(intro.adb_chips(self.session, identity, getattr(handler, "serial", "") or ""),
-                                         self.term.cols).encode("utf-8"))
-        except Exception:                # (a welcome is never worth a failed connect)
-            pass
+            return intro.build(intro.adb_chips(self.session, identity, getattr(handler, "serial", "") or ""),
+                               self.term.cols).encode("utf-8")
+        except Exception:                # (a welcome is never worth a failed shell)
+            return b""
 
     def _on_reconnected(self, ok):
         with self._quietly():

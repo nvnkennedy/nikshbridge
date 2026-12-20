@@ -11,7 +11,16 @@
 - The version is at the bottom of the window again (a click shows About).
 - The 'adb & scrcpy' window, opened from Settings, comes up in front and can be used (it waited behind Settings).
 - A device's terminal opens with the welcome block, as SSH, serial and local terminals do: NikShBridge and its version, the
-  session, the device, its Android, its serial or address.
+  session, the device, its Android, its serial or address. On Windows the device prints it after its console's clean screen, so
+  it is on the screen above the prompt (written before, it went into the scrollback); it is made when the first prompt comes,
+  with the device's model and Android known by then.
+- New session › ADB lists every device in sight, as ADB Central's "Devices on this PC": each with its state, a click picks one,
+  a double click opens it.
+- Title bars: Qt makes each window with the theme's title bar before it is on screen, a theme switch changes the open ones at
+  once, and a window that comes up behind another program has its title drawn again (its text stayed unreadable until it was
+  activated).
+- The version and devices chips give way in a narrow window (shortened, then empty): with them the window could not get
+  narrower than about 670 px, and the Sessions panel never folded.
 - A device's log page is called "Logcat" again ("Logs" in a host's request, and the Logs shortcut, still find it).
 - Back from ADB Central: a devices chip at the bottom ("2 devices online", "1 of 2 online" with who is not ready; a click
   shows the list); the ADB chip opens the server's menu (a new ADB session, sharing this PC's devices, restarting the

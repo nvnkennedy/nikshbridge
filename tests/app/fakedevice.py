@@ -29,7 +29,7 @@ from fakeadb import _launcher, alive, python
 SERIAL = "FAKE0123"
 
 SCRIPT = r'''
-import json, os, shutil, sys, threading, time
+import json, os, re, shutil, sys, threading, time
 
 PATH = os.environ["NIKSHBRIDGE_FAKE_DEVICE"]
 FOLDER = os.path.dirname(PATH)
@@ -65,6 +65,27 @@ def state():
 def out(text):
     sys.stdout.buffer.write(text.encode("utf-8"))
     sys.stdout.buffer.flush()
+
+
+def printf(form: str) -> str:
+    """What a shell's printf prints for the format *form* (its escapes: \\NNN, \\n, \\r, \\\\, and %%)."""
+    data, at = bytearray(), 0
+    while at < len(form):
+        char = form[at]
+        if char == "\\" and re.match(r"[0-7]{1,3}", form[at + 1:]):
+            digits = re.match(r"[0-7]{1,3}", form[at + 1:]).group(0)
+            data.append(int(digits, 8))
+            at += 1 + len(digits)
+        elif char == "\\" and at + 1 < len(form):
+            data += {"n": b"\n", "r": b"\r", "\\": b"\\"}.get(form[at + 1], form[at:at + 2].encode())
+            at += 2
+        elif form.startswith("%%", at):
+            data += b"%"
+            at += 2
+        else:
+            data += char.encode("utf-8")
+            at += 1
+    return data.decode("utf-8", "replace")
 
 
 def gone_ends_us():
@@ -105,7 +126,11 @@ def shell():
                 out("this shell refuses it\n")
                 return 3
             if not read().get("no_mark"):
-                out("nikshbridge-ready\n\x1b[H\x1b[2J")
+                # then the line's printfs, as a real shell runs them: the clean screen and the welcome block on Windows. (The clean
+                #  screen printed always wiped the welcome block on Linux and macOS, which a phone never does - CI on 820ef44.)
+                out("nikshbridge-ready\n")
+                for form in re.findall(r"printf '([^']*)'", line.partition("-ready")[2]):
+                    out(printf(form))
             continue
         word, _, rest = line.strip().partition(" ")
         if word == "exit":

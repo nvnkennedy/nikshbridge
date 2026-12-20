@@ -206,6 +206,17 @@ def test_the_terminal_opens_with_the_welcome_block(qapp, opened):
     assert text.index("ADB session") < text.index("$"), "the welcome block came after the prompt"
 
 
+def test_the_welcome_block_is_on_the_screen_not_above_it(qapp, opened):
+    """The user, 20.12., on the phone: "welcome text shown but automatically it scrolled to the last so they stayed hidden". A Windows
+    console wipes the screen when it starts: the block written before went into the scrollback. It is on the screen, above the
+    prompt, with nothing to scroll."""
+    tab = opened().ready()
+    shown = tab.text()
+    assert "ADB session" in shown and "Acme Phone One" in shown, shown
+    assert shown.index("ADB session") < shown.index("$")
+    assert tab.page.term._view_offset == 0
+
+
 def test_the_terminal_is_a_console_of_its_size(qapp, opened):
     tab = opened().ready()
     spin(qapp, seconds=0.5)

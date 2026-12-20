@@ -6,9 +6,10 @@ import os
 import re
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QCompleter, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QCompleter, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QPushButton, QVBoxLayout, QWidget)
 
+from ..gui import glyphs
 from ..gui.localshell import available_shells
 
 ADDRESS = re.compile(r"(\[[0-9A-Fa-f:.%\w]+\]|[\w.\-]+)(?::(\d{1,5}))?")
@@ -85,7 +86,9 @@ class AdbForm(QGroupBox):
     """A device found by itself, an address over Wi-Fi, or a new device to pair."""
 
     changed = Signal()
+    opened = Signal()                       # a device double-clicked in the list: open it
     _ADDRESS, _PAIR, _ANY = "address", "pair", "any"
+    _TONES = {"device": "green", "unauthorized": "orange", "offline": "red", "not connected": "dim"}
     _FIXED = 3                              # the rows below the devices
 
     def __init__(self, parent=None):
@@ -99,6 +102,15 @@ class AdbForm(QGroupBox):
         self.device.addItem("Over Wi-Fi: address and port", (self._ADDRESS, ""))
         self.device.addItem("Pair a new device (Android 11 and later)", (self._PAIR, ""))
         self.form.addRow("Device", self.device)
+        # every device in sight, as ADB Central's "Devices on this PC": a click picks one, a double click opens it
+        self.devices = QListWidget()
+        self.devices.setObjectName("deviceList")
+        self.devices.setMinimumHeight(84)
+        self.devices.setMaximumHeight(150)
+        self.devices.setToolTip("The devices adb sees: a click picks one, a double click opens it")
+        self.devices.currentItemChanged.connect(self._picked_in_list)
+        self.devices.itemDoubleClicked.connect(self._opened_in_list)
+        self.form.addRow(self.devices)
         self.address = QLineEdit()
         self.address.setPlaceholderText("192.168.1.50:5555")
         self.address.setToolTip("The device's address; the port is 5555 unless the device says another")
@@ -235,17 +247,47 @@ class AdbForm(QGroupBox):
         self.device.blockSignals(True)
         while self.device.count() > self._FIXED:
             self.device.removeItem(0)
+        self.devices.blockSignals(True)
+        self.devices.clear()
         for at, row in enumerate(devices):
             serial, name, state, how = tuple(row)[:4]     # (a Found row has a fifth field: the same phone's other serials)
             words = f"{name or serial} · {how}" if state == "device" else f"{name or serial} · {state}"
             self.device.insertItem(at, words, ("device", serial))
+            item = QListWidgetItem(glyphs.icon("phone", self._TONES.get(str(state), "dim")),
+                                   f"{name or serial}    {serial} · {how if state == 'device' else state}")
+            item.setData(Qt.UserRole, ("device", serial))
+            self.devices.addItem(item)
+        if not devices:
+            empty = QListWidgetItem("No device yet: plug one in with USB debugging on (Developer options), or pick Wi-Fi above")
+            empty.setFlags(Qt.NoItemFlags)
+            self.devices.addItem(empty)
+        self.devices.blockSignals(False)
         index = next((i for i in range(self.device.count()) if self.device.itemData(i) == keep), 0)
         self.device.setCurrentIndex(index if chosen else 0 if devices else 1)
         self.device.blockSignals(False)
         self._sync()
 
+    def _picked_in_list(self, item, _before=None) -> None:
+        data = item.data(Qt.UserRole) if item is not None else None
+        # (not findData: it does not compare the tuples the items hold)
+        at = next((i for i in range(self.device.count()) if self.device.itemData(i) == data), -1) if data else -1
+        if at >= 0 and at != self.device.currentIndex():
+            self.device.setCurrentIndex(at)
+
+    def _opened_in_list(self, item) -> None:
+        if item is not None and item.data(Qt.UserRole):
+            self._picked_in_list(item)
+            self.opened.emit()
+
     def _sync(self, *_):
         how = (self.device.currentData() or (self._ADDRESS, ""))[0]
+        shown = self.devices.currentItem()
+        if (shown.data(Qt.UserRole) if shown is not None else None) != self.device.currentData():
+            row = next((i for i in range(self.devices.count())
+                        if self.devices.item(i).data(Qt.UserRole) == self.device.currentData()), -1)
+            self.devices.blockSignals(True)
+            self.devices.setCurrentRow(row)
+            self.devices.blockSignals(False)
         self.form.setRowVisible(self.address, how in (self._ADDRESS, self._PAIR))
         for field in (self.pair_address, self.code):
             self.form.setRowVisible(field, how == self._PAIR)

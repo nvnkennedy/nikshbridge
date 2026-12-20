@@ -49,12 +49,35 @@ FINDSTR = (
 )
 MARK = b"nikshbridge-ready"          # the setup line's mark; typed, it reads nikshbridge''-ready, so its echo is not it
 HIDE_S = 3.0                         # no mark within this: what came is shown as it is (nothing is lost)
+LONGEST_LINE = 3000                  # the setup line with the welcome block at most (a device's shell takes about 4000 in a line)
 
 
-def setup_line(clear: bool = True) -> bytes:
+def setup_line(clear: bool = True, welcome: bytes = b"") -> bytes:
     """The line typed at a fresh shell's first prompt: findstr, then the mark, then (*clear*: a console of Windows) a clean screen,
-    so that the console and the terminal start from the same place after what was hidden."""
-    return (" " + FINDSTR + "; echo nikshbridge''-ready" + ("; printf '\\033[H\\033[2J'" if clear else "") + "\r").encode("utf-8")
+    so that the console and the terminal start from the same place after what was hidden, and the *welcome* block printed by the
+    device itself: a console draws its screen from the top, and the block written before it went into the scrollback (the user,
+    20.12.: "it scrolled to the last so they stayed hidden")."""
+    line = " " + FINDSTR + "; echo nikshbridge''-ready"
+    if clear:
+        line += "; printf '\\033[H\\033[2J'"
+        if welcome:
+            line += "; printf '" + printf_format(welcome) + "'"
+    return (line + "\r").encode("utf-8")
+
+
+def printf_format(data: bytes) -> str:
+    """*data* as a printf format that prints it as it is, in plain letters only (what is typed at the shell is never an escape
+    or a letter its line editor or the console could take for something else): \\NNN for the rest, %% for %."""
+    out = []
+    for byte in data:
+        char = chr(byte)
+        if char == "%":
+            out.append("%%")
+        elif 32 <= byte < 127 and char not in "\\'":
+            out.append(char)
+        else:
+            out.append("\\%03o" % byte)
+    return "".join(out)
 
 
 class DeviceShell(LocalShell):
@@ -347,12 +370,25 @@ class ShellPage(QWidget):
             return
         if self._prompt_shown():
             shell.hidden = [bytearray(), time.monotonic() + HIDE_S]
-            self.writer.send(setup_line(clear=bool(shell.console)))
+            welcome = self._take_welcome()
+            if shell.console:                    # (the device prints it, after the console's clean screen)
+                line = setup_line(clear=True, welcome=welcome)
+                if len(line) > LONGEST_LINE:     # (too long to type: shown here, above, as before)
+                    line = setup_line(clear=True)
+                    if welcome:
+                        self.term.notice(welcome)
+                self.writer.send(line)
+            else:                                # (shown here in place of the first prompt, the mark come)
+                self._after_mark = welcome
+                self.writer.send(setup_line(clear=False))
             return                               # (what waits goes once its mark is seen: its echo is never cut)
         if tries <= 0:
             dropped, self._pending = self._pending, None
             if dropped:
                 self.log.emit("[WARNING] adb shell: no prompt came; what was typed before it was not sent")
+            welcome = self._take_welcome()
+            if welcome:
+                self.term.notice(welcome)
             return
         qtutil.single_shot(150, self, lambda: self._at_first_prompt(shell, tries - 1))
 
@@ -469,6 +505,17 @@ class ShellPage(QWidget):
         if data:
             self._send(data)
 
+    def set_welcome(self, make) -> None:
+        """*make()*: the welcome block (bytes), asked for once, when the first shell's first prompt is there."""
+        self._welcome = make
+
+    def _take_welcome(self) -> bytes:
+        make, self._welcome = getattr(self, "_welcome", None), None
+        try:
+            return bytes(make() or b"") if make is not None else b""
+        except Exception:
+            return b""
+
     def _unhidden(self, data: bytes, shell) -> bytes:
         """What *shell* sent since its setup line is held until its mark; then the mark is left out and all after it is shown.
         A Windows console sends the mark and the clean screen in one piece, with no line end between them."""
@@ -482,11 +529,13 @@ class ShellPage(QWidget):
             if shell.console:
                 return rest
             rest = rest[2:] if rest.startswith(b"\r\n") else rest[1:] if rest.startswith(b"\n") else rest
-            return b"\r\x1b[K" + rest              # (no clean screen here: the prompt takes the first prompt's line again)
+            welcome, self._after_mark = getattr(self, "_after_mark", b""), b""
+            return b"\r\x1b[K" + welcome + rest    # (no clean screen here: the prompt takes the first prompt's line again)
         if time.monotonic() >= until or len(held) > 65536:
             shell.hidden = None                 # (no mark, or the shell ended: what came is shown as it came)
             qtutil.single_shot(0, self, lambda: self._after_setup(shell))
-            return bytes(held)
+            welcome, self._after_mark = getattr(self, "_after_mark", b""), b""
+            return welcome + bytes(held)
         return b""
 
     # ---- what the session tells it ----

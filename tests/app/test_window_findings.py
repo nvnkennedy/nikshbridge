@@ -150,3 +150,30 @@ def test_terminal_only_opens_a_terminal_in_the_open_tab(window, monkeypatch):
     choices = [c["value"] for f in __import__("nikshbridge.gui.settings_api", fromlist=["x"]).schema()["sections"]
                for f in f.get("fields", []) if f.get("key") == "duplicate_session_action" for c in f.get("choices", [])]
     assert "terminal" in choices, choices
+
+
+def test_the_version_and_devices_chips_never_hold_the_window_wide(window, gui):
+    """(CI on 820ef44: with the version chip the window could not get narrower than about 670 px, and the Sessions panel never
+    folded.) The two chips give way: shortened, then empty, in a narrow window; whole again in a wide one."""
+    window.show()
+    window._devices_chip.set_state("2 devices online", "ok")
+    window._devices_chip.setVisible(True)
+    window.resize(1400, 800)
+    gui(lambda: False, 0.2)
+    shown = window.minimumSizeHint().width()
+    whole = (window._version_chip.text(), window._devices_chip.text())
+    assert whole == (f"NikShBridge {__import__('nikshbridge').__version__}", "2 devices online")
+    window._version_chip.hide()
+    window._devices_chip.hide()
+    gui(lambda: False, 0.2)
+    assert window.minimumSizeHint().width() == shown, "the chips hold the window wide"
+    window._version_chip.show()
+    window._devices_chip.show()
+    window.resize(400, 800)
+    gui(lambda: False, 0.3)
+    assert window.width() < 500
+    assert window._version_chip.text() != whole[0] and window._version_chip.full_text == whole[0]
+    window.resize(1400, 800)
+    gui(lambda: False, 0.3)
+    assert (window._version_chip.text(), window._devices_chip.text()) == whole
+    window.hide()
