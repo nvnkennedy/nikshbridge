@@ -33,6 +33,9 @@
   name is not set (`SHELLCENTRAL_HOME` still only says where Shell Central's sessions are taken over from).
 - The bar offering to set up an SSH server says that Microsoft's OpenSSH is downloaded the first time (it said "no download needed").
 - docs/HOSTS.md names the menus there are (File, View, Device, Session, Tools, Help), and `"menu:Session/Copy"` as the example.
+- A host program runs commands on a device again, as ADB Central's host API let it: `run` works on an ADB session (`adb shell`,
+  never in its terminal), and the new `device` taps, swipes, presses keys, types, copies files, installs, reboots and takes
+  screenshots (feature `device_commands`, `device()` in the Python client; see docs/HOSTS.md).
 
 ## 1.1.0 (20.12.2026)
 

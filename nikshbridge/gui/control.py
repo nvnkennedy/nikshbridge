@@ -74,7 +74,7 @@ FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessio
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
             "toasts", "devices", "pages", "screens", "busy", "open_focus", "open_twin",
             "session_labels", "adb_pause", "session_title", "busy_commands", "busy_event",
-            "reconnect")
+            "reconnect", "device_commands")
 _BUSY_MS = 500                  # how often what runs in the sessions is compared
 _PROGRESS = re.compile(r" \(\d+(\.\d+)? %\)$")   # a copy's progress: no session_busy of its own
 _RUN_SHOWN = 60                 # the most of a `run`'s command a busy line shows
@@ -192,6 +192,133 @@ def _open_args(options: dict) -> dict:
                 "" if "password" in key else f", not {_shown(value)}"))
         clean[key] = value
     return clean
+
+
+# `device` on an ADB session (ADB Central's device calls for hosts): what each
+# action needs, and what it may have besides
+_DEVICE_ACTIONS = {
+    "tap": (("x", "y"), ("display",)),
+    "swipe": (("x1", "y1", "x2", "y2"), ("ms", "display")),
+    "key": (("code",), ("long", "display")),
+    "text": (("text",), ("display",)),
+    "push": (("local", "remote"), ()),
+    "pull": (("remote", "local"), ()),
+    "install": (("apk",), ("replace", "downgrade", "grant")),
+    "reboot": ((), ("mode",)),
+    "screenshot": (("path",), ("display",)),
+}
+_REBOOT_MODES = ("recovery", "bootloader", "fastboot", "sideload")
+_SWIPE_MS = 600_000             # the longest swipe (a finger held down): ten minutes
+_KEYCODE = re.compile(r"KEYCODE_[A-Z0-9_]+\Z")
+
+
+def _device_args(action, args: dict) -> dict:
+    """The arguments of a `device` request, checked: the action is one there is, it
+    has what it needs and nothing else, and each is of its kind (null for one it
+    may have is its default)."""
+    if not isinstance(action, str) or action not in _DEVICE_ACTIONS:
+        raise ProtocolError(f"action must be one of {', '.join(_DEVICE_ACTIONS)}, not {_shown(action)}")
+    needed, optional = _DEVICE_ACTIONS[action]
+    other = sorted(set(args) - set(needed) - set(optional))
+    if other:
+        raise ProtocolError(f"device {action} takes no {', '.join(other)}")
+    missing = [name for name in needed if args.get(name) is None]
+    if missing:
+        raise ProtocolError(f"device {action} needs {', '.join(missing)}")
+    clean = {}
+    for name, value in args.items():
+        if value is None:
+            continue
+        if name in ("x", "y", "x1", "y1", "x2", "y2"):
+            value = _number(name, value, 0, _MAX_PIXELS, whole=True)
+        elif name == "ms":
+            value = _number(name, value, 0, _SWIPE_MS, whole=True)
+        elif name == "display":
+            value = _number(name, value, 0, 2 ** 31, whole=True)
+        elif name in ("long", "replace", "downgrade", "grant"):
+            value = _flag(name, value)
+        elif name == "code":
+            value = _key_code(value)
+        elif name == "mode":
+            if value not in _REBOOT_MODES:
+                raise ProtocolError(f"mode must be one of {', '.join(_REBOOT_MODES)} (or null: "
+                                    f"the system), not {_shown(value)}")
+        elif name in ("text", "remote"):
+            if not isinstance(value, str) or not value:
+                raise ProtocolError(f"{name} must be a string that is not empty, not {_shown(value)}")
+        else:
+            value = _local_path(name, value, action)
+        clean[name] = value
+    return clean
+
+
+def _key_code(value):
+    """A key for `device key`: a key code (66), a name the engine knows ("home",
+    "back" ...) or Android's own (KEYCODE_ENTER)."""
+    from ..adb.core import ADBHandler
+    if isinstance(value, str) and (value in ADBHandler.KEYS or _KEYCODE.match(value)):
+        return value
+    number = _numeric(value, whole=True)
+    if number is None or not 0 <= number <= 9999:
+        raise ProtocolError(f"code must be a key code (a whole number), a name "
+                            f"({', '.join(ADBHandler.KEYS)}) or KEYCODE_..., not {_shown(value)}")
+    return number
+
+
+def _local_path(name: str, value, action: str) -> str:
+    """A file or folder on this PC for `device`: a full path (a relative one would
+    be read from NikShBridge's own working folder, which the host does not know).
+    What is copied or installed is there; the folder a pull goes to is."""
+    if not isinstance(value, str) or not os.path.isabs(value):
+        raise ProtocolError(f"{name} must be a full path on this PC, not {_shown(value)}")
+    if action == "push" and not os.path.exists(value):
+        raise ProtocolError(f"{name}: no file or folder {value}")
+    if action == "install" and not os.path.isfile(value):
+        raise ProtocolError(f"{name}: no file {value}")
+    if action == "pull" and not os.path.isdir(value) and not os.path.isdir(os.path.dirname(value)):
+        raise ProtocolError(f"{name}: no folder {os.path.dirname(value)} to put it in")
+    return value
+
+
+def _on_device(handler, action: str, args: dict) -> dict:
+    """*action* on the device of *handler* (a worker thread's work), with checked
+    *args*: what the answer says besides ``ok``. Raises what the engine raises,
+    and ADBError when the device did not take a tap, a swipe, a key or text. A
+    copy and an install count as work that runs (the `busy` command) while they do."""
+    from ..adb.exceptions import ADBError
+    display = args.get("display")
+    if action in ("push", "pull", "install"):
+        from ..adb.gui import busy
+        source = args["apk"] if action == "install" else args["local" if action == "push" else "remote"]
+        name = os.path.basename(source.rstrip("/\\")) or source
+
+        def copy():
+            if action == "install":
+                return {"output": handler.install(
+                    args["apk"], replace=args.get("replace", True), downgrade=args.get("downgrade", False),
+                    grant_perms=args.get("grant", False), safe=False)}
+            a, b = (args["local"], args["remote"]) if action == "push" else (args["remote"], args["local"])
+            done = getattr(handler, action)(a, b, safe=False)
+            return {"source": done.source, "dest": done.dest, "size_bytes": done.size_bytes,
+                    "files": done.files, "duration": done.duration}
+        kind = "install" if action == "install" else "transfer"
+        return busy.while_running(kind, handler.serial, f"{action} {name}", copy)()
+    if action == "screenshot":
+        return {"path": handler.screenshot(args["path"], display_id=display, safe=False)}
+    if action == "tap":
+        took = handler.tap(args["x"], args["y"], display_id=display, safe=False)
+    elif action == "swipe":
+        more = {"ms": args["ms"]} if "ms" in args else {}
+        took = handler.swipe(args["x1"], args["y1"], args["x2"], args["y2"], display_id=display,
+                             safe=False, **more)
+    elif action == "key":
+        took = handler.keyevent(args["code"], longpress=args.get("long", False), display_id=display,
+                                safe=False)
+    else:
+        took = handler.input_text(args["text"], display_id=display, safe=False)
+    if not took:
+        raise ADBError(f"{action}: the device did not take it")
+    return {}
 
 
 # --------------------------------------------------------------------------- #
@@ -1104,6 +1231,7 @@ class ControlBridge(QObject):
         self._recent: dict = {}      # an open request's key -> (its id, when)
         self._running: dict = {}     # token -> (id, command) not answered yet
         self._runs: dict = {}        # token -> (session id, command) of a `run` under way
+        self._device_asks: dict = {}  # token -> session id of a `device` under way
         self._busy_told: dict = {}   # session id -> what runs there, as last told
         # (weakly: the window must not keep this bridge alive)
         def runs_in(page, runs=weakref.WeakMethod(self._runs_in)):
@@ -1390,6 +1518,13 @@ class ControlBridge(QObject):
         self._ids.pop(session, None)
         self._by_id.pop(sid, None)
         self._busy_told.pop(sid, None)
+        # a `device` still under way there is answered now (a reboot's own answer
+        # was dropped with the page's work)
+        for token in [t for t, known in self._device_asks.items() if known == sid]:
+            del self._device_asks[token]
+            entry = self._running.pop(token, None)
+            if entry is not None:
+                self.reply(entry[0], error=ProtocolError(f"{entry[1]}: the session closed before it ended"))
         self.send_event("session_closed", session=sid)
 
     def _open(self, opener, *args, how=(True, False), **kwargs) -> dict:
@@ -1678,12 +1813,19 @@ class ControlBridge(QObject):
 
     def cmd_run(self, rid, session, command, timeout=60.0):
         """Run a command over the session's connection (its own channel: the
-        terminal is not touched) and answer with its output when it ends.
+        terminal is not touched) and answer with its output when it ends; on an
+        ADB session ``adb shell <command>`` on its device, an adb call of its own.
         ``timeout`` 0 is no limit, as in the library (and 2.0); null is 60 s."""
         timeout = 60.0 if timeout is None else _number("timeout", timeout, 0, _MAX_RUN)
-        handler = self._session(session).handler
-        if handler is None or not hasattr(type(handler), "run"):
+        target = self._session(session)
+        handler = target.handler
+        if target.kind == "adb":
+            work = self._device_run(session, target, command, timeout)
+        elif handler is None or not hasattr(type(handler), "run"):
             raise ProtocolError(f"session {session!r} has no SSH connection to run on")
+        else:
+            def work():
+                return handler.run(command, timeout=float(timeout))
         token = object()
         self._running[token] = (rid, "run")   # answered by finish() if it comes first
         self._runs[token] = (session, command)
@@ -1708,8 +1850,74 @@ class ControlBridge(QObject):
             ended()
             if self._running.pop(token, None) is not None:
                 self.reply(rid, error=ProtocolError(text))
-        qtutil.run_job(self._jobs, lambda: handler.run(command, timeout=float(timeout)),
-                       on_done=done, on_fail=fail)
+        qtutil.run_job(self._jobs, work, on_done=done, on_fail=fail)
+        return _LATER
+
+    @staticmethod
+    def _device_run(session, target, command, timeout):
+        """`run`'s work on a device: ``adb shell <command>``, never typed into its
+        terminal, ended when its session closes. A timeout of 0 is a day there,
+        the longest a `run` may have (adb's own default would end it sooner)."""
+        if not isinstance(command, str) or not command.strip():
+            # (an empty one would be adb's interactive shell, waiting for input)
+            raise ProtocolError(f"command must be a string that is not empty, not {_shown(command)}")
+        handler, page = target.handler, target.widget
+        if handler is None:
+            raise ProtocolError(f"session {session!r}: the device has not connected yet")
+
+        def work():
+            return handler.shell(command, timeout=float(timeout or _MAX_RUN),
+                                 cancel=lambda: getattr(page, "_session_closed", False), safe=True)
+        return work
+
+    def cmd_device(self, rid, session, action, **args):
+        """Work the device of an ADB session, as ADB Central let a host: tap, swipe,
+        key, text, push, pull, install, reboot, screenshot (see :data:`_DEVICE_ACTIONS`).
+        Checked now, done on a worker thread, answered with ``{"ok": true, ...}``
+        when it ends. A reboot is the session's own (it comes back after); it and an
+        install happen only when asked for by name."""
+        target = self._session(session)
+        if target.kind != "adb":
+            raise ProtocolError(f"session {session!r} is no device")
+        args = _device_args(action, args)
+        handler, page = target.handler, target.widget
+        if handler is None:
+            raise ProtocolError(f"session {session!r}: the device has not connected yet")
+        token = object()
+        self._running[token] = (rid, f"device {action}")     # answered by finish() if it comes first
+        self._device_asks[token] = session
+
+        def done(result):
+            self._device_asks.pop(token, None)
+            if self._running.pop(token, None) is None:
+                return                   # answered already: by finish(), or as its session closed
+            if isinstance(result, BaseException):
+                self.reply(rid, error=result)
+            else:
+                self.reply(rid, {"ok": True, **result})
+
+        if action == "reboot":
+            from ..adb.exceptions import ADBError
+
+            def start():
+                try:
+                    went = page.reboot_for_host(args.get("mode"),
+                                                lambda error: done(ADBError(f"reboot: {error}") if error else {}))
+                except Exception as exc:  # noqa: BLE001 - (its page went meanwhile): still answered
+                    done(exc)
+                    return
+                if not went:
+                    done(ProtocolError("reboot: the device is not connected, or restarts already"))
+            self._later(start, on_skip=lambda: done(ProtocolError(
+                "device reboot: NikShBridge has shut down before it ended")))
+            return _LATER
+
+        def work():
+            try:
+                return _on_device(handler, action, args)
+            except Exception as exc:      # noqa: BLE001 - the host hears it, with its type
+                return exc
+        qtutil.run_job(self._jobs, work, on_done=done, on_fail=lambda text: done(ProtocolError(text)))
         return _LATER
 
     # ---- commands: settings, for a host that shows them on a page of its own ----

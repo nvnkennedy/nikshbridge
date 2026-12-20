@@ -6,7 +6,9 @@ port and points the engine at both, so nothing here reaches an adb of this PC or
 * ``adb shell`` without a command is a shell in the console it was started in: ``echo``, ``size`` (the console's), ``sleep N`` (Ctrl+C ends
   it), ``flood N``, ``colour``, ``exit [N]``, and ``drop`` (ends as a lost connection does);
 * the engine's own commands get the answers of a phone, or of a head unit (``play(automotive=True)``);
-* ``adb reboot`` takes the device away for ``reboot_s`` seconds and ends its shells; :meth:`unplug` and :meth:`plug` do it by hand.
+* ``adb reboot`` takes the device away for ``reboot_s`` seconds and ends its shells; :meth:`unplug` and :meth:`plug` do it by hand;
+* ``play(answers=[[needle, text, exit code, seconds], ...])``: a call (``shell CMD``, ``install X`` ...) whose words hold *needle* prints
+  *text* after *seconds* and ends with *exit code* (the last two may be left out: 0).
 
 Every call is recorded: :meth:`calls`.
 """
@@ -159,12 +161,18 @@ def shell():
             number = 127
 
 
+def answered(text):
+    """The exit code of the answer a test gave for a call of these words, or None when it gave none."""
+    for needle, answer, *more in read().get("answers", []):
+        if needle in text:
+            time.sleep(more[1] if len(more) > 1 else 0)
+            out(answer)
+            return more[0] if more else 0
+    return None
+
+
 def command(text):
     data = read()
-    for needle, answer in data.get("answers", []):
-        if needle in text:
-            out(answer)
-            return 0
     if "__nikshbridge_probe_" in text:
         mark = "__nikshbridge_probe_{}__\n".format
         car = data.get("automotive")
@@ -253,6 +261,9 @@ def main():
     if now != "device":
         sys.stderr.write("error: device unauthorized.\n" if now == "unauthorized" else "adb: device 'FAKE0123' not found\n")
         return 1
+    code = answered(" ".join(args)) if len(args) > 1 else None
+    if code is not None:
+        return code
     if verb == "get-state":
         out("device\n")
     elif verb == "reboot":

@@ -2558,8 +2558,18 @@ class Device:
             return
         self._start_reboot(mode, confirm=False)
 
-    def _start_reboot(self, mode=None, *, confirm=False):
-        """Send reboot once and recover the same terminal the user was using."""
+    def reboot_for_host(self, mode=None, done=None) -> bool:
+        """A reboot a host program asked for: the user is not asked (the host was), the rest is as Reboot's own (the
+        session comes back after a normal one). *done(error)* once adb has answered: "" when the reboot went out. False,
+        and nothing done, while the device has not connected or restarts already."""
+        if not self.handler or self._reboot_in_progress:
+            return False
+        self._start_reboot(mode, done=done)
+        return True
+
+    def _start_reboot(self, mode=None, *, confirm=False, done=None):
+        """Send reboot once and recover the same terminal the user was using.
+        *done(error)*: see :meth:`reboot_for_host`."""
         if not self.handler or self._reboot_in_progress:
             return
         if confirm:
@@ -2571,11 +2581,25 @@ class Device:
         self._enable_actions(False)
         self.log.emit(f"[INFO] rebooting to {label}…")
         handler = self.handler
+
+        def sent(_value, m=mode):
+            try:
+                self._on_reboot_sent(m)
+            finally:
+                if done is not None:
+                    done("")
+
+        def failed(message):
+            try:
+                self._on_reboot_failed(message)
+            finally:
+                if done is not None:
+                    done(message)
         self._run_action(
             "reboot",
             lambda: handler.reboot(mode, safe=True),
-            lambda _value, m=mode: self._on_reboot_sent(m),
-            on_error=self._on_reboot_failed,
+            sent,
+            on_error=failed,
             # The header already says "Rebooting…" with actions disabled: the
             # command must go out now, never queue behind busy slots.
             gated=False,

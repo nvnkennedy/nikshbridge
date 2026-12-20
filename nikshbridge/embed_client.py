@@ -585,12 +585,23 @@ class NikShBridgeProcess:
         return self.call("screen_text", session=session)["text"]
 
     def run(self, session: str, command: str, timeout: float = 60.0) -> dict:
-        """Run a command over the session's SSH connection (not in its terminal):
-        ``{"exit_code", "stdout", "stderr", "duration"}``. ``timeout`` 0 is no
-        limit (the answer is then waited for as long as it takes)."""
+        """Run a command over the session's SSH connection, or as ``adb shell``
+        on an ADB session's device (never in its terminal): ``{"exit_code",
+        "stdout", "stderr", "duration"}``. ``timeout`` 0 is no limit (the answer
+        is then waited for as long as it takes)."""
         return self._request("run", {"session": session, "command": command,
                                      "timeout": timeout},
                              timeout + 15 if timeout else None)
+
+    def device(self, session: str, action: str, *, timeout: Optional[float] = None, **args) -> dict:
+        """Work an ADB session's device: *action* ``tap`` (x, y), ``swipe`` (x1, y1,
+        x2, y2, ms), ``key`` (code, long), ``text`` (text), ``push`` (local, remote),
+        ``pull`` (remote, local), ``install`` (apk, replace, downgrade, grant),
+        ``reboot`` (mode) or ``screenshot`` (path), with those *args* (``display``
+        too for a tap, swipe, key, text or screenshot). Returns ``{"ok": True, …}``
+        or raises ``NikShBridgeError``. Waits up to *timeout* s for the answer
+        (None: as long as it takes, for a big copy or an install)."""
+        return self._request("device", dict(args, session=session, action=action), timeout)
 
     def activate(self, session: str) -> None:
         self.allow_foreground()

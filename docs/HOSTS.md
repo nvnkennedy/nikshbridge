@@ -222,7 +222,8 @@ What a version has beyond the first one of that protocol is listed in `features`
 `save_session`, `saved_sessions`, `rename_session`, `ui`, `min_size`, `menus`,
 `waiting_for_user`, `confirm_close_detail`, `closing`, `crash_log`, `focus_keep`,
 `release_port`, `toasts`, `devices`, `pages`, `screens`, `busy`, `open_focus`, `open_twin`,
-`session_labels`, `adb_pause`, `session_title`, `busy_commands`, `busy_event`, `reconnect`.
+`session_labels`, `adb_pause`, `session_title`, `busy_commands`, `busy_event`, `reconnect`,
+`device_commands`.
 
 A request is `{"id": <number>, "cmd": "<command>", "args": {…}}`; `args` may be
 left out when there are none. Every request gets exactly one response with the
@@ -248,7 +249,7 @@ read `"false"` as true.
 
 NikShBridge answers every request immediately; what the request does to the window
 happens right after the answer has gone. The one exception is a command whose
-result only exists later — `run` and `confirm_close` — which is answered when it
+result only exists later — `run`, `device` and `confirm_close` — which is answered when it
 is ready (other requests are answered in the meantime). Opening a session answers
 with its id at once; watch the events for how it goes. Because of this you may
 wait for an answer on your UI thread. On Windows, wait in a way that still
@@ -295,7 +296,8 @@ events rather than wait for you; answers and the other events are never dropped.
 | `send` | `session`, and `text` *or* `data_base64` | `{}` — type into the terminal (raw bytes base64-encoded, e.g. `"Aw=="` for Ctrl-C). An SSH / serial session must be connected |
 | `send_line` | `session`, `text` | `{}` — type a line and press Enter |
 | `screen_text` | `session` | `{"text"}` — what the terminal shows now |
-| `run` | `session`, `command`, optional `timeout` (s, default 60, at most 86400; `0` is no limit) | `{"exit_code", "stdout", "stderr", "duration"}` — runs on the session's SSH connection in a channel of its own (the terminal is not touched); answered when it ends |
+| `run` | `session`, `command`, optional `timeout` (s, default 60, at most 86400; `0` is no limit) | `{"exit_code", "stdout", "stderr", "duration"}` — runs on the session's SSH connection in a channel of its own, or on an ADB session's device as `adb shell <command>`, an adb call of its own (the terminal is not touched either way); answered when it ends. A timeout ends it with an error (`SSHTimeoutError`, `ADBTimeoutError`); a device's `run` also ends when its session closes. On a device with the feature `device_commands` |
+| `device` | `session` (a device's), `action`, and that action's arguments (see [A device's commands](#a-devices-commands)) | `{"ok": true, …}` — taps, swipes, keys, text, file copies, an install, a reboot or a screenshot on the session's device; answered when it is done, or with an error (the engine's, with its `type`: `ADBInstallError`, `ADBTransferError` …). In `features` as `device_commands` |
 | `activate` | `session` | `{}` — bring the tab forward and give it the keyboard (the Split tab while the page it shows is there; a pinned session: its cell in the Pinned tab) |
 | `release_port` | `session`, optional `note` (why; shown in the terminal) | `{}` — close the port of a serial session on this PC for another program (a flash tool, for example); the tab and its text stay. Answered once the port is free; `session_disconnected` comes before |
 | `reopen_port` | `session` | `{}` — open a released port again: `session_connected` follows, or `session_failed` while another program has it. Ask again then; NikShBridge asks the user nothing |
@@ -342,6 +344,28 @@ the tab's hover shows the unit, where the session goes and when it opened, a sav
 log is offered as `project_console_link_YYYY-MM-DD_HHMM` (the time of saving), and
 `sessions` gives them back with each session. In `features` as `session_labels`.
 
+#### A device's commands
+
+`device` works the device of an ADB session, as ADB Central's host API did: each one is an adb call of its own on that device
+(never typed into its terminal), checked before anything is done, and answered when it has ended. An argument it does not take,
+one it needs that is missing, or a wrong value is refused with a `ProtocolError`; so is a session whose device has not connected
+yet. Places on this PC are full paths.
+
+| `action` | Arguments | Result |
+|---|---|---|
+| `tap` | `x`, `y`, optional `display` | `{"ok": true}` |
+| `swipe` | `x1`, `y1`, `x2`, `y2`, optional `ms` (how long, default 200; a long one on one spot is a long press), `display` | `{"ok": true}` |
+| `key` | `code`: a key code (`66`), a name (`home`, `back`, `enter`, `vol_up` …) or Android's own (`KEYCODE_ENTER`); optional `long` (a long press), `display` | `{"ok": true}` |
+| `text` | `text` (typed into the field that has the focus), optional `display` | `{"ok": true}` |
+| `push` | `local` (a file or folder on this PC), `remote` | `{"ok": true, "source", "dest", "size_bytes", "files", "duration"}` |
+| `pull` | `remote`, `local` (a file, or a folder that is there) | as `push` |
+| `install` | `apk`, optional `replace` (default true), `downgrade`, `grant` (all its permissions) | `{"ok": true, "output"}` — an error unless the package manager said Success |
+| `reboot` | optional `mode`: `recovery`, `bootloader`, `fastboot` or `sideload` (null: the system) | `{"ok": true}` once adb has sent it. The session waits and comes back after a normal reboot (`session_disconnected`, then `session_connected`), as after its own Reboot; the user is not asked |
+| `screenshot` | `path` (the PNG to write; its folder is made), optional `display` | `{"ok": true, "path"}` |
+
+A copy and an install count as work that runs while they do (`busy`; a `pause` is refused meanwhile). Nothing reboots or installs
+unless you ask for it by name.
+
 #### What still runs
 
 `busy` (in `sessions`, `session_opened` and `confirm_close`'s detail) lists what
@@ -366,7 +390,7 @@ Once NikShBridge has shut down (by `shutdown`, or any of the ways under
 `action_names`, `window`); every other request gets a
 `ProtocolError` until the process has ended. What was asked before still gets its
 due as it ends: an open whose session had not opened yet gets `session_failed`
-and `session_closed` for its id, and a `confirm_close` or `run` still waiting is
+and `session_closed` for its id, and a `confirm_close`, `run` or `device` still waiting is
 answered with a `ProtocolError`.
 
 ### Events
@@ -453,7 +477,8 @@ gui.close()
 | `call(cmd, *, timeout=30, **args)` | Any command of the table above; returns its result or raises `NikShBridgeError` (with `.type`). |
 | `call_async(cmd, callback=None, **args)` | The same without waiting; `callback(result_or_error)` runs on the callback thread (also, with an error, if NikShBridge exits first). |
 | `connect_ssh`, `open_serial`, `open_serial_over_ssh`, `open_device`, `open_saved`, `open_local_terminal` | Return the new session's id. |
-| `sessions`, `current_session`, `saved_session_names`, `saved_sessions`, `save_session(kind, name, *, overwrite=False, …)`, `rename_session`, `send`, `send_line`, `screen_text`, `run`, `activate`, `close_session` | As the commands (`send` takes `str` or `bytes`; `run(session, command, timeout=60)` waits for the answer up to `timeout` + 15 s, or as long as it takes with `timeout=0`). |
+| `sessions`, `current_session`, `saved_session_names`, `saved_sessions`, `save_session(kind, name, *, overwrite=False, …)`, `rename_session`, `send`, `send_line`, `screen_text`, `run`, `activate`, `close_session` | As the commands (`send` takes `str` or `bytes`; `run(session, command, timeout=60)`, on an SSH session or a device's, waits for the answer up to `timeout` + 15 s, or as long as it takes with `timeout=0`). |
+| `device(session, action, *, timeout=None, **args)` | As the command: `gui.device(s, "tap", x=540, y=1200)`, `gui.device(s, "push", local="C:/build/app.cfg", remote="/sdcard/app.cfg")`. Returns `{"ok": True, …}` or raises `NikShBridgeError`; waits up to `timeout` s for the answer, or as long as it takes (a big copy, an install). |
 | `focus`, `ui`, `set_geometry`, `fill_parent`, `set_visible`, `set_theme`, `set_chrome`, `menus`, `trigger_action`, `show_settings`, `new_session_dialog` | As the commands. |
 | `devices(follow=True)`, `pages(session)`, `show_page(session, page)`, `screen(session, action, display=None)`, `screens()`, `busy()` | As the commands. |
 | `confirm_close(ask=True, timeout=None)` | As the command, always with its detail. It waits for the user: on a UI thread use `call_async("confirm_close", callback, detail=True)`. A NikShBridge without the feature `confirm_close_detail` always asks (`ask=False` raises) and gives `None` for `unsaved_editors`. |
