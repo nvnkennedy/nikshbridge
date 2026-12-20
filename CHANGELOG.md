@@ -1,6 +1,6 @@
 # Changes
 
-## 1.0.0 (21.12.2026)
+## 1.0.0 (20.12.2026)
 
 The first release: one window for the console of this PC, phones and head units over ADB, Linux and QNX boards over SSH, and serial
 ports. It joins ADB Central (up to 1.6.2) and Shell Central (up to 1.5.4), with their fixes.
