@@ -139,6 +139,12 @@ def qapp():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
+    # As NikShBridge's own processes do (app.main, run_hosted): Python's
+    # collector on the GUI thread only. Without it a cycle holding a Qt object
+    # was freed on whichever thread allocated (an SSH thread of the test server)
+    # with its timer still running, and the next event loop crashed.
+    from shellcentral.gui import gc_guard
+    gc_guard.install()
     yield app
     # As the program does on its way out: a connect still stopping when Python
     # ends makes Qt abort the process (0xC0000409), and a real crash at the end

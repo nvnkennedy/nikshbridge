@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+import time
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -28,10 +29,9 @@ class LocalTerminalWidget(StripPage):
     for good with ``ping -t``, where not even Ctrl-C could be pressed."""
     session_kind = "local"
     _HINT_MS = 6000                      # how long a hint stays in the status line
-    _PROGRAMS_S = 1.0                    # how often the shell's programs are looked at
+    _PROGRAMS_S = 2.0                    # the shell's programs are looked at no more often
     log = Signal(str)
     shell_changed = Signal(str)          # its label: the tab's name follows
-    _programs_seen = Signal(list)        # from the thread that looks
 
     def __init__(self, parent=None, session=None):
         super().__init__(parent)
@@ -50,14 +50,10 @@ class LocalTerminalWidget(StripPage):
         self._hint_timer.setSingleShot(True)
         self._hint_timer.timeout.connect(self._end_hint)
         # What the shell has started and still runs, for the close question and
-        # a host's `busy`: looked at once a second on a thread of its own (the
-        # process list is not free), and kept here for whoever asks
+        # a host's `busy`: looked up here, only when asked and at most every
+        # _PROGRAMS_S - no thread of its own that looks once a second
         self._programs: list = []
-        self._programs_seen.connect(self._set_programs)
-        self._programs_gate = qtutil.SignalGate(self._programs_seen)
-        self._looking = threading.Event()
-        threading.Thread(target=self._look_at_programs, name="local-shell-programs",
-                         daemon=True).start()
+        self._programs_at = None         # monotonic time of that look, or None
 
         # its one page, Terminal, on the page bar at the left
         lay = QHBoxLayout(self)
@@ -127,22 +123,16 @@ class LocalTerminalWidget(StripPage):
         return self.which.currentText()
 
     def programs_now(self) -> list:
-        """The programs the shell started that still run, as last looked at (at
-        most a second ago): what closing the tab would end."""
+        """The programs the shell started that still run: what closing the tab
+        would end. Looked up when asked, at most every _PROGRAMS_S (the process
+        list takes milliseconds); in between, the last answer."""
+        shell = self.shell
+        if self._closed or shell is None:
+            return []
+        now = time.monotonic()
+        if self._programs_at is None or now - self._programs_at >= self._PROGRAMS_S:
+            self._programs, self._programs_at = shell.programs(), now
         return list(self._programs)
-
-    def _look_at_programs(self):
-        seen = []
-        while not self._looking.wait(self._PROGRAMS_S):
-            shell = self.shell
-            names = shell.programs() if shell is not None else []
-            if names != seen:
-                seen = names
-                if not self._programs_gate.emit(names):
-                    return
-
-    def _set_programs(self, names):
-        self._programs = list(names)
 
     def set_compact(self, compact: bool) -> None:
         """View › Layout: Compact (icons only, slimmer rows) or Standard."""
@@ -162,6 +152,7 @@ class LocalTerminalWidget(StripPage):
                              f"\x1b[0m\r\n".encode("utf-8"))
             return
         self.shell = shell
+        self._programs, self._programs_at = [], None
         gate = self._log_gate
         writer = self.writer = Writer(
             shell.write, name="local-shell-writer", chunk=1024,
@@ -317,6 +308,7 @@ class LocalTerminalWidget(StripPage):
         if writer is not None:
             writer.close()               # a write still blocked ends with the shell
         shell, self.shell = self.shell, None
+        self._programs, self._programs_at = [], None
         if shell is not None:
             qtutil.run_teardown(shell.close, "local-shell-close")
 
@@ -376,9 +368,6 @@ class LocalTerminalWidget(StripPage):
         self._closed = True
         qtutil.close_jobs(self._jobs)
         self._log_gate.close()
-        self._looking.set()
-        self._programs_gate.close()
-        self._programs = []
         self._stop_shell()
         try:
             self.term.cleanup()

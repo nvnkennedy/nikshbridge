@@ -1012,6 +1012,7 @@ def test_terminals_share_one_budget_per_tick(qapp):
         pump._tick()                                      # warm up
         ticks = []
         gc.collect()
+        was = gc.isenabled()         # (off already under the run's guard, conftest)
         gc.disable()                 # a full collection of the suite's heap is not ours
         try:
             for _ in range(8):
@@ -1019,7 +1020,8 @@ def test_terminals_share_one_budget_per_tick(qapp):
                 pump._tick()
                 ticks.append(time.perf_counter() - t0)
         finally:
-            gc.enable()
+            if was:
+                gc.enable()
         # one budget (12 ms) + one 2 KB slice + the repaint bookkeeping; the old
         # per-terminal budgets took 4 x (12 ms + a 16 KB slice) here
         typical = sorted(ticks)[len(ticks) // 2]

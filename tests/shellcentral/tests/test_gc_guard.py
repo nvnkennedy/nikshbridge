@@ -22,13 +22,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 @pytest.fixture()
 def guard(qapp):
+    """A guard of the test's own: the run's (conftest) is off meanwhile."""
     from shellcentral.gui import gc_guard
+    gc_guard.uninstall()
     was = gc.isenabled()
     gc.collect()
     assert gc_guard.install()
     yield gc_guard
     gc_guard.uninstall()
     assert gc.isenabled() == was
+    assert gc_guard.install()            # the run's guard again
 
 
 class _Holder:
@@ -101,13 +104,26 @@ def test_a_program_that_collects_by_itself_is_left_alone(qapp):
     """A host that switched the collector off has a guard of its own: no second
     one beside it, and it stays off."""
     from shellcentral.gui import gc_guard
-    assert gc.isenabled() and gc_guard._collector is None
-    gc.disable()
+    gc_guard.uninstall()                 # (the run's own guard, conftest)
     try:
-        assert gc_guard.install() is False
-        assert gc_guard._collector is None and not gc.isenabled()
+        assert gc.isenabled() and gc_guard._collector is None
+        gc.disable()
+        try:
+            assert gc_guard.install() is False
+            assert gc_guard._collector is None and not gc.isenabled()
+        finally:
+            gc.enable()
     finally:
-        gc.enable()
+        assert gc_guard.install()        # the run's guard again
+
+
+def test_the_suite_collects_on_the_gui_thread_as_shell_central_does(qapp):
+    """The tests run as NikShBridge's own processes do (conftest's qapp). Without
+    the guard, a host bridge a test left behind, its 500 ms busy timer still
+    running, was freed on a thread of the test SSH server, and the next event
+    loop crashed (access violation) some runs in five."""
+    from shellcentral.gui import gc_guard
+    assert gc_guard._collector is not None and not gc.isenabled()
 
 
 def test_install_twice_and_off_the_gui_thread(guard):

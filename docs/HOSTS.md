@@ -342,7 +342,7 @@ closing a session would end, a line each, starting with its tab's `title`:
 * a copy in its Files page: `"board, Files: ota.tar to /mnt/data (42 %)"`;
 * an ADB device's work: a recording, a file copy, an app install (`"Phone, a recording runs"`);
 * a program its local terminal's shell started that still runs (Windows and
-  Linux; looked at once a second): `"PowerShell, ping.exe"`;
+  Linux; looked up when asked, at most every 2 s): `"PowerShell, ping.exe"`;
 * a `run` of yours on it that has not ended: `"board, run: ./flash.sh"` (the
   command's first line, at most 60 characters).
 

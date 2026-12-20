@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 import traceback
+import weakref
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QWindow
@@ -1102,7 +1103,11 @@ class ControlBridge(QObject):
         self._running: dict = {}     # token -> (id, command) not answered yet
         self._runs: dict = {}        # token -> (session id, command) of a `run` under way
         self._busy_told: dict = {}   # session id -> what runs there, as last told
-        widget.main_window.command_sources.append(self._runs_in)
+        # (weakly: the window must not keep this bridge alive)
+        def runs_in(page, runs=weakref.WeakMethod(self._runs_in)):
+            method = runs()
+            return method(page) if method is not None else []
+        widget.main_window.command_sources.append(runs_in)
         self._busy_timer = QTimer(self)
         self._busy_timer.setInterval(_BUSY_MS)
         self._busy_timer.timeout.connect(self._tell_busy)
@@ -1337,8 +1342,12 @@ class ControlBridge(QObject):
     def _tell_busy(self) -> None:
         """``session_busy`` for each session where what runs has changed since
         it was last told (``session_opened`` tells the first): a copy or a
-        command started or ended. A copy's progress alone tells nothing."""
-        if self.ended or not self._by_id:
+        command started or ended. A copy's progress alone tells nothing. Once
+        NikShBridge has shut down, the check stops for good."""
+        if self.ended:
+            self._busy_timer.stop()
+            return
+        if not self._by_id:
             return
         try:
             rows = self.widget.main_window.session_rows()
@@ -1987,6 +1996,7 @@ class ControlBridge(QObject):
         if self.ends_process:            # (first: from _finished on, it is the limit)
             _end_for_sure(wait + _END_LIMIT)
         self._finished = True
+        self._busy_timer.stop()
         self.say_closing()
         self._answer_for_the_rest()
         qtutil.close_jobs(self._jobs)
