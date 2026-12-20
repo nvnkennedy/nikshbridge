@@ -98,3 +98,13 @@ def test_the_examples_load(path):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+
+
+def test_the_website_shows_and_links_only_what_is_there():
+    """docs/index.html (GitHub Pages): its pictures and icons are beside it, and each link into the repository names a file or
+    folder that exists on main."""
+    page = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    local = [link for link in re.findall(r"""(?:src|href)="([^"#]+)""", page) if "://" not in link and not link.startswith("mailto:")]
+    assert local and not {link for link in local if not (ROOT / "docs" / link).exists()}
+    ours = re.findall(r"https://github\.com/nvnkennedy/nikshbridge/(?:blob|tree)/main/([^\"#]+)", page)
+    assert ours and not {path for path in ours if not (ROOT / path).exists()}
