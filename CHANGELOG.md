@@ -3,7 +3,7 @@
 ## 1.0.0 (20.12.2026)
 
 The first release: one window for the console of this PC, phones and head units over ADB, Linux and QNX boards over SSH, and serial
-ports. It joins ADB Central (up to 1.6.2) and Shell Central (up to 1.5.4), with their fixes.
+ports. It joins ADB Central (up to 1.6.3) and Shell Central (up to 1.5.4), with their fixes.
 
 - Sessions: Console, ADB, SSH and Serial as tabs with the same terminal; pages side by side; saved and pinned sessions in one list,
   in folders (one level); a phone on cable and Wi-Fi is one entry.

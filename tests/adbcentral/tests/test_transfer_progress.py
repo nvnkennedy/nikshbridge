@@ -103,6 +103,17 @@ def _device(fake_adb, monkeypatch, answer):
     monkeypatch.setattr(fake_adb, "_answer", reply)
 
 
+def _reported(seen, done, size, wait=10.0):
+    """Wait until *done* of *size* bytes has been reported in *seen*, *wait*
+    seconds at most. The fake copy moves on only then: a look at the sizes
+    that is held up for a moment (a file Windows keeps busy took 1.2 s, 20.12.)
+    must not let a whole short copy end unseen."""
+    want = min(99, done * 100 // size)  # (reported as 99 at most while it runs)
+    until = time.monotonic() + wait
+    while not (seen and seen[-1] >= want) and time.monotonic() < until:
+        time.sleep(0.01)
+
+
 def _sizes_of(total):
     def answer(script):
         return f"{total}\n" if "stat -L -c %s" in script or "find " in script else ""
@@ -112,27 +123,19 @@ def _sizes_of(total):
 # --------------------------------------------------------------------------- #
 # progress
 # --------------------------------------------------------------------------- #
-def _short_pauses(monkeypatch, most=0.1):
-    """A look that took long makes the watch wait four times as long before the next (a fifth of the time for measuring): one
-    os.stat of the file the fake adb has just written again took 1.2 s on Windows (20.12.), and the next look came after the
-    copy was over. Capped here, as a stall limit caps it (window / 4)."""
-    real = core._TransferWatch.__init__
-
-    def init(self, *args, **kwargs):
-        real(self, *args, **kwargs)
-        self._most = most if self._most is None else min(self._most, most)
-    monkeypatch.setattr(core._TransferWatch, "__init__", init)
-
-
 def test_a_pull_reports_its_progress_while_it_runs(fake_adb, monkeypatch, tmp_path, quick):
     target = tmp_path / "video.mp4"
     size = 1_000_000
-    _short_pauses(monkeypatch)
-    # (2.5 s: room for one slow look and still three to come)
-    adb = _Adb(size, lambda done: target.write_bytes(b"v" * done), steps=10, pause=0.25)
+    seen = []
+
+    def moved(done):
+        target.write_bytes(b"v" * done)
+        if done < size:
+            _reported(seen, done, size)
+
+    adb = _Adb(size, moved, steps=10, pause=0.1)
     monkeypatch.setattr(core.subprocess, "Popen", adb)
     _device(fake_adb, monkeypatch, _sizes_of(size))
-    seen = []
     res = ADBHandler(ADBConfig(serial="x")).pull("/sdcard/video.mp4", str(target),
                                                  on_progress=seen.append)
     assert res.size_bytes == size
@@ -147,7 +150,14 @@ def test_a_push_reports_its_progress_from_what_the_device_holds(fake_adb, monkey
     source = tmp_path / "big.bin"
     source.write_bytes(b"x" * 400_000)
     on_device = [0]
-    adb = _Adb(400_000, lambda done: on_device.__setitem__(0, done), steps=8, pause=0.1)
+    seen = []
+
+    def moved(done):
+        on_device[0] = done
+        if done < 400_000:
+            _reported(seen, done, 400_000)
+
+    adb = _Adb(400_000, moved, steps=8, pause=0.1)
     monkeypatch.setattr(core.subprocess, "Popen", adb)
     asked = []
 
@@ -156,7 +166,6 @@ def test_a_push_reports_its_progress_from_what_the_device_holds(fake_adb, monkey
         return f"{on_device[0]}\n" if "stat -L -c %s" in script else ""
 
     _device(fake_adb, monkeypatch, answer)
-    seen = []
     ADBHandler(ADBConfig(serial="x")).push(str(source), "/data/local/tmp/", on_progress=seen.append)
     assert seen[-1] == 100 and len(seen) >= 3
     assert seen == sorted(set(seen))
@@ -258,15 +267,18 @@ def test_merge_sources_keep_their_dot(tmp_path, fake_adb):
 # --------------------------------------------------------------------------- #
 def _pauses_between_looks(monkeypatch, tmp_path, *, window, look_takes, looks=3):
     """Run the watch against a clock of its own, where every look at the
-    sizes takes *look_takes* seconds; returns its pauses after each look."""
+    sizes takes *look_takes* seconds (or one after the other of a list);
+    returns its pauses after each look."""
     clock = [0.0]
     monkeypatch.setattr(core.time, "monotonic", lambda: clock[0])
     watch = core._TransferWatch(ADBHandler(ADBConfig(serial="x")), "pull",
                                 str(tmp_path / "DCIM"), "/sdcard/DCIM", window=window,
                                 percent=False)
 
+    takes = iter(look_takes) if isinstance(look_takes, list) else None
+
     def look():
-        clock[0] += look_takes
+        clock[0] += next(takes) if takes else look_takes
         return 0
 
     waits = []
@@ -294,6 +306,18 @@ def test_slow_looks_at_the_sizes_are_spaced_out_under_the_default_stall_limit(
 
 def test_quick_looks_keep_their_usual_pace(fake_adb, monkeypatch, tmp_path):
     assert _pauses_between_looks(monkeypatch, tmp_path, window=600, look_takes=0.01) == [0.5] * 3
+
+
+def test_one_held_up_look_does_not_hold_back_the_next_ones(fake_adb, monkeypatch, tmp_path):
+    # a file Windows kept busy made one look take 1.2 s; the next one waited
+    # 4.8 s, longer than a whole short copy (20.12.)
+    pauses = _pauses_between_looks(monkeypatch, tmp_path, window=None,
+                                   look_takes=[0.01, 1.2, 0.01, 0.01], looks=4)
+    assert pauses == pytest.approx([0.5] * 4)
+    # two slow looks in a row are what looking costs: spaced out again
+    pauses = _pauses_between_looks(monkeypatch, tmp_path, window=None,
+                                   look_takes=[0.01, 1.2, 1.2, 0.01], looks=4)
+    assert pauses == pytest.approx([0.5, 0.5, 4.8, 0.5])
 
 
 def test_a_short_stall_limit_still_gets_several_looks(fake_adb, monkeypatch, tmp_path):

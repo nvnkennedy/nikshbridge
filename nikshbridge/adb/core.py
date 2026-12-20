@@ -469,6 +469,7 @@ class _TransferWatch:
         self._delay = self.DELAY_S
         self._every = self.LOCAL_EVERY_S if self._pull else self.DEVICE_EVERY_S
         self._most = None  # the longest pause between two looks
+        self._last_look = None  # how long the last look at the sizes took
         if window:
             self._delay = min(self._delay, window / 4.0)
             self._every = min(self._every, window / 4.0)
@@ -670,8 +671,7 @@ class _TransferWatch:
                 except Exception:
                     moved = None
                 now = time.monotonic()
-                pause = max(self._every, 4 * (now - asked))
-                look_at = now + (min(pause, self._most) if self._most is not None else pause)
+                look_at = now + self._pause_after(now - asked)
             elif moved:
                 self._counted = True
             if moved is None or moved == self._seen:
@@ -695,12 +695,20 @@ class _TransferWatch:
                 self._seen = moved
                 self.done = moved
                 self.moved_at = time.monotonic()
-            # never let measuring itself cost more than a fifth of the time
-            pause = max(self._every, 4 * (time.monotonic() - started))
-            if self._most is not None:
-                pause = min(pause, self._most)
-            if self._stop.wait(pause):
+            if self._stop.wait(self._pause_after(time.monotonic() - started)):
                 return
+
+    def _pause_after(self, look: float) -> float:
+        """The pause before the next look at the sizes, after one that took
+        *look* seconds. Measuring never costs more than a fifth of the time,
+        judged by the shorter of the last two looks: one look held up for a
+        moment (a file Windows keeps busy) does not hold back the next ones,
+        while looks that are always slow (a great many files, a slow device)
+        are spaced out."""
+        cost = look if self._last_look is None else min(look, self._last_look)
+        self._last_look = look
+        pause = max(self._every, 4 * cost)
+        return pause if self._most is None else min(pause, self._most)
 
 
 # --------------------------------------------------------------------------- #
