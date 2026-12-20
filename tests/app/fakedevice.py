@@ -24,7 +24,7 @@ import threading
 import time
 import zipfile
 
-from fakeadb import _launcher, alive, gone, python
+from fakeadb import _launcher, alive, python
 
 SERIAL = "FAKE0123"
 
@@ -165,6 +165,30 @@ def command(text):
     return 0
 
 
+def born(pid):
+    """When the process *pid* started (Windows: its creation time, in 100 ns), None elsewhere or when it cannot be read: a number
+    Windows hands on to another process at once tells two processes apart only with it."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.OpenProcess(0x1000, False, int(pid))      # QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def main():
     args = sys.argv[1:]
     while args and args[0] in ("-s", "-H", "-P", "-L"):
@@ -173,7 +197,8 @@ def main():
     os.makedirs(folder, exist_ok=True)               # (a file for each call: two processes cannot append to one at once)
     name = os.path.join(folder, f"{time.time_ns()}-{os.getpid()}")
     with open(name + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump({"pid": os.getpid(), "ppid": os.getppid(), "args": args, "all": sys.argv[1:]}, fh)
+        json.dump({"pid": os.getpid(), "ppid": os.getppid(), "pid_born": born(os.getpid()), "ppid_born": born(os.getppid()),
+                   "args": args, "all": sys.argv[1:]}, fh)
     os.replace(name + ".tmp", name + ".json")
     verb = args[0] if args else ""
     if verb == "start-server":
@@ -241,6 +266,30 @@ def build(folder) -> str:
         fh.write(f"#!{python()}\n{SCRIPT}")
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return path
+
+
+def born(pid):
+    """When the process *pid* started (Windows: its creation time, in 100 ns), None elsewhere or when it cannot be read: a number
+    Windows hands on to another process at once tells two processes apart only with it."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.OpenProcess(0x1000, False, int(pid))      # QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+            return None
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel.CloseHandle(handle)
 
 
 class FakeDevice:
@@ -318,9 +367,22 @@ class FakeDevice:
         return [c for c in self.calls("shell") if len(c["args"]) == 1]
 
     def left_running(self) -> list:
-        """The adb programs (and their launchers) that still run."""
-        pids = {pid for c in self.calls() for pid in (c["pid"], c["ppid"])} - {os.getpid()}
-        return [pid for pid in pids if not gone(pid, 0.0 if not alive(pid) else 5.0)]
+        """The adb programs (and their launchers) that still run: a number counts while it is still the process the call noted
+        (its start time; Windows gives an ended process's number to the next one at once - CI 20.12.: "still running: [5552]")."""
+        noted = {(c[key], c.get(key + "_born")) for c in self.calls() for key in ("pid", "ppid")}
+
+        def ours(pid, born_then):
+            return alive(pid) and (born_then is None or born(pid) == born_then)
+        left = []
+        for pid, born_then in noted:
+            if pid == os.getpid():
+                continue
+            end = time.monotonic() + (5.0 if ours(pid, born_then) else 0.0)
+            while ours(pid, born_then) and time.monotonic() < end:
+                time.sleep(0.05)
+            if ours(pid, born_then):
+                left.append(pid)
+        return sorted(set(left))
 
     # ---- the server ----
     def open_server(self) -> None:

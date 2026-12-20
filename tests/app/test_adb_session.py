@@ -445,7 +445,7 @@ def test_open_and_close_twenty_times(qapp, opened, device):
     if not spin(qapp, lambda: not device.left_running()):
         left = device.left_running()
         calls = [c for c in device.calls() if c["pid"] in left or c["ppid"] in left]
-        # (which one: pip's launcher (ppid) that the console ended, or the stand-in behind it (pid)? OPEN, 19.12.)
+        # (numbers count with their start time: Windows gave a launcher's number to another process at once - CI 20.12.)
         raise AssertionError(f"still running: {left}; launchers: {[c['ppid'] for c in calls if c['ppid'] in left]}, "
                              f"stand-ins: {[c['pid'] for c in calls if c['pid'] in left]}; calls: {calls}")
     qtutil.wait_parked(10)
