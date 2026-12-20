@@ -1,8 +1,20 @@
-<p align="center"><img src="https://raw.githubusercontent.com/nvnkennedy/nikshbridge/main/nikshbridge/assets/icon.png" width="112" height="112" alt="NikShBridge icon"></p>
+<div align="center">
+  <img src="https://raw.githubusercontent.com/nvnkennedy/nikshbridge/main/nikshbridge/assets/icon.png" width="112" height="112" alt="NikShBridge icon">
 
-# NikShBridge
+  # NikShBridge
 
-**Native Interface Kit for Shells & Hardware.** One window for the console of this PC, phones and head units over ADB, Linux and QNX boards over SSH, and serial ports.
+  **Native Interface Kit for Shells & Hardware.** One window for the console of this PC, phones and head units over ADB, Linux and QNX
+  boards over SSH, and serial ports - a desktop app, commands and a Python library.
+
+  [![PyPI](https://img.shields.io/pypi/v/nikshbridge.svg?label=PyPI)](https://pypi.org/project/nikshbridge/)
+  [![Release](https://img.shields.io/github/v/release/nvnkennedy/nikshbridge.svg)](https://github.com/nvnkennedy/nikshbridge/releases/latest)
+  [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+  [![License: GPL v3](https://img.shields.io/badge/license-GPL%20v3-blue.svg)](https://github.com/nvnkennedy/nikshbridge/blob/main/LICENSE)
+
+  **[📦 PyPI](https://pypi.org/project/nikshbridge/) · [🌐 Website](https://nvnkennedy.github.io/nikshbridge/) · [⤓ Download for Windows](https://github.com/nvnkennedy/nikshbridge/releases/latest)**
+</div>
+
+---
 
 ![Start page: Console, ADB, SSH, Serial](https://raw.githubusercontent.com/nvnkennedy/nikshbridge/main/docs/pictures/start.png)
 
