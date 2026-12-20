@@ -15,7 +15,8 @@ ports. It joins ADB Central (up to 1.6.3) and Shell Central (up to 1.5.4), with 
 - The window: one window (a second start brings it forward); in a narrow window the list of sessions lies over the page; the taskbar
   icon follows Windows' light or dark taskbar; a quiet note at the start when a newer version is out (Settings › Startup).
 - Inside another program: the window can live in a host program, which can pause the ADB part (adb and scrcpy are let go and taken
-  back) and asks before a session is closed; it tells twin sessions apart ("name (2)") and hears what still runs in each - copies,
+  back), tell a target's SSH sessions to connect again for a while after it powered the target off and on, and asks
+  before a session is closed; it tells twin sessions apart ("name (2)") and hears what still runs in each - copies,
   a device's recording, a program a local shell started - and when that changes; see docs/HOSTS.md.
 - Files over SSH: an upload the target refuses is explained (a read-only mount, no room, no rights) without writing anything there,
   and an upload never replaces a file that came to its name meanwhile.

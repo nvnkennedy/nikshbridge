@@ -246,8 +246,8 @@ nikshbridge ssh serial-monitor --port COM5 --baud 115200</pre>
 <section id="embed"><div class="wrap">
   <h2>Inside your own program</h2>
   <p class="sub">The whole window can live inside another application: a ready widget for Qt programs in Python, or lines of JSON for
-    everything else (C#, C++, Electron, Java …). The host can pause the ADB part (adb and scrcpy are let go and taken back) and asks before a
-    session is closed, naming what still runs in each. See
+    everything else (C#, C++, Electron, Java …). The host can pause the ADB part (adb and scrcpy are let go and taken back), tell a target's SSH
+    sessions to connect again for a while after a power cycle, and is asked before a session is closed, naming what still runs in each. See
     <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/HOSTS.md">HOSTS.md</a>.</p>
   <div class="grid">
     <div class="card"><div class="kind">Your data</div><h3>Where it keeps things</h3>

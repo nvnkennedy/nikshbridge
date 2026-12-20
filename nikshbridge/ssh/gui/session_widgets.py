@@ -1043,6 +1043,21 @@ class SshSessionWidget(StripPage):
         split_view.focus_terminal(self)
         self.connected.emit(False, f"SSH connection closed: {self.session.get('host')}")
 
+    def reconnect_for(self, window: float, delay: float = 0.0) -> bool:
+        """A host's `reconnect`: it powered the target off and on, which boots for longer
+        than a lost connection is tried by itself. Connects again after *delay* s and goes
+        on trying for *window* s; a reconnect under way goes on at least that long. A
+        connection still open is made anew (the old one is closed when the new one is
+        there). False, and nothing done, when the user has closed the session."""
+        if self._user_closed or self._closed:
+            return False
+        if self._reconnecting:
+            self._reconnect_until = max(self._reconnect_until, time.time() + delay + window)
+            return True
+        self._quick_drops = 0
+        self._start_reconnect(window=window, delay=delay, asked=True)
+        return True
+
     def _manual_reconnect(self):
         if self._user_closed or self._reconnecting:
             return

@@ -63,6 +63,7 @@ _CHROME = tuple(p for p in PARTS if p != "home")
 _QUIT_WAIT = 6.0                # s for remote ports to be released at the end
 _MAX_WAIT = 60.0                # the most a host may ask for that
 _MAX_RUN = 86400.0              # the longest timeout a `run` may have
+_MAX_RECONNECT = 3600.0         # the longest delay and window of a `reconnect`
 _MAX_PIXELS = 1_000_000         # beyond any screen: set_geometry's bound
 _TWIN_SECONDS = 2.0             # the same open request again within this: the same session
 _clock = time.monotonic
@@ -72,7 +73,8 @@ FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessio
             "rename_session", "ui", "min_size", "menus", "waiting_for_user",
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
             "toasts", "devices", "pages", "screens", "busy", "open_focus", "open_twin",
-            "session_labels", "adb_pause", "session_title", "busy_commands", "busy_event")
+            "session_labels", "adb_pause", "session_title", "busy_commands", "busy_event",
+            "reconnect")
 _BUSY_MS = 500                  # how often what runs in the sessions is compared
 _PROGRESS = re.compile(r" \(\d+(\.\d+)? %\)$")   # a copy's progress: no session_busy of its own
 _RUN_SHOWN = 60                 # the most of a `run`'s command a busy line shows
@@ -1644,6 +1646,35 @@ class ControlBridge(QObject):
     def cmd_close_session(self, rid, session):
         self._later(self._session(session).close)
         return {}
+
+    def cmd_reconnect(self, rid, session=None, hosts=None, delay=0.0, window=90.0):
+        """The SSH sessions of a target connect again for a while: the host powered it
+        off and on, and it boots for longer than a lost connection is tried by itself.
+        The one *session*, or each open SSH session of *hosts* (as ``session_opened``
+        tells its ``host``), starts after *delay* s and goes on trying for *window* s; one
+        already reconnecting goes on at least that long. Answered with how many: a session
+        the user has closed, and serial and ADB sessions, are left alone."""
+        if (session is None) == (hosts is None):
+            raise ProtocolError("reconnect: give either session or hosts")
+        delay = _number("delay", delay, 0, _MAX_RECONNECT)
+        window = _number("window", window, 1, _MAX_RECONNECT)
+        if session is not None:
+            targets = [self._session(session)]
+        else:
+            if not isinstance(hosts, list) or not all(isinstance(h, str) and h.strip() for h in hosts):
+                raise ProtocolError(f"hosts must be a list of host names, not {_shown(hosts)}")
+            wanted = {h.strip().lower() for h in hosts}
+            targets = [s for s in self._by_id.values()
+                       if str((getattr(s.widget, "session", None) or {}).get("host") or "").strip().lower() in wanted]
+        pages = [s.widget for s in targets
+                 if s.kind == "ssh" and hasattr(s.widget, "reconnect_for")
+                 and not getattr(s.widget, "_user_closed", False) and not getattr(s.widget, "_closed", False)]
+
+        def run():
+            for page in pages:
+                page.reconnect_for(window, delay)
+        self._later(run)
+        return {"count": len(pages)}
 
     def cmd_run(self, rid, session, command, timeout=60.0):
         """Run a command over the session's connection (its own channel: the

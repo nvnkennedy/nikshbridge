@@ -215,7 +215,7 @@ What a version has beyond the first one of that protocol is listed in `features`
 `save_session`, `saved_sessions`, `rename_session`, `ui`, `min_size`, `menus`,
 `waiting_for_user`, `confirm_close_detail`, `closing`, `crash_log`, `focus_keep`,
 `release_port`, `toasts`, `devices`, `pages`, `screens`, `busy`, `open_focus`, `open_twin`,
-`session_labels`, `adb_pause`, `session_title`, `busy_commands`, `busy_event`.
+`session_labels`, `adb_pause`, `session_title`, `busy_commands`, `busy_event`, `reconnect`.
 
 A request is `{"id": <number>, "cmd": "<command>", "args": {…}}`; `args` may be
 left out when there are none. Every request gets exactly one response with the
@@ -293,6 +293,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `release_port` | `session`, optional `note` (why; shown in the terminal) | `{}` — close the port of a serial session on this PC for another program (a flash tool, for example); the tab and its text stay. Answered once the port is free; `session_disconnected` comes before |
 | `reopen_port` | `session` | `{}` — open a released port again: `session_connected` follows, or `session_failed` while another program has it. Ask again then; NikShBridge asks the user nothing |
 | `close_session` | `session` | `{}` |
+| `reconnect` | `session` (one) or `hosts` (a list, matched to each session's `host` as `session_opened` tells it), optional `delay` (s before the first try, default 0) and `window` (s it goes on trying, default 90; both at most 3600) | `{"count"}` — after the host powered a target off and on: each of those SSH sessions connects again (an open connection is made anew), and goes on trying for `window` s, longer than a lost connection is tried by itself; one already reconnecting goes on at least that long. Sessions the user closed, and serial and ADB sessions, are left alone; `count` is how many it started or kept going. In `features` as `reconnect` |
 | `pages` | `session` | `{"pages": ["Terminal", "Files", …], "page"}` — the pages of a session and the one that shows |
 | `show_page` | `session`, `page` (a name from `pages`) | `{}` — that session in front with that page; `page` follows when another one showed |
 | `screen` | `session` (a device's), `action` (`"start"` or `"stop"`), optional `display` | `{}` — its screen on its Remote page, that `display` of it; `screen_started` and `screen_ended` follow. An error while the device has not connected yet |
