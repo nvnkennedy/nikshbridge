@@ -401,7 +401,10 @@ def test_adb_root_holds_the_terminal_and_brings_it_back(qapp, opened, device):
 
 # ---- closing ----
 def _own_threads():
-    return {t for t in threading.enumerate() if t.name.startswith(("adb-shell", "conpty", "nikshbridge", "term-writer"))}
+    """NikShBridge's threads a session may leave; not the look-up of this PC's own name, which on a Mac may never end and is
+    left to it on purpose (adb.scrcpy._own_name_addresses: a daemon, never waited for again)."""
+    return {t for t in threading.enumerate() if t.name.startswith(("adb-shell", "conpty", "nikshbridge", "term-writer"))
+            and t.name != "nikshbridge-own-name"}
 
 
 def test_closing_leaves_no_program_and_no_thread(qapp, opened, device):
