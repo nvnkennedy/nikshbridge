@@ -77,6 +77,9 @@ def main(args):
     more = args[args.index("--") + 1:] if "--" in args else []
     args = args[:args.index("--")] if "--" in args else args
     out = sys.stdout
+    if hasattr(out, "reconfigure"):
+        # a console in cp1252 (CI's Windows): a batch's output with a terminal's ─ or → ended the run before its result (20.12.)
+        out.reconfigure(errors="backslashreplace")
     if "--out" in args:
         at = args.index("--out")
         out = open(args[at + 1], "w", encoding="utf-8")
