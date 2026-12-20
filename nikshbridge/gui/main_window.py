@@ -1050,9 +1050,23 @@ class MainWindow(QMainWindow):
         watch = getattr(self, "_devices", None)
         if watch is None:
             return
+        from ..adb import toolsdl
         self.notify("Installing adb and scrcpy (only once)…", "info")
-        watch._fetch = True                  # (the server's start fetches them first)
-        watch.restart_server()
+        if toolsdl.auto_fetch_enabled():
+            watch._fetch = True              # (the server's start fetches them first)
+            watch.restart_server()
+            return
+
+        # (the review: asked for while NikShBridge fetches nothing by itself, the server's start fetched nothing either -
+        #  the user's yes is the go-ahead: fetched here, then the server starts)
+        def fetch():
+            toolsdl.download_platform_tools()
+            try:
+                toolsdl.install_missing_scrcpy()
+            except Exception:                # noqa: BLE001 - (scrcpy only shows screens: adb is what was asked for)
+                pass
+        qtutil.run_job(self._jobs, fetch, on_done=lambda _done: watch.restart_server(),
+                       on_fail=lambda why: self.notify(f"adb could not be installed: {why}", "error"))
 
     def _follow_parts(self):
         """Only the kinds whose part is on are offered, here and on the start page."""
@@ -1951,7 +1965,7 @@ class MainWindow(QMainWindow):
         if self._in_grid(page):
             menu.addAction("Same size for all", self._grid.even_out)
             menu.addAction(glyphs.close_icon(), "Close this session",
-                           lambda: self._close_session_widget(page))
+                           lambda: self._close_session_widget(page, force=False))
         elif index >= 0:
             menu.addAction(glyphs.close_icon(), "Close this tab", lambda: self._close_tab(index))
             menu.addAction("Close other tabs", lambda: self._close_others(index))
@@ -2562,7 +2576,7 @@ class MainWindow(QMainWindow):
             menu.addAction(glyphs.icon("arrow-right", "blue"), "Bring its tab to the front",
                            lambda: self._on_open_row(page))
             menu.addAction(glyphs.close_icon(), "Close it",
-                           lambda: self._close_session_widget(page))
+                           lambda: self._close_session_widget(page, force=False))
             own = getattr(page, "session", None) or {}
             if own.get("type") in ("adb", "ssh", "serial"):
                 menu.addSeparator()
@@ -2651,6 +2665,10 @@ class MainWindow(QMainWindow):
                     prefill_port=None, prefill_device=None, connect=True, prefill_pairing=None):
         """The session dialog: the session is saved, then (unless *connect* is
         False: Save a session) connected."""
+        from .holds import HOLDS
+        if HOLDS.watch:                  # (a test runs: no new session, not even the dialog)
+            self.notify(f"No new session now: watch only: {HOLDS.watch}", "warn")
+            return None
         dlg = SessionDialog(self)
         if prefill_host:
             dlg.host.setText(prefill_host)
@@ -2852,6 +2870,9 @@ class MainWindow(QMainWindow):
         open_one = self.open_page_to_go_to(name)
         if open_one is not None:
             self.activate_session_widget(open_one)
+            from . import settings as _s
+            if _s.get("duplicate_session_action") == "terminal" and hasattr(open_one, "add_terminal_page"):
+                open_one.add_terminal_page()     # (after: the keyboard goes to the new terminal, not the one hidden behind it)
             return open_one
         # its own jump password, else the shared one from Settings
         return self.open_session_config(s, SessionStore.password(name) or "",
@@ -2863,6 +2884,11 @@ class MainWindow(QMainWindow):
         if getattr(self, "_is_shut", False):
             return None
         name = s.get("name")
+        from .holds import HOLDS
+        why = HOLDS.refusal(s)
+        if why:                          # (the host holds it: a flash, a test, a reserved port)
+            self.notify(f"{name or 'The session'} is not opened: {why}", "warn")
+            return None
         # lazy import (loads paramiko on first connect, not at window startup)
         kind = s.get("type")
         # a serial port can't be shared — if it's already open, offer to reopen
@@ -2920,11 +2946,11 @@ class MainWindow(QMainWindow):
         return w
 
     def _sync_silent(self) -> None:
-        """Silent and the log on screen: no cards in the corner (the log has them); the log hidden: cards again (ADB
-        Central's "no error popups while the log shows")."""
+        """Silent and the log on screen: no error or warning cards (the log has them); the log hidden: they show again (ADB
+        Central's "no error popups while the log shows"). A card with something to do (Cancel, Open) always shows."""
         if self.embedded:
             return
-        self._toasts.silent = self.log_panel.silent.isChecked() and not self._log_dock.isHidden()
+        self._toasts.quiet_errors = self.log_panel.silent.isChecked() and not self._log_dock.isHidden()
 
     def open_page_to_go_to(self, name):
         """The open page of the saved session *name* that opening it again
@@ -2939,11 +2965,7 @@ class MainWindow(QMainWindow):
         how = _s.get("duplicate_session_action")
         if how not in ("switch", "terminal"):
             return None
-        page = self._open_named(name)
-        if page is not None and how == "terminal" and hasattr(page, "add_terminal_page"):
-            self.activate_session_widget(page)
-            page.add_terminal_page()
-        return page
+        return self._open_named(name)       # (only found here: open_session_named opens the terminal, once)
 
     def _open_named(self, name, but=None):
         """The open session page of the saved session *name* (the first one),
@@ -3003,6 +3025,9 @@ class MainWindow(QMainWindow):
         self.notify(f"Connection failed — {msg}", "error", log=False)
 
     def _on_session_connected(self, ok, msg):
+        page = self.sender()
+        if not ok and getattr(page, "quiet_drop", False):
+            return                       # (lost while the host holds it, or its target is asleep: its terminal says so)
         self.notify(msg, "ok" if ok else "warn", log=False)
 
     def toggle_log(self):
@@ -3427,11 +3452,19 @@ class MainWindow(QMainWindow):
             self.session_closed.emit(w)
             self.refresh_sessions()      # off Open now
 
-    def _close_tab(self, index):
+    def _close_tab(self, index, force=False):
+        """Close the tab at *index*. While the host has the window watch only (a test runs) the user closes no session
+        (*force*: the window or the host closes it)."""
         w = self.tabs.widget(index)
         if getattr(w, "is_pinned_tab", False):
             self._unpin_all()
             return
+        if not force and hasattr(w, "close_session"):
+            from .holds import HOLDS
+            why = HOLDS.closing_refusal()
+            if why:
+                self.notify(f"Not closed: {why}", "warn")
+                return
         if hasattr(w, "close_session"):
             # its panes leave the Split tab first: removing the tab could bring
             # the Split tab to the front still showing them (announced as current)
@@ -3453,11 +3486,11 @@ class MainWindow(QMainWindow):
         self._pins_changed()
         self.log_panel.append("[OK] Unpinned: every session is in its own tab again.")
 
-    def _close_session_widget(self, w):
-        """Close a session (its pages in the Split tab go with it)."""
+    def _close_session_widget(self, w, force=True):
+        """Close a session (its pages in the Split tab go with it). *force* False: as the user asks it (see _close_tab)."""
         index = self.tabs.indexOf(w)
         if index >= 0:
-            self._close_tab(index)
+            self._close_tab(index, force=force)
 
     def _close_current_tab(self):
         """Ctrl+W: the tab in front (the Split or the Pinned tab: it closes, its

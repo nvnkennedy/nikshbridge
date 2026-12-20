@@ -186,6 +186,9 @@ class LocalTerminalWidget(StripPage):
     def _on_keys(self, data: bytes):
         if self.shell is None:
             return
+        from . import holds
+        if holds.held_input(self, self.term, {"type": "local"}, data):
+            return                       # (watch only: not sent)
         if self.editor is not None:
             self.editor.feed(data)       # echo + line editing; Enter -> writer
         elif data == b"\x03":

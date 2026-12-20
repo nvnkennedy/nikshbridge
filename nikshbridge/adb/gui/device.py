@@ -2562,7 +2562,7 @@ class Device:
         """A reboot a host program asked for: the user is not asked (the host was), the rest is as Reboot's own (the
         session comes back after a normal one). *done(error)* once adb has answered: "" when the reboot went out. False,
         and nothing done, while the device has not connected or restarts already."""
-        if not self.handler or self._reboot_in_progress:
+        if not self.handler or self._reboot_in_progress or getattr(self, "_session_closed", False):
             return False
         self._start_reboot(mode, done=done)
         return True

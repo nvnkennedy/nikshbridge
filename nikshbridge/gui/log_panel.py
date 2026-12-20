@@ -67,7 +67,7 @@ class LogPanel(QGroupBox):
         self.level_filter.currentIndexChanged.connect(self._on_filter)
         row.addWidget(self.level_filter)
         self.silent = QCheckBox("Silent")
-        self.silent.setToolTip("No cards in the corner while this is ticked; the log has everything")
+        self.silent.setToolTip("No error or warning cards while the log shows: it has them all")
         row.addWidget(self.silent)
         row.addStretch(1)
         clear = QPushButton("Clear"); clear.setProperty("role", "ghost")

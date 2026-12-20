@@ -205,13 +205,10 @@ class DeviceActions(QObject):
 
         self._cancel.clear()
         menu.setToolTipsVisible(True)
-        # for the device in front, as its More has them; on while that is a connected device (looked at as the menu opens)
+        # for the device in front, as its More has them. Always offered (the review: greyed as the menu opened, they stayed greyed
+        # for a host that draws the menus itself, and its trigger did nothing); with no connected device in front they say so
         self._front = [add("monitor", "blue", "Mirror (scrcpy)", self.mirror_current, "Show the screen of the device in front"),
                        add("camera", "teal", "Screenshot", self.screenshot_current, "Save a picture of the screen of the device in front")]
-        if not menu.property("frontLooked"):
-            menu.setProperty("frontLooked", True)
-            menu.aboutToShow.connect(self._look_at_front)
-        self._look_at_front()
         menu.addSeparator()
         add("displays", "teal", "Screens", self.open_screens, "The screens of several devices side by side")
         add("run-all", "amber", "Run a command on all devices…", self.run_on_all)
@@ -234,10 +231,6 @@ class DeviceActions(QObject):
         page = find() if callable(find) else None
         return page if getattr(page, "session_kind", "") == "adb" and getattr(page, "_ready", False) else None
 
-    def _look_at_front(self) -> None:
-        on = self._device_in_front() is not None
-        for action in self._front:
-            action.setEnabled(on)
 
     def mirror_current(self) -> None:
         """Device › Mirror (scrcpy): the screen of the device in front, as its Screen button and More › Show the screen start it."""

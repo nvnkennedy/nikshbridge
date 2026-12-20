@@ -1,6 +1,8 @@
 # Changes
 
-## 1.1.1 (not released yet)
+## 1.2.0 (not released yet)
+
+What ADB Central and Shell Central had and 1.0.0 and 1.1.0 did not, and what was found in 1.1.0.
 
 - A device's screen shows in its Remote page again instead of staying black: embedding it made the window's other parts native
   windows of their own, and the work area's lay over the screen (in 1.0.0 already; ADB Central never had it).
@@ -33,6 +35,11 @@
   name is not set (`SHELLCENTRAL_HOME` still only says where Shell Central's sessions are taken over from).
 - The bar offering to set up an SSH server says that Microsoft's OpenSSH is downloaded the first time (it said "no download needed").
 - docs/HOSTS.md names the menus there are (File, View, Device, Session, Tools, Help), and `"menu:Session/Copy"` as the example.
+- A host program holds what it needs for a while (it did so by patching Shell Central inside its own process): `hold_ssh` (SSH
+  waits while a unit is flashed: no input, no reconnect, no new SSH session; afterwards they connect again), `reserve_ports`
+  (serial ports of this PC let go and kept closed, a new session on one refused), `watch_only` (while a test runs: no typing, no
+  closing, no new session) and `asleep` (targets known to be off: their SSH sessions wait quietly, no tries, no cards). An open
+  request refused meanwhile is answered with `"type": "Refused"` and the reason. See docs/HOSTS.md.
 - A host program runs commands on a device again, as ADB Central's host API let it: `run` works on an ADB session (`adb shell`,
   never in its terminal), and the new `device` taps, swipes, presses keys, types, copies files, installs, reboots and takes
   screenshots (feature `device_commands`, `device()` in the Python client; see docs/HOSTS.md).

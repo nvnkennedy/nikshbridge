@@ -1526,6 +1526,8 @@ class _VideoHost(QWidget):
         self._on_view = on_view
         self.setAttribute(Qt.WA_NativeWindow, True)
         self.setFocusPolicy(Qt.NoFocus)
+        from ...gui import toast
+        toast.make_room_on(self)         # (a card over the screen shows through a hole: it is painted under this window)
         # what shows around a zoomed picture that does not fill one side
         self.setAutoFillBackground(True)
         black = self.palette()

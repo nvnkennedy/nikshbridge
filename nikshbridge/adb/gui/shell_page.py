@@ -511,9 +511,14 @@ class ShellPage(QWidget):
                 self._refusal_gate.emit(line)
         return data
 
-    def _after_setup(self, shell) -> None:
-        """The setup line is done (its mark came, or 3 s passed, or the shell ended): what was typed meanwhile goes now, in order."""
+    def _after_setup(self, shell, tries: int = 30) -> None:
+        """The setup line is done (its mark came, or 3 s passed, or the shell ended): what was typed meanwhile goes now, in order.
+        A console waits for the prompt after it first (up to 3 s): the device still prints its clean screen and the welcome
+        block, and keys sent into that came out in the middle of the block (the review)."""
         if shell is not self.shell:
+            return
+        if shell.console and self._pending and tries > 0 and not self._prompt_shown():
+            qtutil.single_shot(100, self, lambda: self._after_setup(shell, tries - 1))
             return
         data, self._pending = bytes(self._pending or b""), None
         if data:
@@ -617,6 +622,9 @@ class ShellPage(QWidget):
     # ---- input ----
     def _send(self, data: bytes) -> None:
         """Queue input for the shell; never blocks."""
+        from ...gui import holds
+        if holds.held_input(self, self.term, {"type": "adb"}, data):
+            return                       # (watch only: not sent)
         writer, shell = self.writer, self.shell
         if writer is not None and self._pending is not None:      # (the first prompt is not there yet: after the setup line, in order)
             if data != b"\x03":

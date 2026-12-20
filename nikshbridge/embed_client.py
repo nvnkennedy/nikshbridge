@@ -536,6 +536,25 @@ class NikShBridgeProcess:
         """End :meth:`pause`: ``{"paused": False, "server", "error"}``; fine without a pause."""
         return self.call("resume", timeout=90.0)
 
+    def hold_ssh(self, reason: str) -> dict:
+        """SSH waits while a unit is flashed (no input, no reconnect, no new SSH session); ``""`` ends it and the sessions that
+        lost their connection connect again. ``{"held", "sessions"}``."""
+        return self.call("hold_ssh", reason=reason)
+
+    def reserve_ports(self, ports: dict) -> dict:
+        """The serial ports of this PC the host uses (``{"COM12": "why"}``, the whole set; ``{}`` none): those open are let go and
+        stay closed until no longer reserved. Returns once they are free: ``{"reserved", "let_go"}``."""
+        return self.call("reserve_ports", ports=ports, timeout=60.0)
+
+    def watch_only(self, reason: str) -> dict:
+        """While a test runs: no typing, no closing, no new session; ``""`` ends it. ``{"watch_only"}``."""
+        return self.call("watch_only", reason=reason)
+
+    def asleep(self, hosts: list, reason: str = "") -> dict:
+        """These targets are known to be off: their SSH sessions wait quietly for :meth:`reconnect` (or Shift+R); ``[]`` ends it.
+        ``{"asleep"}``."""
+        return self.call("asleep", hosts=list(hosts), reason=reason)
+
     def open_device(self, serial: str = "", **options) -> str:
         """Open a phone or head unit over ADB; options as NikShBridgeWidget.open_device (host, port, first_page, …)."""
         return self.call("open_device", serial=serial, **self._opening(options))["session"]

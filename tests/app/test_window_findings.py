@@ -117,10 +117,13 @@ def test_silent_keeps_the_cards_away_only_while_the_log_shows_and_is_remembered(
     window.log_panel.silent.setChecked(True)
     window._log_dock.setVisible(True)
     gui(lambda: False, 0.2)
-    assert window._toasts.silent, "cards while the log shows them"
+    assert window._toasts.quiet_errors, "error cards while the log shows them"
+    assert not window._toasts.silent, "(the review) every card went, Cancel and Open too"
+    window.notify("it broke", "error")
+    assert window._toasts._error is None or window._toasts._error.isHidden()
     window._log_dock.setVisible(False)
     gui(lambda: False, 0.2)
-    assert not window._toasts.silent, "no cards although the log is not on screen"
+    assert not window._toasts.quiet_errors, "no cards although the log is not on screen"
     window.log_panel.silent.setChecked(False)
     assert settings.get("mute_popups_with_log") is False
     window.log_panel.silent.setChecked(True)
@@ -139,12 +142,17 @@ def test_terminal_only_opens_a_terminal_in_the_open_tab(window, monkeypatch):
             added.append(True)
             return "terminal"
     page = Page()
+    order = []
     monkeypatch.setattr(window.store, "get", lambda name: {"name": name, "type": "adb"})
     monkeypatch.setattr(window, "_open_named", lambda name, but=None: page)
-    monkeypatch.setattr(window, "activate_session_widget", lambda w: None)
+    monkeypatch.setattr(window, "activate_session_widget", lambda w: order.append("front"))
+    page.add_terminal_page = lambda: (added.append(True), order.append("terminal"))
     settings.save({"duplicate_session_action": "terminal"})
     try:
-        assert window.open_page_to_go_to("Bench phone") is page and added == [True]
+        # (the review: a host's open_saved looked it up, then opened it: two terminals) looking it up opens nothing
+        assert window.open_page_to_go_to("Bench phone") is page and added == []
+        assert window.open_session_named("Bench phone") is page and added == [True]
+        assert order == ["front", "terminal"], "the keyboard stays on the terminal hidden behind the new one"
     finally:
         settings.save({"duplicate_session_action": "new"})
     choices = [c["value"] for f in __import__("nikshbridge.gui.settings_api", fromlist=["x"]).schema()["sections"]
@@ -177,3 +185,48 @@ def test_the_version_and_devices_chips_never_hold_the_window_wide(window, gui):
     gui(lambda: False, 0.3)
     assert (window._version_chip.text(), window._devices_chip.text()) == whole
     window.hide()
+
+
+def test_a_card_over_a_device_screen_shows_through_it(window, gui):
+    """(The review: with the window one surface, a card under a device's screen - a native window - was not seen.) The screen
+    leaves a hole where a card lies over it, and none when the card has gone."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+    from nikshbridge.gui import toast
+    window.show()
+    window.resize(1200, 800)
+    gui(lambda: False, 0.2)
+    screen = QWidget(window)
+    screen.setAttribute(Qt.WA_NativeWindow, True)
+    screen.setGeometry(0, 0, window.width(), window.height())
+    screen.show()
+    toast.make_room_on(screen)
+    try:
+        card = window._toasts.error("it broke")
+        assert gui(lambda: not screen.mask().isEmpty(), 3), "the card lies under the screen"
+        middle = screen.mapFromGlobal(card.mapToGlobal(card.rect().center()))
+        assert not screen.mask().contains(middle) and screen.mask().contains(screen.rect().topLeft())
+        window._toasts.dismiss(card)
+        assert gui(lambda: screen.mask().isEmpty(), 3)
+    finally:
+        screen.deleteLater()
+        window.hide()
+
+
+def test_install_adb_with_no_fetching_of_its_own_fetches_on_the_users_yes(window, monkeypatch):
+    """(The review: with NIKSHBRIDGE_AUTO_FETCH=0 "Install adb and scrcpy now?" - Yes did nothing: the server's start fetches only
+    where fetching is on.) The yes fetches them, then the server starts."""
+    from nikshbridge.adb import toolsdl
+    from nikshbridge.gui import qtutil
+    done = []
+    monkeypatch.setattr(toolsdl, "auto_fetch_enabled", lambda: False)
+    monkeypatch.setattr(toolsdl, "download_platform_tools", lambda **k: done.append("adb") or "adb.exe")
+    monkeypatch.setattr(toolsdl, "install_missing_scrcpy", lambda **k: done.append("scrcpy") or "scrcpy.exe")
+    monkeypatch.setattr(qtutil, "run_job", lambda jobs, work, on_done=None, on_fail=None: on_done(work()))
+    watch = type("Watch", (), {"restart_server": lambda self: done.append("server")})()
+    monkeypatch.setattr(window, "_devices", watch, raising=False)
+    try:
+        window._install_adb()
+    finally:
+        monkeypatch.undo()                   # (the window's own watch again, for its end)
+    assert done == ["adb", "scrcpy", "server"]

@@ -74,7 +74,7 @@ FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessio
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
             "toasts", "devices", "pages", "screens", "busy", "open_focus", "open_twin",
             "session_labels", "adb_pause", "session_title", "busy_commands", "busy_event",
-            "reconnect", "device_commands")
+            "reconnect", "device_commands", "hold_ssh", "reserve_ports", "watch_only", "asleep_hosts")
 _BUSY_MS = 500                  # how often what runs in the sessions is compared
 _PROGRESS = re.compile(r" \(\d+(\.\d+)? %\)$")   # a copy's progress: no session_busy of its own
 _RUN_SHOWN = 60                 # the most of a `run`'s command a busy line shows
@@ -91,6 +91,25 @@ _AFTER_END = frozenset(("ping", "shutdown", "sessions", "current_session",
 
 class ProtocolError(Exception):
     """A request that cannot be served (answered with ``ok: false``)."""
+
+
+class Refused(ProtocolError):
+    """A session not opened (or a port not opened again) while the host holds it: ``hold_ssh``, ``reserve_ports``, ``watch_only``.
+    The message is why, in the host's own words."""
+
+
+def _refuse(session: dict) -> None:
+    """Raise :class:`Refused` when the holds do not let *session* (a description) open now."""
+    from .holds import HOLDS
+    why = HOLDS.refusal(session)
+    if why:
+        raise Refused(f"not opened: {why}")
+
+
+def _reason(value, name="reason") -> str:
+    if not isinstance(value, str):
+        raise ProtocolError(f"{name} must be a string, not {_shown(value)}")
+    return value.strip()
 
 
 def _shown(value) -> str:
@@ -280,7 +299,7 @@ def _local_path(name: str, value, action: str) -> str:
     return value
 
 
-def _on_device(handler, action: str, args: dict) -> dict:
+def _on_device(handler, action: str, args: dict, cancel=None) -> dict:
     """*action* on the device of *handler* (a worker thread's work), with checked
     *args*: what the answer says besides ``ok``. Raises what the engine raises,
     and ADBError when the device did not take a tap, a swipe, a key or text. A
@@ -296,9 +315,9 @@ def _on_device(handler, action: str, args: dict) -> dict:
             if action == "install":
                 return {"output": handler.install(
                     args["apk"], replace=args.get("replace", True), downgrade=args.get("downgrade", False),
-                    grant_perms=args.get("grant", False), safe=False)}
+                    grant_perms=args.get("grant", False), cancel=cancel, safe=False)}
             a, b = (args["local"], args["remote"]) if action == "push" else (args["remote"], args["local"])
-            done = getattr(handler, action)(a, b, safe=False)
+            done = getattr(handler, action)(a, b, cancel=cancel, safe=False)
             return {"source": done.source, "dest": done.dest, "size_bytes": done.size_bytes,
                     "files": done.files, "duration": done.duration}
         kind = "install" if action == "install" else "transfer"
@@ -1597,21 +1616,25 @@ class ControlBridge(QObject):
     # ---- commands: opening ----
     def cmd_connect_ssh(self, rid, host, focus=True, twin=False, **options):
         options = _open_args(dict(options, host=host))
+        _refuse({"type": "ssh", "host": host})
         return self._open(self.widget.connect_ssh, options.pop("host"),
                           how=_how(focus, twin), **options)
 
     def cmd_open_serial(self, rid, device, focus=True, twin=False, **options):
         options = _open_args(dict(options, device=device))
+        _refuse({"type": "serial", "device": device})
         return self._open(self.widget.open_serial, options.pop("device"),
                           how=_how(focus, twin), **options)
 
     def cmd_open_serial_over_ssh(self, rid, device, host, focus=True, twin=False, **options):
         options = _open_args(dict(options, device=device, host=host))
+        _refuse({"type": "serial", "device": device, "via_ssh": True, "host": host})
         return self._open(self.widget.open_serial_over_ssh, options.pop("device"),
                           options.pop("host"), how=_how(focus, twin), **options)
 
     def cmd_open_device(self, rid, serial="", focus=True, twin=False, **options):
         options = _open_args(dict(options, serial=serial))
+        _refuse({"type": "adb", "serial": serial})
         return self._open(self.widget.open_device, options.pop("serial") or "",
                           how=_how(focus, twin), **options)
 
@@ -1626,6 +1649,7 @@ class ControlBridge(QObject):
         if sid is not None:
             self._later(lambda: self.widget.open_saved(name, **parts))
             return {"session": sid}
+        _refuse(self.widget.main_window.store.get(name) or {})
         return self._open(self.widget.open_saved, name, how=_how(focus, twin), **parts)
 
     def _open_session_to_go_to(self, name):
@@ -1634,6 +1658,7 @@ class ControlBridge(QObject):
         return self._ids.get(session) if session is not None else None
 
     def cmd_open_local_terminal(self, rid, focus=True, twin=False):
+        _refuse({"type": "local"})
         return self._open(self.widget.open_local_terminal, how=_how(focus, twin))
 
     def cmd_open_home(self, rid):
@@ -1772,8 +1797,13 @@ class ControlBridge(QObject):
         return _LATER
 
     def cmd_reopen_port(self, rid, session):
+        from .holds import HOLDS
+        target = self._session(session)
+        why = HOLDS.port_reason((getattr(target.widget, "session", None) or {}).get("device"))
+        if why and target.kind == "serial" and not getattr(target.widget, "via_ssh", False):
+            raise Refused(f"not opened again: the port is reserved: {why}")
         try:
-            self._session(session).reopen_port()
+            target.reopen_port()
         except (TypeError, RuntimeError) as exc:
             raise ProtocolError(str(exc)) from exc
         return {}
@@ -1914,7 +1944,8 @@ class ControlBridge(QObject):
 
         def work():
             try:
-                return _on_device(handler, action, args)
+                # (the review: a copy or an install went on after its session closed, the host told it failed)
+                return _on_device(handler, action, args, cancel=lambda: bool(getattr(page, "_session_closed", False)))
             except Exception as exc:      # noqa: BLE001 - the host hears it, with its type
                 return exc
         qtutil.run_job(self._jobs, work, on_done=done, on_fail=lambda text: done(ProtocolError(text)))
@@ -2182,6 +2213,81 @@ class ControlBridge(QObject):
                              "unsaved_editors": editors} if detail else fine)
         self._later(run, on_skip=shut_down)
         return _LATER
+
+    # ---- commands: what the host holds for a while (holds.py) ----
+    def _held_pages(self, wanted) -> list:
+        """The ids of the open sessions whose page *wanted(page)* picks."""
+        found = []
+        for session, sid in list(self._ids.items()):
+            page = getattr(session, "widget", None)
+            try:
+                if page is not None and session.state != "closed" and wanted(page):
+                    found.append(sid)
+            except RuntimeError:
+                continue
+        return found
+
+    def cmd_hold_ssh(self, rid, reason):
+        """SSH waits while the host flashes a unit: no input to an SSH session (or its files, or a serial port over SSH), a lost
+        connection is not tried again, no new SSH session opens (``Refused``). ``reason`` "" ends it: the sessions that lost their
+        connection meanwhile connect again. ``{"held", "sessions"}``: the SSH sessions that wait."""
+        from .holds import HOLDS
+        reason = _reason(reason)
+        HOLDS.set_ssh(reason)
+        waiting = self._held_pages(lambda page: bool(HOLDS.ssh_waits(getattr(page, "session", None) or {}))) if reason else []
+        return {"held": bool(reason), "sessions": waiting}
+
+    def cmd_reserve_ports(self, rid, ports):
+        """The serial ports of this PC the host uses for a while (``{"COM12": "why", ...}``; the whole set, ``{}`` none). A session
+        that has one open lets it go (as ``release_port``) and does not open it again until it is no longer reserved, then it
+        does (as ``reopen_port``); a new session on one is ``Refused``. Answered once the ports let go are free:
+        ``{"reserved": [ports], "let_go": [session ids]}``."""
+        from .holds import HOLDS
+        if not isinstance(ports, dict) or not all(isinstance(k, str) and k.strip() and isinstance(v, str)
+                                                  for k, v in ports.items()):
+            raise ProtocolError(f"ports must be an object of port names and reasons, not {_shown(ports)}")
+        HOLDS.set_ports(ports)
+        pages = {sid: getattr(self._by_id[sid], "widget", None) for sid in
+                 self._held_pages(lambda page: getattr(page, "session_kind", "") == "serial"
+                                  and not getattr(page, "via_ssh", False))}
+        for page in pages.values():
+            if getattr(page, "_held_for_reservation", False) and not HOLDS.port_reason(page.session.get("device")):
+                page.let_port_go_back()
+        let_go = {sid: page for sid, page in pages.items()
+                  if HOLDS.port_reason(page.session.get("device")) and not page._released}
+        token = object()
+        self._running[token] = (rid, "reserve_ports")
+        left = {"n": len(let_go)}
+
+        def freed(_=None):
+            left["n"] -= 1
+            if left["n"] <= 0 and self._running.pop(token, None) is not None:
+                self.reply(rid, {"reserved": sorted(HOLDS.ports), "let_go": sorted(let_go)})
+        if not let_go:
+            left["n"] = 1
+            freed()
+        for page in let_go.values():
+            page.hold_port(HOLDS.port_reason(page.session.get("device")), freed)
+        return _LATER
+
+    def cmd_watch_only(self, rid, reason):
+        """While a test runs: every terminal shows its output and takes no input, the user closes no session, no new one opens
+        (``Refused``). ``reason`` "" ends it. ``{"watch_only"}``."""
+        from .holds import HOLDS
+        reason = _reason(reason)
+        HOLDS.set_watch(reason)
+        return {"watch_only": bool(reason)}
+
+    def cmd_asleep(self, rid, hosts, reason=""):
+        """The host knows these targets are off: an SSH session to one that loses its connection waits quietly (no tries, no
+        cards, one line: *reason*); Shift+R is still one reconnect, and ``reconnect`` brings them back. ``hosts`` [] ends it.
+        ``{"asleep": [hosts]}``."""
+        from .holds import HOLDS
+        if not isinstance(hosts, list) or not all(isinstance(h, str) and h.strip() for h in hosts):
+            raise ProtocolError(f"hosts must be a list of host names, not {_shown(hosts)}")
+        reason = _reason(reason) or "the target is off: it reconnects when it is up"
+        HOLDS.set_asleep(hosts, reason)
+        return {"asleep": sorted(HOLDS.asleep)}
 
     def cmd_pause(self, rid, reason="", timeout_s=600):
         """The ADB part lets go of adb and scrcpy until ``resume`` (a flash, an update of their files); SSH and serial sessions go on.

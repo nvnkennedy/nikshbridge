@@ -150,33 +150,29 @@ def test_the_device_menu_is_there_only_with_the_adb_part(window):
 
 def test_the_device_menu_shows_the_screen_of_the_device_in_front_and_takes_a_screenshot(window, qapp, monkeypatch):  # noqa: F811
     """ADB Central's Device menu had Mirror (scrcpy) and Screenshot for the device in front; here they were in each device's More only
-    (the audit of 20.12.). They do what More's Show the screen and Screenshot do, and are off while no connected device is in front."""
+    (the audit of 20.12.). They do what More's Show the screen and Screenshot do. Always offered (the review: greyed as the menu
+    opened, they stayed greyed for a host that draws the menus itself); with no connected device in front they say so."""
     menu = window._device_menu
+    told = []
+    monkeypatch.setattr(window, "notify", lambda text, kind="info", **k: told.append(text))
 
     def item(text):
-        menu.aboutToShow.emit()                                  # (the menu opens)
         return next(a for a in menu.actions() if a.text().replace("&", "") == text)
-
-    def offered():
-        return item("Mirror (scrcpy)").isEnabled(), item("Screenshot").isEnabled()
-    assert offered() == (False, False)                           # no session at all
+    assert item("Mirror (scrcpy)").isEnabled() and item("Screenshot").isEnabled()
+    item("Mirror (scrcpy)").trigger()                            # no session at all: it says so
+    assert told == ["No connected device is in front"]
     page = window.open_device(SERIAL)
     wait(qapp, lambda: page._ready, "not connected")
     done = []
     monkeypatch.setattr(page, "show_screen", lambda: done.append("screen"))
     monkeypatch.setattr(page, "screenshot", lambda: done.append("shot"))
-    assert offered() == (True, True)
     item("Mirror (scrcpy)").trigger()
     item("Screenshot").trigger()
     assert done == ["screen", "shot"]
     page._enable_actions(False)                                  # the device is away
-    assert offered() == (False, False)
-    page._enable_actions(True)
-    window.device_actions().open_screens()                       # another page in front: no device of its own
-    assert offered() == (False, False)
-    window.device_actions().screenshot_current()                 # (asked all the same: it says so and does nothing)
-    window.device_actions().mirror_current()
-    assert done == ["screen", "shot"]
+    page._ready = False
+    item("Screenshot").trigger()
+    assert done == ["screen", "shot"] and told[-1] == "No connected device is in front"
 
 
 def test_saved_sessions_go_to_a_file_and_back_without_passwords(window, tmp_path):
@@ -392,10 +388,11 @@ def test_the_log_shows_commands_on_request_and_can_be_silent(window):
     assert "getprop" not in panel.view.toPlainText()
     panel.level_filter.setCurrentIndex(0)
     assert "getprop" in panel.view.toPlainText()
-    panel.silent.setChecked(True)
-    assert window._toasts.silent
+    window._log_dock.setVisible(True)
+    panel.silent.setChecked(True)            # (ADB Central's Silent: no error cards while the log shows; the rest still shows)
+    assert window._toasts.quiet_errors and not window._toasts.silent
     panel.silent.setChecked(False)
-    assert not window._toasts.silent
+    assert not window._toasts.quiet_errors
 
 
 def test_a_save_that_breaks_off_leaves_the_older_file(tmp_path):

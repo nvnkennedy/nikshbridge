@@ -32,9 +32,9 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import (QAbstractAnimation, QEvent, QObject, QPointF, QRect, QRectF,
+from PySide6.QtCore import (QAbstractAnimation, QEvent, QObject, QPoint, QPointF, QRect, QRectF,
                             QSize, Qt, Signal, QTimer, QUrl, QVariantAnimation)
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar,
                                QPushButton, QToolButton, QVBoxLayout, QWidget)
 
@@ -376,6 +376,17 @@ def _label(name: str, wrap: bool = True) -> QLabel:
     return label
 
 
+# The native windows over a page (a device's screen: mirror_panel's _VideoHost). A card is painted on the window under them, so
+# where one lies over a card the card was not seen (since every other part of the window stays one surface: app.py's
+# keep_widgets_in_one_window). Such a window leaves a hole where a card is: the card shows through it.
+SCREENS: list = []
+
+
+def make_room_on(screen) -> None:
+    """*screen*, a native window over a page, leaves a hole wherever a card lies over it."""
+    SCREENS.append(screen)
+
+
 class _Card(QFrame):
     """One toast: a child of the main window (so it moves and hides with it,
     in an embedding application's window too), drawn as a raised card. With a
@@ -506,6 +517,9 @@ class ToastHost(QObject):
     def __init__(self, window, show_log=None):
         super().__init__(window)
         self._silent = False
+        # the window's Silent (ADB Central's "no error popups while the log shows"): an error or a warning goes to the log only;
+        # a card with something to do (a progress with Cancel, a saved file's Open) still shows
+        self.quiet_errors = False
         self._works = {}                 # owner (or message) -> what ``moved`` said last
         self._said = 0                   # for the ids
         self.window = window
@@ -584,6 +598,10 @@ class ToastHost(QObject):
         if not text:
             return None
         kind = _kind(kind)
+        if self.quiet_errors and kind in ("error", "warn"):
+            head, _, detail = text.partition("\n")
+            self._tell(kind, head, detail)       # (a host still hears it; the log has it)
+            return self
         if kind == "error":
             return self.error(text)
         warn = kind == "warn" and self.show_log is not None
@@ -1171,6 +1189,25 @@ class ToastHost(QObject):
             card.move(x, y)
             card.raise_()
             bottom = y - _GAP
+        self._make_room([card for card in (error, *column) if shown(card)])
+
+    def _make_room(self, cards) -> None:
+        """Each native window over the page (a device's screen) leaves a hole where a card lies over it, and none without one."""
+        SCREENS[:] = [screen for screen in SCREENS if _alive(screen)]
+        for screen in SCREENS:
+            try:
+                area = screen.rect()
+                region, cut = QRegion(area), False
+                for card in cards:
+                    place = QRect(screen.mapFromGlobal(card.mapToGlobal(QPoint(0, 0))), card.size())
+                    if screen.isVisible() and place.intersects(area):
+                        region, cut = region.subtracted(QRegion(place)), True
+                if cut:
+                    screen.setMask(region)
+                elif not screen.mask().isEmpty():
+                    screen.clearMask()
+            except RuntimeError:             # (being deleted)
+                continue
 
     def eventFilter(self, obj, event):  # noqa: N802 - Qt API
         if obj is self.window and event.type() == QEvent.Resize:

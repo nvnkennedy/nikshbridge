@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBa
 from ..engine.config import SSHConfig
 from ..core import SerialHandler, SSHHandler
 from ...results import OperationResult
-from ...gui import glyphs, intro, labels, port_holder, qtutil, split_view
+from ...gui import glyphs, holds, intro, labels, port_holder, qtutil, split_view
 from ...gui.page_bar import (FILES_PAGE, PageBar, PageTabs, StripPage, page_row, quick_button, row_button, row_label,
                        row_separator, set_row_compact)
 from .ssh_setup import SetupBar, login_for
@@ -503,6 +503,10 @@ class SshSessionWidget(StripPage):
         self.term.on_reconnect = self._manual_reconnect   # Shift+R when disconnected
         self._connecting = True            # the first connect: until it is through or failed
         self._early = b""                  # typed before the first shell is there: it goes to it then
+        self._hold_waits = ""              # a lost connection waits for this hold to end (holds.py): "ssh", "asleep" or ""
+        self.quiet_drop = False            # lost while held: the window shows no card for it
+        self._asked_asleep = False         # Shift+R while the target is asleep: that one reconnect goes its way
+        holds.HOLDS.changed.connect(self._holds_changed)
         self._sync_reconnect()
         self._connect()
 
@@ -744,6 +748,7 @@ class SshSessionWidget(StripPage):
         # tear down the previous connection's pieces first.
         was_reconnect = self._reconnecting
         self._reconnecting = self._connecting = False
+        self._hold_waits, self.quiet_drop, self._asked_asleep = "", False, False
         self._sync_reconnect()
         self._reconnect_until = 0.0
         self._connected_at = time.monotonic()
@@ -836,6 +841,7 @@ class SshSessionWidget(StripPage):
             self._discard_sftp_page()
             self.sftp_page = browser
             self.inner.insertTab(idx, browser, FILES_PAGE)
+            self._hold_files()
         except Exception as exc:
             self.log.emit(f"[ERROR] SFTP browser unavailable: {exc}")
 
@@ -856,6 +862,7 @@ class SshSessionWidget(StripPage):
         browser.new_tab_requested.connect(self.add_files_tab)
         self._more_files.append(browser)
         self._files_opened += 1
+        self._hold_files()
         # before Logs (its stand-in while Logs is in a split keeps its place)
         at = next((i for i in range(self.inner.count()) if self.inner.tabText(i) == "Logs"),
                   self.inner.indexOf(self.logs_tab))
@@ -928,6 +935,11 @@ class SshSessionWidget(StripPage):
         status = self._exit_status()
         if status is not None:
             self._on_shell_ended(status)
+            return
+        held = self._held_now()
+        if held:
+            self._wait_held(*held)
+            self.connected.emit(False, f"Disconnected from {self.session.get('host')}")
             return
         self.connected.emit(False, f"Disconnected from {self.session.get('host')}")
         # a connection that dies right after it opened would otherwise be
@@ -1024,10 +1036,18 @@ class SshSessionWidget(StripPage):
 
     def _try_reconnect(self):
         if self._reconnecting and not self._user_closed:
+            held = self._held_now()
+            if held:                     # (a hold came meanwhile: the connection waits for it)
+                self._wait_held(*held)
+                return
             self._connect()      # fail routes to _on_reconnect_fail while reconnecting
 
     def _on_reconnect_fail(self, msg):
         if self._user_closed:
+            return
+        held = self._held_now()
+        if held:
+            self._wait_held(*held)
             return
         if time.time() < self._reconnect_until:
             qtutil.single_shot(3000, self, self._try_reconnect)   # (no line: no new state)
@@ -1041,6 +1061,8 @@ class SshSessionWidget(StripPage):
                                      _RED), line=True)
         self.term.reconnect_armed = True
         split_view.focus_terminal(self)
+        self.quiet_drop = bool(holds.HOLDS.asleep_reason(self.session.get("host")))   # (the target is known to be off: no card)
+        self._asked_asleep = False       # (the next loss while it sleeps waits again)
         self.connected.emit(False, f"SSH connection closed: {self.session.get('host')}")
 
     def reconnect_for(self, window: float, delay: float = 0.0) -> bool:
@@ -1049,18 +1071,78 @@ class SshSessionWidget(StripPage):
         on trying for *window* s; a reconnect under way goes on at least that long. A
         connection still open is made anew (the old one is closed when the new one is
         there). False, and nothing done, when the user has closed the session."""
-        if self._user_closed or self._closed:
+        if self._user_closed or self._closed or holds.HOLDS.ssh_waits(self.session):
             return False
         if self._reconnecting:
             self._reconnect_until = max(self._reconnect_until, time.time() + delay + window)
             return True
         self._quick_drops = 0
+        self._asked_asleep = True        # (the host knows: it is up again)
         self._start_reconnect(window=window, delay=delay, asked=True)
         return True
+
+    def _held_now(self):
+        """What a lost connection waits for now: ("ssh", why) while SSH waits, ("asleep", why) while the target is asleep and
+        no one asked for a reconnect; None: it is tried again as usual."""
+        why = holds.HOLDS.ssh_waits(self.session)
+        if why:
+            return "ssh", why
+        why = holds.HOLDS.asleep_reason(self.session.get("host"))
+        if why and not self._asked_asleep:
+            return "asleep", why
+        return None
+
+    def _hold_files(self) -> None:
+        """While SSH waits or the window is watch only, the Files pages take nothing (greyed; a copy under way goes on)."""
+        held = holds.HOLDS.input_refusal(self.session)
+        for page in [getattr(self, "sftp_page", None), *getattr(self, "_more_files", [])]:
+            if isinstance(page, FileBrowser):
+                page.setEnabled(not held)
+                page.setToolTip(held)
+
+    def _wait_held(self, kind: str, why: str) -> None:
+        """The connection is lost and waits: not tried again, one calm line, no card (``quiet_drop``)."""
+        self._drop_writer()
+        if self._lost_at is None:
+            self._lost_at = time.monotonic()
+        self._show_held_output()
+        self._reconnecting = False
+        self._sync_reconnect()
+        self.quiet_drop = True
+        self.term.reconnect_armed = True     # Shift+R: one reconnect (while SSH waits it says so instead)
+        if self._hold_waits != kind:
+            self._hold_waits = kind
+            text = f"SSH waits: {why} · it connects again when that ends" if kind == "ssh" else f"{why} · Shift+R reconnects now"
+            self.term.notice(_state_line(self.term.cols, text, _GREY), line=True)
+            self.log.emit(f"[INFO] {self.session.get('name')}: the connection waits ({why})")
+        self.status.setText("Waiting — " + why)
+
+    def _holds_changed(self) -> None:
+        """A hold began or ended: a reconnect under way stops while SSH waits; a connection that waited for SSH connects again
+        once that ends (for a target that slept, the host's `reconnect` or Shift+R brings it back)."""
+        if self._closed or self._user_closed:
+            return
+        self._hold_files()
+        if holds.HOLDS.ssh_waits(self.session):
+            if self._reconnecting:
+                self._wait_held("ssh", holds.HOLDS.ssh)
+            return
+        if self._hold_waits == "ssh" and self._writer is None:
+            self._hold_waits = ""
+            self._quick_drops = 0
+            self._start_reconnect(window=60.0, asked=True)
+        elif self._hold_waits == "asleep" and not holds.HOLDS.asleep_reason(self.session.get("host")):
+            self._hold_waits = ""
 
     def _manual_reconnect(self):
         if self._user_closed or self._reconnecting:
             return
+        why = holds.HOLDS.ssh_waits(self.session)
+        if why:                          # (Shift+R while SSH waits: it still waits)
+            self.term.notice(_state_line(self.term.cols, f"SSH waits: {why} · it connects again when that ends", _GREY),
+                             line=True)
+            return
+        self._asked_asleep = True        # (asleep: this one reconnect goes its way)
         self.connected.emit(False, f"Reconnecting to {self.session.get('host')}")
         self.term.reconnect_armed = False
         self._quick_drops = 0              # asked for: no back-off
@@ -1128,6 +1210,8 @@ class SshSessionWidget(StripPage):
         and the terminal says so once."""
         writer = self._writer
         typed = not _TERMINAL_REPLY.fullmatch(data)
+        if typed and holds.held_input(self, self.term, self.session, data):
+            return                       # (SSH waits, or watch only: not sent)
         if writer is None:
             if typed and self._connecting:
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]
@@ -1565,6 +1649,36 @@ class SerialSessionWidget(StripPage):
         qtutil.run_job(self._jobs, (lambda: None) if handler is None else handler.close,
                        on_done=self._port_freed, on_fail=self._port_freed)
 
+    def hold_port(self, why: str, done=None) -> bool:
+        """The host reserves this port (``reserve_ports``): let it go, as release_port does, and keep it closed until
+        :meth:`let_port_go_back`. False when it was let go already (by the host)."""
+        if self.via_ssh or self._closed:
+            return False
+        if self._released:
+            if done is not None:
+                done()
+            return False
+        self._held_for_reservation = True
+        self.release_port(f"reserved: {why}", done)
+        return True
+
+    def let_port_go_back(self) -> None:
+        """The reservation ended: the port opens again, as reopen_port does."""
+        if getattr(self, "_held_for_reservation", False):
+            self._held_for_reservation = False
+            if not self._closed:
+                self.reopen_port()
+
+    def _stays_reserved(self) -> bool:
+        """A reserved port stays closed (the user's reconnect, a host's reopen_port): one line says why."""
+        why = "" if self.via_ssh else holds.HOLDS.port_reason(self.session.get("device"))
+        if why:
+            dev = self.session.get("device", "the port")
+            self._released = True
+            self.status.setText(f"{dev}  ·  reserved")
+            self.term.notice(f"\r\n\x1b[90m[{dev} stays closed: it is reserved: {why}]\x1b[0m\r\n".encode("utf-8"))
+        return bool(why)
+
     def _port_freed(self, _result=None) -> None:
         waiting, self._freeing = self._freeing, []
         for done in waiting:
@@ -1579,12 +1693,18 @@ class SerialSessionWidget(StripPage):
             raise RuntimeError("the session is closed")
         if not self._released:
             return
+        if self._stays_reserved():
+            self._reopen = False
+            return
         if self._freeing:
             self._reopen = True              # (as soon as it is closed)
         else:
             self._open_released()
 
     def _open_released(self) -> None:
+        if self._stays_reserved():
+            self._reopen = False
+            return
         self._released = self._reopen = False
         dev = self.session.get("device", "COM5")
         self.status.setText(f"{dev}  ·  opening…")
@@ -1681,6 +1801,8 @@ class SerialSessionWidget(StripPage):
         writer.call(resize, key="resize")
 
     def _retry_open(self):
+        if self._stays_reserved():
+            return
         self.status.setText("Retrying…")
         dev = self.session.get("device", "COM5")
         self._ct = _SerialConnectThread(dev, self.session.get("baud", 115200))
@@ -1745,6 +1867,8 @@ class SerialSessionWidget(StripPage):
         queued and goes first. Before the port first opened what is typed waits
         for it (Ctrl-C drops it)."""
         writer = self._writer
+        if not _TERMINAL_REPLY.fullmatch(data) and holds.held_input(self, self.term, self.session, data):
+            return                       # (watch only, or SSH waits for a port over SSH: not sent)
         if writer is None:
             if self._never_open and not _TERMINAL_REPLY.fullmatch(data):
                 self._early = b"" if data == b"\x03" else (self._early + data)[:4096]

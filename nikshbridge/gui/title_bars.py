@@ -96,8 +96,9 @@ def _has_title(handle: int) -> bool:
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.WinDLL("user32")
+    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
     hwnd = wintypes.HWND(handle)
-    if not user32.IsWindow(hwnd) or user32.GetAncestor(hwnd, 2) != handle:      # GA_ROOT
+    if not user32.IsWindow(hwnd) or (user32.GetAncestor(hwnd, 2) or 0) != handle:      # GA_ROOT
         return False
     return user32.GetWindowLongW(hwnd, -16) & 0x00C00000 == 0x00C00000         # GWL_STYLE, WS_CAPTION
 
@@ -169,6 +170,7 @@ def _redraw_title(handle: int) -> None:
     # the frame anew (no move, no size, no Z order, no activation)
     user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
     # and its caption in the state it is in: WM_NCACTIVATE the other way, then back (in front: the window in the foreground)
-    active = bool(user32.GetForegroundWindow() == handle)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    active = bool((user32.GetForegroundWindow() or 0) == handle)
     user32.SendMessageW(hwnd, 0x0086, int(not active), 0)
     user32.SendMessageW(hwnd, 0x0086, int(active), 0)

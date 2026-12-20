@@ -222,3 +222,30 @@ def test_wrong_asks_are_answered(bridge, device, phone, tmp_path):
     answer = bridge.ask("device", session="s99", action="tap", x=1, y=2)
     assert answer["ok"] is False and "no open session" in answer["error"]
     assert not device.calls("reboot") and not device.calls("install") and not device.calls("push")
+
+
+def test_a_copy_stops_when_its_session_closes(bridge, phone, gui, tmp_path, monkeypatch):
+    """(The review: the host was told "the session closed before it ended" while the copy went on.) The copy is asked to stop."""
+    import threading
+    sid, page = phone
+    asked = threading.Event()
+
+    def push(local, remote, cancel=None, safe=None):
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            if cancel is not None and cancel():
+                asked.set()
+                raise RuntimeError("cancelled")
+            time.sleep(0.05)
+        raise AssertionError("never asked to stop")
+    monkeypatch.setattr(page.handler, "push", push)
+    local = tmp_path / "big.bin"
+    local.write_bytes(b"x")
+    rid = 777
+    bridge._on_line(json.dumps({"id": rid, "cmd": "device", "args": {"session": sid, "action": "push", "local": str(local),
+                                                                      "remote": "/sdcard/big.bin"}}).encode())
+    gui(lambda: False, 0.5)
+    bridge.ask("close_session", session=sid)
+    assert gui(lambda: bridge.out.reply(rid) is not None, 20)
+    assert bridge.out.reply(rid)["ok"] is False
+    assert gui(asked.is_set, 20), "the copy was not asked to stop"

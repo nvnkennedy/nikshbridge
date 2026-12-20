@@ -118,8 +118,9 @@ def _sections():
                     choices=[{"value": "new", "label": "Open another"},
                              {"value": "terminal", "label": "A terminal in the open tab"},
                              {"value": "switch", "label": "Go to the open tab"}]),
-             _field("mute_popups_with_log", "Silent: no cards in the corner while the log shows", "bool",
-                    "The log has everything; the cards come back when the log is hidden (the log panel’s Silent box)."),
+             _field("mute_popups_with_log", "Silent: no error popups while the log shows", "bool",
+                    "Errors and warnings go to the log only while it is on screen; a card with something to do (Cancel, "
+                    "Open) still shows (the log panel’s Silent box)."),
              _field("ls_colors", "Colour ls output on targets that do not", "bool",
                     "On a target whose shell does not colour a listing by itself "
                     "(busybox, toybox), ls colours it as on a Linux PC: set quietly "
