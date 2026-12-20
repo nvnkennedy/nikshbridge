@@ -24,6 +24,16 @@ def _hanging_lookup(monkeypatch):
     return release, asked
 
 
+def _end(release):
+    """The look-up goes on to its next name once let go: it ends here, not in the next test (Linux, CI 20.12.: it asked the next
+    test's stand-in, which counted 2)."""
+    from nikshbridge.adb import scrcpy
+    lookup = scrcpy._OWN_NAME["lookup"]
+    release.set()
+    if lookup is not None:
+        lookup.join(10)
+
+
 def test_a_lookup_of_the_own_name_that_hangs_holds_nothing_up(monkeypatch):
     release, asked = _hanging_lookup(monkeypatch)
     try:
@@ -36,7 +46,7 @@ def test_a_lookup_of_the_own_name_that_hangs_holds_nothing_up(monkeypatch):
         assert time.monotonic() - began < 3 and asked
         assert all(not ip.startswith("127.") for ip in done[0])
     finally:
-        release.set()
+        _end(release)
 
 
 def test_a_lookup_that_still_hangs_is_not_asked_again(monkeypatch):
@@ -49,4 +59,4 @@ def test_a_lookup_that_still_hangs_is_not_asked_again(monkeypatch):
             assert not worker.is_alive()
         assert len(asked) == 1           # (a PC asking every few seconds would gather a hung thread each time)
     finally:
-        release.set()
+        _end(release)
