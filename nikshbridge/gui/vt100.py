@@ -326,6 +326,7 @@ class Vt100Terminal(QWidget):
     Emits ``resized(cols, rows)`` so the caller can resize the remote PTY."""
 
     resized = Signal(int, int)
+    following_changed = Signal(bool)    # the view stays at the latest output, or not any more (a row's Follow output shows it)
     _saved = Signal(str, str)           # path, error ("" = ok); from the save worker
     _copied = Signal(str, str, str)     # text, error ("" = ok), "all"/"tail"; Copy all
 
@@ -830,6 +831,30 @@ class Vt100Terminal(QWidget):
         self._following = True
         self._update_scrollbar()
         self.update()
+
+    @property
+    def _following(self) -> bool:
+        """The view stays at the latest output as it comes; else it stays where it is (scrolled back, or Follow output off)."""
+        return self._follows
+
+    @_following.setter
+    def _following(self, on) -> None:
+        on = bool(on)
+        if on is not getattr(self, "_follows", None):
+            self._follows = on
+            self.following_changed.emit(on)
+
+    def follow_output(self, on: bool) -> None:
+        """Follow output, a row's toggle. On: the view goes to the end and stays at the latest output as it comes. Off: it stays where
+        it is while a command runs, to read back. Scrolling back turns it off too; scrolling to the end, or typing, on again."""
+        if on:
+            self.scroll_to_bottom()
+        elif self._following:
+            # (in a flood the pump draws every third tick only: what came since is counted here first, or the view would be moved
+            # back by it as well, at the next refresh)
+            self._refresh()
+            self._following = False
+            self.update()
 
     def _scroll_lines(self, delta):
         """Scroll by `delta` lines (+ = up/older, - = down/newer)."""

@@ -36,6 +36,10 @@
 - A host program runs commands on a device again, as ADB Central's host API let it: `run` works on an ADB session (`adb shell`,
   never in its terminal), and the new `device` taps, swipes, presses keys, types, copies files, installs, reboots and takes
   screenshots (feature `device_commands`, `device()` in the Python client; see docs/HOSTS.md).
+- A device's terminal has ADB Central's Follow output, Copy and Restart ADB on its row again: Follow output on keeps the view at the
+  latest output (a click goes to the end, as Latest did), off keeps it still to read back while a command runs.
+- The Device menu has Mirror (scrcpy) and Screenshot for the device in front again, as ADB Central's had (they were in each device's
+  More only).
 
 ## 1.1.0 (20.12.2026)
 

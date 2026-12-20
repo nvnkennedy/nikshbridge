@@ -1,5 +1,6 @@
-"""What the window offers for ADB beside its sessions: finding and pairing devices over Wi-Fi, one command on all of them, sharing this PC's
-devices, setting that up on other PCs, and the Screens page. The window's Device menu calls it; nothing here waits on its thread."""
+"""What the window offers for ADB beside its sessions: the screen and a screenshot of the device in front, finding and pairing devices over
+Wi-Fi, one command on all of them, sharing this PC's devices, setting that up on other PCs, and the Screens page. The window's Device menu
+calls it; nothing here waits on its thread."""
 
 from __future__ import annotations
 
@@ -161,6 +162,7 @@ class DeviceActions(QObject):
         self._cancel = threading.Event()
         self._running = self._searching = False
         self._ports_tried = {}
+        self._front = []                         # Mirror and Screenshot in the menu: for a connected device in front only
         self.said.connect(self._line)
         self._updates = QTimer(self)             # adb and scrcpy at their newest releases: asked every hour, done once a day
         self._updates.setInterval(3600_000)
@@ -203,6 +205,14 @@ class DeviceActions(QObject):
 
         self._cancel.clear()
         menu.setToolTipsVisible(True)
+        # for the device in front, as its More has them; on while that is a connected device (looked at as the menu opens)
+        self._front = [add("monitor", "blue", "Mirror (scrcpy)", self.mirror_current, "Show the screen of the device in front"),
+                       add("camera", "teal", "Screenshot", self.screenshot_current, "Save a picture of the screen of the device in front")]
+        if not menu.property("frontLooked"):
+            menu.setProperty("frontLooked", True)
+            menu.aboutToShow.connect(self._look_at_front)
+        self._look_at_front()
+        menu.addSeparator()
         add("displays", "teal", "Screens", self.open_screens, "The screens of several devices side by side")
         add("run-all", "amber", "Run a command on all devices…", self.run_on_all)
         menu.addSeparator()
@@ -216,6 +226,34 @@ class DeviceActions(QObject):
         menu.addSeparator()
         add("refresh", "green", "Restart the adb server", self.restart_server, "For a device that does not show or answer")
         add("download", "blue", "adb and scrcpy…", self.show_tools, "Which adb and scrcpy run, and their updates")
+
+    # ---- the device in front ----
+    def _device_in_front(self):
+        """The device session the window has in front (in Split or Pinned: the one in use), if its device is connected; else None."""
+        find = getattr(self._window, "_current_session_widget", None)
+        page = find() if callable(find) else None
+        return page if getattr(page, "session_kind", "") == "adb" and getattr(page, "_ready", False) else None
+
+    def _look_at_front(self) -> None:
+        on = self._device_in_front() is not None
+        for action in self._front:
+            action.setEnabled(on)
+
+    def mirror_current(self) -> None:
+        """Device › Mirror (scrcpy): the screen of the device in front, as its Screen button and More › Show the screen start it."""
+        page = self._device_in_front()
+        if page is None:
+            self._window.notify("No connected device is in front", "warn")
+            return
+        page.show_screen()
+
+    def screenshot_current(self) -> None:
+        """Device › Screenshot: a picture of the screen of the device in front, as its More › Screenshot takes it."""
+        page = self._device_in_front()
+        if page is None:
+            self._window.notify("No connected device is in front", "warn")
+            return
+        page.screenshot()
 
     # ---- Wi-Fi ----
     def discover(self) -> None:

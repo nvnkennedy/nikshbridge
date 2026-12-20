@@ -1,7 +1,8 @@
 """The Terminal of an ADB session: the device's own ``adb shell`` in a real console (a Windows pseudo console, a pty elsewhere).
 
 adb sees a console, so the device's shell has its line editing, Tab, colours, Ctrl+C and full-screen programs as in any terminal, at the
-size of this one. Above it: Restart, Stop, Clear, Copy all, Save output, the text size, and the Quick commands.
+size of this one. Above it: Restart (the shell) and Restart ADB (the adb server), Stop, Clear, Copy, Copy all, Paste, Save output,
+Follow output, the text size, and the Quick commands.
 
 adb is started, and ended, on threads of their own; the window never waits for it.
 """
@@ -21,7 +22,7 @@ from ...gui.page_bar import page_row, row_button, row_separator, set_row_compact
 from ...gui.terminal import ReaderThread, Writer
 from ...gui.vt100 import Vt100Terminal
 from ..results import strip_ansi
-from . import icons, looks
+from . import devices, icons, looks
 from . import settings as settings_mod
 from .device_access import refusal_line
 
@@ -229,12 +230,18 @@ class ShellPage(QWidget):
         self.toolbar, row = page_row()
         self.btn_restart = row_button("Restart", "refresh", "green", "Close this shell and open a fresh one")
         self.btn_restart.clicked.connect(lambda: self.restart())
+        self.btn_restart_adb = row_button("Restart ADB", "server", "purple", "Restart the adb server, for a device that does not show "
+                                          "or answer (as More › Restart the adb server)")
+        self.btn_restart_adb.clicked.connect(lambda: self.restart_adb())
         self.btn_stop = row_button("Stop", "stop", "on-danger", role="danger", tip="Stop the running command (Ctrl+C)")
         self.btn_stop.clicked.connect(lambda: self.interrupt())
         clear = row_button("Clear", "eraser", "amber", "Clear the screen (what was on it stays in the scrollback)")
         clear.clicked.connect(lambda: self.clear())
-        copy = row_button("Copy all", "copy", "blue", "Copy all of this terminal's output to the clipboard")
-        copy.clicked.connect(lambda: self.term.copy_all())
+        copy = row_button("Copy", "copy", "blue", "Copy the selected text; with nothing selected, what is on screen (Ctrl+Shift+C)")
+        copy.clicked.connect(lambda: self.term.copy_selection())
+        copy_all = row_button("Copy all", "copy", "blue", "Copy all of this terminal's output to the clipboard")
+        copy_all.setIcon(icons.icon("copy-all", "blue"))         # (Copy has the plain one)
+        copy_all.clicked.connect(lambda: self.term.copy_all())
         save = row_button("Save output", "save", "teal", "Save all of this terminal's output…")
         save.clicked.connect(lambda: self.term._save_output())
         smaller = row_button("A−", None, tip="Smaller text in every terminal (Ctrl+Minus)")
@@ -242,16 +249,20 @@ class ShellPage(QWidget):
         smaller.clicked.connect(lambda: self._zoom(-1))
         larger.clicked.connect(lambda: self._zoom(1))
         row.addWidget(self.btn_restart)
+        row.addWidget(self.btn_restart_adb)
         row.addWidget(row_separator())
         row.addWidget(self.btn_stop)
         row.addWidget(row_separator())
         paste = row_button("Paste", "paste", "blue", "Paste from the clipboard (Ctrl+Shift+V)")
         paste.clicked.connect(lambda: self.term._paste())
-        latest = row_button("Latest", "arrow-down", "blue", "Go to the latest output and follow it again")
-        latest.clicked.connect(lambda: (self.term._to_bottom_update(), self.term.setFocus()))
-        for button in (clear, copy, paste, save, latest):
+        for button in (clear, copy, copy_all, paste, save):
             row.addWidget(button)
         row.addWidget(row_separator())
+        # (it shows what the terminal does: scrolling back turns it off, scrolling to the end or typing on again)
+        self.btn_follow = row_button("Follow output", "arrow-down", "blue",
+                                     "Stay at the latest output as it comes. Off: the view stays where it is, to read back while it runs")
+        self.btn_follow.setCheckable(True)
+        row.addWidget(self.btn_follow)
         self.size_label = QLabel()
         self.size_label.setObjectName("mutedHint")
         self.size_label.setToolTip("The terminals' text size (Ctrl+0: the usual one)")
@@ -285,6 +296,9 @@ class ShellPage(QWidget):
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.prompt = _PROMPT
         self.term.enter_copies = True
+        self.btn_follow.setChecked(self.term._following)
+        self.term.following_changed.connect(self.btn_follow.setChecked)
+        self.btn_follow.clicked.connect(lambda on: (self.term.follow_output(on), self.term.setFocus()))
         keeps = settings_mod.get("history_limit_mb")
         if isinstance(keeps, int) and not isinstance(keeps, bool):
             self.term.keeps = keeps * 1024 * 1024 or 1 << 50
@@ -556,6 +570,14 @@ class ShellPage(QWidget):
             self._fresh_asked = True
             self._open()
         self.term.setFocus()
+
+    def restart_adb(self) -> None:
+        """Restart ADB: the adb server starts again, as More › Restart the adb server has it; the sessions wait for it."""
+        watch = devices.watch()
+        if watch is None:
+            self.log.emit("[WARNING] Nothing watches the adb server here: it is not restarted")
+            return
+        watch.restart_server()
 
     def pause(self, why: str) -> None:
         """No shell until :meth:`reconnect`: the device, or adb, restarts."""

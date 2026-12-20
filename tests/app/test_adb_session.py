@@ -303,6 +303,49 @@ def test_a_second_terminal_is_a_page_of_its_own(qapp, opened, device):
     assert tab.page.term_page.at_prompt()
 
 
+def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, opened, monkeypatch):
+    """ADB Central's row over a device's terminal had Follow output, Copy and Restart ADB; here it had a one-shot Latest, and Restart
+    ADB only in More (the audit of 20.12.). Follow output on: the view stays at the latest output as it comes, and a click that turns it
+    on goes to the end (Latest's job). Off: the view stays where it is while a command runs, to read back. Copy: the selection.
+    Restart ADB: what More › Restart the adb server does."""
+    from PySide6.QtWidgets import QPushButton
+
+    from nikshbridge.adb.gui import devices
+    tab = opened().ready()
+    page, term = tab.page.term_page, tab.page.term
+    buttons = {b.property("label"): b for b in page.toolbar.findChildren(QPushButton)}
+    assert {"Follow output", "Copy", "Restart ADB"} <= set(buttons) and "Latest" not in buttons, list(buttons)
+    follow = buttons["Follow output"]
+    top_line = lambda: term.screen.row_text(len(term.screen.history.top) - term._view_offset).rstrip()      # noqa: E731
+    assert follow.isCheckable() and follow.isChecked()          # (a terminal follows its output from the start)
+    tab.type("flood 300\r")
+    tab.says("line 299")
+    term._feed(b"".join(b"not drawn yet %d\r\n" % i for i in range(60)))      # (in a flood the pump draws every third tick only)
+    follow.click()                                              # off: what comes does not move the view
+    assert not follow.isChecked()
+    shown = top_line()
+    tab.type("flood 100\r")
+    tab.type("echo read-back\r")
+    tab.says("\nread-back")
+    assert term._view_offset >= 100 and top_line() == shown, (term._view_offset, top_line(), shown)
+    follow.click()                                              # on: at the end at once
+    assert follow.isChecked() and term._view_offset == 0
+    term._scroll_lines(5)                                       # read back with the wheel: it does not follow now, and says so
+    assert not follow.isChecked()
+    term.scroll_to_bottom()
+    assert follow.isChecked()
+
+    monkeypatch.setattr(term, "selected_text", lambda: "picked out")
+    buttons["Copy"].click()
+    assert QApplication.clipboard().text() == "picked out"
+
+    asked = []
+    with monkeypatch.context() as here:
+        here.setattr(devices, "watch", lambda: type("Watch", (), {"restart_server": lambda self: asked.append("restart")})())
+        buttons["Restart ADB"].click()
+    assert asked == ["restart"]
+
+
 # ---- the pages ----
 def test_logs_files_and_apps(qapp, opened, device):
     tab = opened().ready()

@@ -148,6 +148,37 @@ def test_the_device_menu_is_there_only_with_the_adb_part(window):
     assert not window._device_menu.menuAction().isVisible() and not rows(window, "device")
 
 
+def test_the_device_menu_shows_the_screen_of_the_device_in_front_and_takes_a_screenshot(window, qapp, monkeypatch):  # noqa: F811
+    """ADB Central's Device menu had Mirror (scrcpy) and Screenshot for the device in front; here they were in each device's More only
+    (the audit of 20.12.). They do what More's Show the screen and Screenshot do, and are off while no connected device is in front."""
+    menu = window._device_menu
+
+    def item(text):
+        menu.aboutToShow.emit()                                  # (the menu opens)
+        return next(a for a in menu.actions() if a.text().replace("&", "") == text)
+
+    def offered():
+        return item("Mirror (scrcpy)").isEnabled(), item("Screenshot").isEnabled()
+    assert offered() == (False, False)                           # no session at all
+    page = window.open_device(SERIAL)
+    wait(qapp, lambda: page._ready, "not connected")
+    done = []
+    monkeypatch.setattr(page, "show_screen", lambda: done.append("screen"))
+    monkeypatch.setattr(page, "screenshot", lambda: done.append("shot"))
+    assert offered() == (True, True)
+    item("Mirror (scrcpy)").trigger()
+    item("Screenshot").trigger()
+    assert done == ["screen", "shot"]
+    page._enable_actions(False)                                  # the device is away
+    assert offered() == (False, False)
+    page._enable_actions(True)
+    window.device_actions().open_screens()                       # another page in front: no device of its own
+    assert offered() == (False, False)
+    window.device_actions().screenshot_current()                 # (asked all the same: it says so and does nothing)
+    window.device_actions().mirror_current()
+    assert done == ["screen", "shot"]
+
+
 def test_saved_sessions_go_to_a_file_and_back_without_passwords(window, tmp_path):
     store, path = window.store, str(tmp_path / "sessions.json")
     store.save({"name": "Board", "type": "ssh", "host": "10.0.0.5", "port": 22, "user": "root", "pinned": True, "password": "never"})

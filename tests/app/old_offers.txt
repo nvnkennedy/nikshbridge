@@ -18,6 +18,8 @@ Layout, Compact | menu | Compact: icons only, slimmer rows
 Sessions side by side | - | pinned sessions stand side by side; Settings says when
 Mirror (scrcpy) | bar | Screen
 Screenshot | more | Screenshot
+Device menu: Mirror (scrcpy) | menu | Mirror (scrcpy)
+Device menu: Screenshot | menu | Screenshot
 Split pages | bar | Split
 Restart ADB server | menu | Restart the adb server
 Discover Wi-Fi devices | menu | Discover Wi-Fi devices…
@@ -58,10 +60,12 @@ Terminal: Copy all | bar | Copy all
 Terminal: Paste | bar | Paste
 Terminal: Save | bar | Save output
 Terminal: Clear | bar | Clear
-Terminal: pinned to the latest output | bar | Latest
+Terminal: pinned to the latest output | bar | Follow output
+Terminal: Copy | bar | Copy
 Terminal: text smaller | bar | A−
 Terminal: text larger | bar | A+
 Terminal: Restart shell | bar | Restart
+Terminal: Restart ADB | bar | Restart ADB
 Terminal: Quick commands | bar | Quick
 Terminal: the intro's frame | - | the Windows console draws the screen itself; the device and its Android are at the right of the row
 New SSH session | menu | SSH…

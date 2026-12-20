@@ -563,6 +563,7 @@ def _layout_rules(c: dict, name: str) -> str:
         border: 1px solid transparent; border-radius: 6px; padding: 0 10px; font-weight: 600; }}
     QPushButton#rowButton:hover {{ background: {c['raised']}; border-color: {c['border']}; }}
     QPushButton#rowButton:pressed {{ background: {c['sel']}; }}
+    QPushButton#rowButton:checked {{ background: {c['sel']}; border-color: {atext}; }}
     QPushButton#rowButton[role="danger"] {{ background: {c['danger']}; color: #ffffff;
         border-color: {c['danger']}; }}
     QPushButton#rowButton[role="danger"]:hover {{ background: {_mix(c['danger'], '#ffffff', 0.12)};
