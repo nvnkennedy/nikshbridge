@@ -287,6 +287,7 @@ def main(argv=None):
     from . import one_window
     if one_window.already_running():     # (one window: the open one comes forward, this start ends)
         return 0
+    start_adb_early()                    # (the ADB part: its server's USB scan runs while the window is made)
     from . import gc_guard
     gc_guard.install()                   # (no Qt object destroyed on a worker)
     # apply the saved theme + its matching app/taskbar icon (dark = original
@@ -329,6 +330,7 @@ def main(argv=None):
         threading.Thread(target=_first_run_tasks, name="first-run",
                          daemon=True).start()
     QTimer.singleShot(0, _post_show)
+    load_device_tabs_later()
 
     # Update check is on-demand via Help → Check for updates — not on
     # startup, so the app opens instantly.
@@ -337,6 +339,43 @@ def main(argv=None):
     # being cancelled) gets a moment to end; one still running then ends the
     # process here, without the teardown in which it aborted it.
     return qtutil.end_after_event_loop(code, _WORKERS_WAIT_S)
+
+
+def _adb_part_on() -> bool:
+    from . import settings as settings_mod
+    return "adb" in (settings_mod.get("parts") or [])
+
+
+def start_adb_early() -> None:
+    """With the ADB part on: adb's server starts now, on a thread of its own, while the
+    window is still being made - its USB scan is the slow part, and devices are found
+    sooner (the user, 20.12.2026). Nothing at the first start, which asks for the parts."""
+    if _adb_part_on():
+        from ..adb.gui.adb_path import prewarm_adb_server
+        prewarm_adb_server()
+
+
+def _load_device_tabs() -> None:
+    import importlib
+    importlib.import_module("nikshbridge.adb.gui.session")
+
+
+_DEVICE_TABS_AFTER_MS = 2000
+
+
+def load_device_tabs_later() -> None:
+    """With the ADB part on: the code of a device's tab (some 60 modules, about a second)
+    is loaded once the window is up and waiting, not when the first device is opened, on
+    the window's thread in either case (Qt's pieces are made there only)."""
+    if not _adb_part_on():
+        return
+
+    def load():
+        try:
+            _load_device_tabs()
+        except Exception:                # (the first device opened loads it then, and says why)
+            pass
+    QTimer.singleShot(_DEVICE_TABS_AFTER_MS, load)
 
 
 if __name__ == "__main__":

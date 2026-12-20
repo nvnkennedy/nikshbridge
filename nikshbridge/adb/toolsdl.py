@@ -2152,6 +2152,15 @@ def auto_update(*, force: bool = False, notify=None, on_progress=None,
                              "latest": None, "path": None}
     if not any(r.get("state") == "busy" for r in results.values()):
         _write_update_state(results)
+    if any(r.get("updated") for r in results.values()):
+        # which copy runs and each copy's release, read here on the updater's thread: the window's next look
+        # (a device tab opening) ran the new executables itself, and stood still for ~20 s (20.12., a real phone)
+        from . import tools as _tools
+        for tool in tools:
+            try:
+                _tools.refresh_choice(tool)
+            except Exception:
+                pass
     return {"ran": True, "reason": None, "why": None, "results": results,
             "next_check": next_update_check()}
 

@@ -703,6 +703,17 @@ def _resolve(name: str, explicit) -> dict:
     return dict(choice)
 
 
+def refresh_choice(name: str) -> dict:
+    """:func:`_resolve` of *name* read again now, whatever it kept: after an update
+    swapped a copy, on the updater's thread. The window's next look (a device tab
+    asks which adb its connection gets) then finds the choice and each copy's
+    release kept, and runs no executable itself: the first run of a freshly
+    swapped one takes seconds on Windows, and the window stood still that long."""
+    for key in [k for k in list(_CACHE) if k[0] == name]:
+        _CACHE.pop(key, None)
+    return _resolve(name, None)
+
+
 def _found_or_raise(name: str, explicit) -> str | None:
     """The path :func:`_resolve` chose; an explicit or environment path that
     names no executable raises (a different adb would restart the server the

@@ -60,9 +60,11 @@ DEFAULTS = {
     # (periodic `adb screencap` frames for builds where scrcpy doesn't work).
     "screen_backend": "scrcpy",
     "auto_update_tools": True,  # keep adb and scrcpy at their newest releases (once a day)
-    # The adb server stays for the next start (starting it takes about
-    # 5 s: adb's own start and USB scan), as after Android Studio.
-    "keep_adb_server": True,
+    # Off: the adb server NikShBridge started ends with it (never a server another
+    # program started); it starts again at once with the next start, on a thread of
+    # its own (the user, 20.12.2026: "when the tool closes, adb ... also should
+    # close"). On: it stays for the next start, as after Android Studio.
+    "keep_adb_server": False,
     "stop_adb_on_exit": True,
     "auto_save_targets": True,  # a device that was opened joins the saved ones
     "recent_network_hosts": [],

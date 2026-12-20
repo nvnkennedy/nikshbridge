@@ -2115,9 +2115,11 @@ def run_hosted(args) -> int:
     theme.apply_app_style(app)           # this process is NikShBridge's own
     from . import title_bars
     title_bars.follow(app)               # (dark with the Black theme)
-    from .app import record_native_crashes
+    from .app import load_device_tabs_later, record_native_crashes, start_adb_early
     args.crash_log = record_native_crashes()
+    start_adb_early()                    # (the ADB part: its server's USB scan runs while the window is made)
     widget, bridge = build_hosted(args, app, proto_out)
+    load_device_tabs_later()
     if bridge is not None:
         bridge.ends_process = True
         bridge.start(proto_in)
