@@ -112,10 +112,24 @@ def _sizes_of(total):
 # --------------------------------------------------------------------------- #
 # progress
 # --------------------------------------------------------------------------- #
+def _short_pauses(monkeypatch, most=0.1):
+    """A look that took long makes the watch wait four times as long before the next (a fifth of the time for measuring): one
+    os.stat of the file the fake adb has just written again took 1.2 s on Windows (20.12.), and the next look came after the
+    copy was over. Capped here, as a stall limit caps it (window / 4)."""
+    real = core._TransferWatch.__init__
+
+    def init(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        self._most = most if self._most is None else min(self._most, most)
+    monkeypatch.setattr(core._TransferWatch, "__init__", init)
+
+
 def test_a_pull_reports_its_progress_while_it_runs(fake_adb, monkeypatch, tmp_path, quick):
     target = tmp_path / "video.mp4"
     size = 1_000_000
-    adb = _Adb(size, lambda done: target.write_bytes(b"v" * done), steps=10, pause=0.1)
+    _short_pauses(monkeypatch)
+    # (2.5 s: room for one slow look and still three to come)
+    adb = _Adb(size, lambda done: target.write_bytes(b"v" * done), steps=10, pause=0.25)
     monkeypatch.setattr(core.subprocess, "Popen", adb)
     _device(fake_adb, monkeypatch, _sizes_of(size))
     seen = []
