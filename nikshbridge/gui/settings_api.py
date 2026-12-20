@@ -112,10 +112,14 @@ def _sections():
                     choices=_save_formats()),
              _field("duplicate_session_action", "A saved session that is open", "choice",
                     "Opening it again: open another session (its tab numbered "
-                    "\"name (2)\"), or go to the open tab. A serial port, which "
+                    "\"name (2)\"), a terminal in the open tab (a device’s second terminal; another kind goes to the tab), "
+                    "or go to the open tab. A serial port, which "
                     "cannot be shared, always asks.",
                     choices=[{"value": "new", "label": "Open another"},
+                             {"value": "terminal", "label": "A terminal in the open tab"},
                              {"value": "switch", "label": "Go to the open tab"}]),
+             _field("mute_popups_with_log", "Silent: no cards in the corner while the log shows", "bool",
+                    "The log has everything; the cards come back when the log is hidden (the log panel’s Silent box)."),
              _field("ls_colors", "Colour ls output on targets that do not", "bool",
                     "On a target whose shell does not colour a listing by itself "
                     "(busybox, toybox), ls colours it as on a Linux PC: set quietly "

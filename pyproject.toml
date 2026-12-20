@@ -51,7 +51,7 @@ version = { attr = "nikshbridge.__version__" }
 include = ["nikshbridge*"]
 
 [tool.setuptools.package-data]
-nikshbridge = ["assets/*", "ssh/engine/*.ps1", "adb/licenses/*"]
+nikshbridge = ["assets/*", "ssh/engine/*.ps1", "licenses/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

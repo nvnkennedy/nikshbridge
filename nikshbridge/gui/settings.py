@@ -49,6 +49,9 @@ DEFAULTS = {
     # opening a saved session that is open already: "new" opens another (its
     # tab numbered), "switch" brings the open tab to the front
     "duplicate_session_action": "new",
+    # Silent (the log panel’s box; ADB Central: "no error popups while the log shows"): no cards in the corner
+    # while the log is on screen - it has them all
+    "mute_popups_with_log": True,
     # ls colours a listing on targets whose shell does not by itself (busybox)
     "ls_colors": True,
     # Tab in an SSH terminal (see TAB_COMPLETION_MODES and tab_completion.py)

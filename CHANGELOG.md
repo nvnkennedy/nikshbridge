@@ -13,6 +13,12 @@
 - A device's terminal opens with the welcome block, as SSH, serial and local terminals do: NikShBridge and its version, the
   session, the device, its Android, its serial or address.
 - A device's log page is called "Logcat" again ("Logs" in a host's request, and the Logs shortcut, still find it).
+- Back from ADB Central: a devices chip at the bottom ("2 devices online", "1 of 2 online" with who is not ready; a click
+  shows the list); the ADB chip opens the server’s menu (a new ADB session, sharing this PC’s devices, restarting the
+  server, adb and scrcpy); without adb NikShBridge installs it at once, or asks "Install adb and scrcpy now?" where it
+  fetches nothing by itself; About names the third-party notices, which are shipped again.
+- Back from ADB Central: a folder can be renamed (its sessions go along); "A saved session that is open" can open a
+  terminal in the open tab; Silent is remembered, on at first, and keeps the cards away only while the log shows.
 
 ## 1.1.0 (20.12.2026)
 

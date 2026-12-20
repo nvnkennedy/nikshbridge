@@ -256,6 +256,7 @@ class SettingsDialog(QDialog):
         f.addRow("Save logs as", self.save_format)
         self.duplicate = QComboBox()
         self.duplicate.addItem("Open another (its tab numbered)", "new")
+        self.duplicate.addItem("A terminal in the open tab", "terminal")
         self.duplicate.addItem("Go to the open tab", "switch")
         self.duplicate.setCurrentIndex(max(0, self.duplicate.findData(
             self.cfg.get("duplicate_session_action") or "new")))

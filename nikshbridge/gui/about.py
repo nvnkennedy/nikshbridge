@@ -29,7 +29,8 @@ def about_html() -> str:
         f"&nbsp;·&nbsp; {link(PROJECT_URL, 'GitHub')}</p>"
         "<p>Free software under the "
         f"{link(PROJECT_URL + '/blob/main/LICENSE', 'GNU General Public License version 3')}, "
-        "without any warranty. It uses Qt and PySide6 (GNU LGPL version 3).</p>")
+        "without any warranty. It uses Qt and PySide6 (GNU LGPL version 3) and other free software: "
+        f"{link(PROJECT_URL + '/blob/main/nikshbridge/licenses/THIRD-PARTY-NOTICES.md', 'Third-party notices')}.</p>")
 
 
 def about_box(parent) -> QMessageBox:

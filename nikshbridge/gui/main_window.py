@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-from PySide6.QtCore import Qt, QEvent, QSize, QTimer, QThread, Signal
+from PySide6.QtCore import Qt, QEvent, QPoint, QSize, QTimer, QThread, Signal
 from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QDockWidget,
                                QLabel, QLineEdit, QMessageBox, QToolButton,
@@ -352,8 +352,14 @@ class MainWindow(QMainWindow):
         self._install_shortcuts()
         from .toast import ToastHost
         self._toasts = ToastHost(self, show_log=self._show_log)
-        self.log_panel.silent.toggled.connect(lambda on: setattr(self._toasts, "silent", on))
         self.log_panel.silent.setVisible(not self.embedded)      # (a host says it with its toasts option)
+        if not self.embedded:
+            from . import settings as _s
+            self.log_panel.silent.setChecked(bool(_s.get("mute_popups_with_log")))
+            self.log_panel.silent.toggled.connect(
+                lambda on: (_s.save({"mute_popups_with_log": bool(on)}), self._sync_silent()))
+            self._log_dock.visibilityChanged.connect(lambda _shown: self._sync_silent())
+            self._sync_silent()
         self._home = None
         self._start_tab = None           # File › Start page while sessions are open
         if self.options.home:
@@ -951,6 +957,7 @@ class MainWindow(QMainWindow):
                 watch.stop()
                 watch.deleteLater()
             self._adb_chip.hide()
+            self._devices_chip.hide()
             self._device_menu.menuAction().setVisible(False)
             if getattr(self, "_device_actions", None) is not None:
                 self._device_actions.stop()
@@ -967,9 +974,14 @@ class MainWindow(QMainWindow):
         watch.changed.connect(lambda found: self._adb_chip.setToolTip(
             "Devices: " + ", ".join(f"{d.name or d.serial} ({d.how if d.state == 'device' else d.state})" for d in found) if found else "No device"))
         watch.changed.connect(lambda _found: self.refresh_sessions())
+        watch.changed.connect(self._show_devices_chip)
         self._adb_chip.show()
+        self._devices_chip.show()
+        self._show_devices_chip([])
         self._show_adb("starting", "adb starts")
         watch.start()
+        if not self.embedded:                # (a host program sees to adb itself)
+            qtutil.single_shot(500, self, self._offer_adb)
         from ..adb.gui.devices import sweep_histories
         qtutil.run_job(self._jobs, sweep_histories)
 
@@ -977,6 +989,70 @@ class MainWindow(QMainWindow):
         self._adb_chip.set_state({"ready": "ADB ready", "starting": "ADB starts"}.get(state, "ADB off"),
                                  {"ready": "ok", "starting": "busy"}.get(state, "dim"))
         self._adb_chip.setToolTip(text)
+
+    def _show_devices_chip(self, found) -> None:
+        """The devices chip, as ADB Central's: how many devices are ready, which are not and why; a click shows the list."""
+        found = list(found or [])
+        ready = sum(1 for d in found if d.state == "device")
+        if not found:
+            text, tone = "No devices", "dim"
+        elif ready == len(found):
+            text, tone = f"{ready} device{'' if ready == 1 else 's'} online", "ok"
+        else:
+            text, tone = f"{ready} of {len(found)} online", "warn"
+        self._devices_chip.set_state(text, tone)
+        waiting = [f"{d.serial}: {d.state}" for d in found if d.state != "device"]
+        tip = "Click to show the devices."
+        self._devices_chip.setToolTip(("Not ready:\n" + "\n".join(waiting) + "\n\n" + tip) if waiting else tip)
+
+    def _adb_menu(self):
+        """The ADB chip's menu: a new ADB session, sharing this PC's devices, the server and its tools (ADB Central's chip
+        opened the server's options; NikShBridge's opened a new session only)."""
+        from PySide6.QtWidgets import QMenu
+
+        from ..adb.gui import icons
+        actions = self.device_actions()
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        menu.addAction(icons.icon("plus", "blue"), "New ADB session…", lambda: self.new_session(prefer_type="adb"))
+        menu.addSeparator()
+        menu.addAction(icons.icon("broadcast", "purple"), "Share this PC's devices…", actions.share)
+        menu.addAction(icons.icon("x", "danger"), "Stop sharing", actions.stop_sharing)
+        if os.name == "nt":
+            menu.addAction(icons.icon("server", "blue"), "Set up sharing on other PCs…", actions.deploy)
+        menu.addSeparator()
+        menu.addAction(icons.icon("refresh", "green"), "Restart the adb server", actions.restart_server)
+        menu.addAction(icons.icon("download", "blue"), "adb and scrcpy…", actions.show_tools)
+        return menu
+
+    def _show_adb_menu(self) -> None:
+        menu = self._adb_menu()
+        menu.exec(self._adb_chip.mapToGlobal(self._adb_chip.rect().topLeft()) - QPoint(0, menu.sizeHint().height()))
+
+    def _offer_adb(self) -> None:
+        """No adb on this PC: it is installed at once where NikShBridge fetches its tools itself, else the user is asked (as
+        ADB Central did at its start; before, NikShBridge only said "adb is not installed" until a device's session opened)."""
+        from ..adb import tools, toolsdl
+        from ..adb.gui.adb_path import gui_adb_path
+        try:
+            if tools.adb_available(gui_adb_path()):
+                return
+        except Exception:
+            return
+        if toolsdl.auto_fetch_enabled():
+            self._install_adb()
+            return
+        if QMessageBox.question(self, "Install tools", "adb (Android platform-tools) wasn't found.\n\n"
+                                "Install adb and scrcpy now?") == QMessageBox.Yes:
+            self._install_adb()
+
+    def _install_adb(self) -> None:
+        watch = getattr(self, "_devices", None)
+        if watch is None:
+            return
+        self.notify("Installing adb and scrcpy (only once)…", "info")
+        watch._fetch = True                  # (the server's start fetches them first)
+        watch.restart_server()
 
     def _follow_parts(self):
         """Only the kinds whose part is on are offered, here and on the start page."""
@@ -2150,8 +2226,11 @@ class MainWindow(QMainWindow):
         self._where_label = _Where()
         bar.addWidget(self._where_label)
         self._adb_chip = _Chip("ADB off", "dim", "adb, for phones and head units")
-        self._adb_chip.clicked.connect(lambda: self.new_session(prefer_type="adb"))
+        self._adb_chip.clicked.connect(self._show_adb_menu)          # (the server's menu, as ADB Central's chip had it)
         self._adb_chip.hide()
+        self._devices_chip = _Chip("No devices", "dim", "The devices adb sees")
+        self._devices_chip.clicked.connect(lambda: self._sessions_by_key(True))
+        self._devices_chip.hide()
         self._log_chip = _Chip("Log", "dim", "Show or hide the log")
         self._log_chip.clicked.connect(self.toggle_log)
         self._summary = _Chip("0 sessions open", "dim", "Open sessions")
@@ -2159,7 +2238,7 @@ class MainWindow(QMainWindow):
         from .. import __version__
         self._version_chip = _Chip(f"NikShBridge {__version__}", "dim", "NikShBridge's version - About")
         self._version_chip.clicked.connect(self.show_about)
-        for chip in (self._adb_chip, *self._chips()):
+        for chip in (self._adb_chip, self._devices_chip, *self._chips()):
             bar.addPermanentWidget(chip)
         if not self.embedded:            # (a host updates its tools: no note there)
             from .version_note import VersionNote
@@ -2168,7 +2247,9 @@ class MainWindow(QMainWindow):
 
     def _chips(self):
         adb = getattr(self, "_adb_chip", None)
+        devices = getattr(self, "_devices_chip", None)
         return [c for c in (adb if adb is not None and not adb.isHidden() else None,       # (there while adb is followed)
+                            devices if devices is not None and not devices.isHidden() else None,
                             getattr(self, "_summary", None), getattr(self, "_log_chip", None),
                             getattr(self, "_version_chip", None)) if c is not None]
 
@@ -2390,6 +2471,27 @@ class MainWindow(QMainWindow):
             self._folder_toggled(folder, False)
         self.refresh_sessions()
 
+    def rename_folder(self, folder) -> None:
+        """Asks for the new name; the folder's sessions go along, and it stays open or closed as it was (ADB Central's
+        "Rename folder…"). A name another folder has is refused."""
+        from PySide6.QtWidgets import QInputDialog
+        new, ok = QInputDialog.getText(self, "Rename the folder", f"New name for the folder '{folder}':", text=folder)
+        new = (new or "").strip()
+        if not ok or not new or new == folder:
+            return
+        if new in self.store.folders():
+            self.notify(f"There is a folder '{new}' already: pick another name", "warn")
+            return
+        from . import settings as _s
+        inside = [s.get("name") for s in self.store.sessions if str(s.get("folder") or "").strip() == folder]
+        if self._change_store("Renaming the folder", self.store.set_folder, inside, new):
+            self.log_panel.append(f"[OK] The folder '{folder}' is called '{new}'")
+            folded = folder in (_s.get("folders_folded") or [])
+            self._folder_toggled(folder, False)
+            if folded:
+                self._folder_toggled(new, True)
+        self.refresh_sessions()
+
     def _folder_toggled(self, folder, folded) -> None:
         """A folder opened or closed: it stays so (settings)."""
         from . import settings as _s
@@ -2492,6 +2594,7 @@ class MainWindow(QMainWindow):
         elif kind == "folder":
             from .sessions_panel import ROLE_FOLDER
             folder = item.data(ROLE_FOLDER)
+            menu.addAction(glyphs.icon("edit", "blue"), "Rename the folder…", lambda: self.rename_folder(folder))
             menu.addAction(glyphs.icon("trash", "red"), "Delete the folder…", lambda: self.delete_folder(folder))
         if not menu.isEmpty():
             menu.addSeparator()
@@ -2814,17 +2917,31 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Connecting to {kinds.where(s)}…")
         return w
 
+    def _sync_silent(self) -> None:
+        """Silent and the log on screen: no cards in the corner (the log has them); the log hidden: cards again (ADB
+        Central's "no error popups while the log shows")."""
+        if self.embedded:
+            return
+        self._toasts.silent = self.log_panel.silent.isChecked() and not self._log_dock.isHidden()
+
     def open_page_to_go_to(self, name):
         """The open page of the saved session *name* that opening it again
         brings to the front instead (Settings › Defaults › "A saved session
-        that is open": go to it), or None: a new session opens."""
+        that is open": go to it; "A terminal in the open tab": a device's
+        second terminal there, ADB Central's "Terminal only"), or None: a new
+        session opens."""
         s = self.store.get(name)
         if not s or s.get("type") == "serial":   # (a serial port asks itself)
             return None
         from . import settings as _s
-        if _s.get("duplicate_session_action") != "switch":
+        how = _s.get("duplicate_session_action")
+        if how not in ("switch", "terminal"):
             return None
-        return self._open_named(name)
+        page = self._open_named(name)
+        if page is not None and how == "terminal" and hasattr(page, "add_terminal_page"):
+            self.activate_session_widget(page)
+            page.add_terminal_page()
+        return page
 
     def _open_named(self, name, but=None):
         """The open session page of the saved session *name* (the first one),
