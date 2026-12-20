@@ -214,7 +214,8 @@ class AdbForm(QGroupBox):
         qtutil.run_job(self._jobs, lambda: there(*where), on_done=found, on_fail=failed)
 
     def show_devices(self, devices, there=False):
-        """*devices*: [(serial, name, state, how it is connected)], of this PC (or of another one: *there*)"""
+        """*devices*: [(serial, name, state, how it is connected, ...)] - the device watch's Found rows, or plain tuples -
+        of this PC (or of another one: *there*)"""
         if self._there is not None and not there:
             return                              # (another PC's are shown)
         keep = self.device.currentData()
@@ -234,7 +235,8 @@ class AdbForm(QGroupBox):
         self.device.blockSignals(True)
         while self.device.count() > self._FIXED:
             self.device.removeItem(0)
-        for at, (serial, name, state, how) in enumerate(devices):
+        for at, row in enumerate(devices):
+            serial, name, state, how = tuple(row)[:4]     # (a Found row has a fifth field: the same phone's other serials)
             words = f"{name or serial} · {how}" if state == "device" else f"{name or serial} · {state}"
             self.device.insertItem(at, words, ("device", serial))
         index = next((i for i in range(self.device.count()) if self.device.itemData(i) == keep), 0)

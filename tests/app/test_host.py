@@ -102,8 +102,9 @@ def test_a_host_follows_the_devices_their_pages_and_screens(widget, device, gui)
     assert session.serial == SERIAL and widget.devices()[0]["sessions"] == [session]
     assert gui(lambda: any(e == "devices" and f["devices"] and f["devices"][0]["ready"] for e, f in told), 10)
     assert session.pages()[:2] == ["Terminal", session.pages()[1]] and session.current_page() == "Terminal"
-    session.show_page("logs")
-    assert gui(lambda: session.current_page() == "Logs") and ("page", {"session": session, "page": "Logs"}) in told
+    session.show_page("logs")                    # (a device's page is "Logcat" since 1.1.1; "Logs" still finds it)
+    assert gui(lambda: session.current_page() == "Logcat") and ("page", {"session": session, "page": "Logcat"}) in told, \
+        (session.pages(), session.current_page(), [t for t in told if t[0] == "page"])
     with pytest.raises(ValueError):
         session.show_page("Nothing")
     widget.open_local_terminal()

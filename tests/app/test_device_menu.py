@@ -407,6 +407,19 @@ def test_a_console_finds_the_programs_adb_and_the_device(window, device, qapp): 
     wait(qapp, lambda: f"{SERIAL}-is-it" in text(), text()[-400:])
 
 
+def test_the_new_session_form_lists_the_devices_as_the_window_finds_them(gui):
+    """The device watch hands Found rows (five fields since 19.12.: a phone on cable and Wi-Fi at once is one, with its other
+    serials); the form took four and raised "too many values to unpack" - no device was offered (the user, 20.12.)."""
+    from nikshbridge.adb.gui.devices import Found
+    from nikshbridge.kinds.forms import AdbForm
+    form = AdbForm()
+    form.show_devices([Found("A1", "Phone", "device", "USB · Wi-Fi", ("192.168.1.5:5555",)), Found("B2", "Tablet", "unauthorized", "USB")])
+    assert form.device.currentData() == ("device", "A1")
+    texts = [form.device.itemText(i) for i in range(form.device.count())]
+    assert "Phone · USB · Wi-Fi" in texts and "Tablet · unauthorized" in texts, texts
+    form.deleteLater()
+
+
 def test_a_session_for_whichever_device_is_plugged_in_can_be_edited():
     from nikshbridge.kinds.forms import AdbForm
     form = AdbForm()

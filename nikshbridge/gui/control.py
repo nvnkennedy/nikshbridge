@@ -1560,7 +1560,7 @@ class ControlBridge(QObject):
 
     def cmd_show_page(self, rid, session, page):
         target = self._session(session)
-        if not any(name.lower() == str(page).strip().lower() for name in target.pages()):
+        if target.page_named(page) is None:
             raise ProtocolError(f"no page {_shown(page)}; there is {', '.join(target.pages()) or 'none'}")
         self._later(target.show_page, page)
         return {}
@@ -2109,6 +2109,9 @@ def run_hosted(args) -> int:
     if args.control == "stdio":
         proto_in, proto_out = claim_stdio()
     qt_args = match_dpi_awareness(args.embed, args.qt_args) if args.embed else args.qt_args
+    from .app import keep_widgets_in_one_window
+    if QApplication.instance() is None:
+        keep_widgets_in_one_window()    # (before the QApplication: an embedded screen is not covered)
     app = QApplication.instance() or QApplication([sys.argv[0]] + list(qt_args))
     from . import gc_guard, theme
     gc_guard.install()                   # (no Qt object destroyed on a worker)

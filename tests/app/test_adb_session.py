@@ -131,7 +131,7 @@ def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
     began = time.monotonic()
     tab = opened()
     built = time.monotonic() - began
-    assert split_view.page_names(tab.page) == ["Terminal", "Logs", "Files", "Remote", "Apps", "Phone"]
+    assert split_view.page_names(tab.page) == ["Terminal", "Logcat", "Files", "Remote", "Apps", "Phone"]
     assert not split_view.ready(tab.page, "Files")       # (nothing in it yet)
     tab.ready()
     assert tab.links == [(True, "Bench phone: connected")] and not tab.fails
@@ -195,6 +195,17 @@ def test_a_saved_session_opens_on_its_page_with_its_commands(qapp, opened, devic
 
 
 # ---- the terminal ----
+def test_the_terminal_opens_with_the_welcome_block(qapp, opened):
+    """As an SSH, serial or local terminal does (and ADB Central's did): NikShBridge's name and version, the session's kind,
+    the device, its Android, its serial - before the device's own prompt. The user, 20.12.: "no welcome text"."""
+    from nikshbridge import __version__
+    tab = opened().ready()
+    text = tab.all_text()
+    for word in (f"NikShBridge {__version__}", "ADB session", "Acme Phone One", "Android 14", SERIAL):
+        assert word in text, (word, text)
+    assert text.index("ADB session") < text.index("$"), "the welcome block came after the prompt"
+
+
 def test_the_terminal_is_a_console_of_its_size(qapp, opened):
     tab = opened().ready()
     spin(qapp, seconds=0.5)
@@ -277,7 +288,7 @@ def test_a_second_terminal_is_a_page_of_its_own(qapp, opened, device):
     wait(qapp, second.at_prompt, "no prompt in the second terminal")
     assert tab.page.term_page.at_prompt() and len(device.shells()) == 2
     assert tab.page.close_terminal_page(second) and not tab.page.close_terminal_page(tab.page.term_page)
-    assert split_view.page_names(tab.page)[:2] == ["Terminal", "Logs"]
+    assert split_view.page_names(tab.page)[:2] == ["Terminal", "Logcat"]
     assert tab.page.term_page.at_prompt()
 
 
@@ -522,8 +533,8 @@ def test_in_the_window_split_and_pinned(qapp, opened, device, monkeypatch):
         tab.ready()
         assert window._page_kind(page) == "adb" and window._current_term() is page.term
         split = window.add_to_split(page, "Remote")
-        window.add_to_split(page, "Logs")
-        assert split is not None and split.holds(page, "Remote") and split.holds(page, "Logs")
+        window.add_to_split(page, "Logcat")
+        assert split is not None and split.holds(page, "Remote") and split.holds(page, "Logcat")
         spin(qapp, seconds=0.3)
         assert page.mirror_tab.window() is window
         page.show_subtab("controls")             # (asked for, it is found in the split)
@@ -545,7 +556,7 @@ def test_in_the_window_split_and_pinned(qapp, opened, device, monkeypatch):
         page.mirror_tab.act_max.setChecked(False)
         spin(qapp, seconds=0.3)
         assert not rows.isHidden()
-        assert split_view.page_names(page)[:4] == ["Terminal", "Logs", "Files", "Remote"]
+        assert split_view.page_names(page)[:4] == ["Terminal", "Logcat", "Files", "Remote"]
         assert page.mirror_tab.parentWidget() is not None
         window.toggle_pin(page)
         spin(qapp, seconds=0.3)

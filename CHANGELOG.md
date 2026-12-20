@@ -1,5 +1,19 @@
 # Changes
 
+## 1.1.1 (not released yet)
+
+- A device's screen shows in its Remote page again instead of staying black: embedding it made the window's other parts native
+  windows of their own, and the work area's lay over the screen (in 1.0.0 already; ADB Central never had it).
+- New session › ADB lists the connected devices again (it stopped at the first one: a device's entry has had a fifth field since
+  a phone on cable and Wi-Fi is one entry).
+- A title bar that turns dark or light with the theme is drawn anew at once: its text could stay unreadable until the window was
+  brought to the front again.
+- The version is at the bottom of the window again (a click shows About).
+- The 'adb & scrcpy' window, opened from Settings, comes up in front and can be used (it waited behind Settings).
+- A device's terminal opens with the welcome block, as SSH, serial and local terminals do: NikShBridge and its version, the
+  session, the device, its Android, its serial or address.
+- A device's log page is called "Logcat" again ("Logs" in a host's request, and the Logs shortcut, still find it).
+
 ## 1.1.0 (20.12.2026)
 
 It joins ADB Central up to 1.7.0.

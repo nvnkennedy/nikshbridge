@@ -302,7 +302,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `close_session` | `session` | `{}` |
 | `reconnect` | `session` (one) or `hosts` (a list, matched to each session's `host` as `session_opened` tells it), optional `delay` (s before the first try, default 0) and `window` (s it goes on trying, default 90; both at most 3600) | `{"count"}` — after the host powered a target off and on: each of those SSH sessions connects again (an open connection is made anew), and goes on trying for `window` s, longer than a lost connection is tried by itself; one already reconnecting goes on at least that long. Sessions the user closed, and serial and ADB sessions, are left alone; `count` is how many it started or kept going. In `features` as `reconnect` |
 | `pages` | `session` | `{"pages": ["Terminal", "Files", …], "page"}` — the pages of a session and the one that shows |
-| `show_page` | `session`, `page` (a name from `pages`) | `{}` — that session in front with that page; `page` follows when another one showed |
+| `show_page` | `session`, `page` (a name from `pages`; a device's log page is "Logcat" since 1.1.1, and "Logs" still finds it) | `{}` — that session in front with that page; `page` follows when another one showed |
 | `screen` | `session` (a device's), `action` (`"start"` or `"stop"`), optional `display` | `{}` — its screen on its Remote page, that `display` of it; `screen_started` and `screen_ended` follow. An error while the device has not connected yet |
 | `screens` | — | the devices' screens that run now, as in `screen_started` |
 | `busy` | — | what would be lost if NikShBridge ended now: `[{"kind", "serial", "since", "detail"}, …]`, `kind` a device's `recording`, `transfer`, `install` or `save` |

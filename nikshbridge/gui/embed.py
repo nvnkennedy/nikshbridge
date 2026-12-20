@@ -241,11 +241,23 @@ class EmbeddedSession(QObject):
         strip = getattr(self._page, "inner", None) if self.state != "closed" else None
         return strip.tabText(strip.currentIndex()) if strip is not None and strip.currentIndex() >= 0 else None
 
+    # a device's log page was "Logs" up to 1.1.0, and is "Logcat" since: a host that asks for "Logs" finds it
+    _FORMER_NAMES = {"logs": "logcat"}
+
+    def page_named(self, name: str) -> Optional[str]:
+        """This session's page called *name* (any case), or None. A device's "Logs" is its "Logcat"."""
+        wanted = str(name).strip().lower()
+        pages = self.pages()
+        own = next((page for page in pages if page.lower() == wanted), None)
+        if own is None and wanted in self._FORMER_NAMES:
+            own = next((page for page in pages if page.lower() == self._FORMER_NAMES[wanted]), None)
+        return own
+
     def show_page(self, name: str) -> None:
-        """This session in front with its page *name* ("Files", "Logs" ...)."""
+        """This session in front with its page *name* ("Files", "Logs", "Logcat" ...)."""
         if self.state == "closed":
             raise RuntimeError(f"session {self.name!r} is closed")
-        own = next((page for page in self.pages() if page.lower() == str(name).strip().lower()), None)
+        own = self.page_named(name)
         if own is None:
             raise ValueError(f"no page {name!r}; there is {', '.join(self.pages()) or 'none'}")
         self._owner.main_window.activate_session_widget(self._page)

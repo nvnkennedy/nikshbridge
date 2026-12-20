@@ -137,16 +137,20 @@ _OTHER_NAMES = ("SFTP", "File transfer", "Transfer")
 
 def page_name(name: str) -> str:
     """*name* as the pages are called: "SFTP" is "Files", "SFTP 2" is "Files 2";
-    any other name as it is."""
+    any other name as it is (a device's log page is "Logcat", an SSH session's "Logs")."""
     for other in _OTHER_NAMES:
         if name == other or (name or "").startswith(other + " "):
             return FILES_PAGE + name[len(other):]
-    return "Logs" if name == "Logcat" else name
+    return name
+
+
+# the log page of one kind of session by the other's name: a device's "Logcat" is what "Logs" asks for
+LOG_PAGES = {"Logs": "Logcat", "Logcat": "Logs"}
 
 
 # a page's glyph and colour tone, by its name ("Files 2" is one too)
 PAGE_LOOKS = {"Terminal": ("terminal", "teal"), FILES_PAGE: ("folder", "blue"),
-              "Logs": ("logs", "amber"), "Remote": ("monitor", "purple"),
+              "Logs": ("logs", "amber"), "Logcat": ("logs", "amber"), "Remote": ("monitor", "purple"),
               "Apps": ("apps", "orange"), "Phone": ("call", "green")}
 
 

@@ -1438,10 +1438,13 @@ class MainWindow(QMainWindow):
         its tab, or the Split tab's pane while the page is there ("SFTP", the
         page's old name, still finds it)."""
         from . import split_view
-        from .page_bar import page_name
+        from .page_bar import LOG_PAGES, page_name
         name = page_name(name)
         w = self._current_session_widget()
         if w is not None and hasattr(w, "inner"):
+            names = [w.inner.tabText(i) for i in range(w.inner.count())]
+            if name not in names and LOG_PAGES.get(name) in names:
+                name = LOG_PAGES[name]            # (a device's "Logcat" for "Logs", and the other way)
             for i in range(w.inner.count()):
                 if w.inner.tabText(i) == name:
                     holder = split_view.lent_to(w, name)
@@ -2153,6 +2156,9 @@ class MainWindow(QMainWindow):
         self._log_chip.clicked.connect(self.toggle_log)
         self._summary = _Chip("0 sessions open", "dim", "Open sessions")
         self._summary.clicked.connect(lambda: self._sessions_by_key(True))
+        from .. import __version__
+        self._version_chip = _Chip(f"NikShBridge {__version__}", "dim", "NikShBridge's version - About")
+        self._version_chip.clicked.connect(self.show_about)
         for chip in (self._adb_chip, *self._chips()):
             bar.addPermanentWidget(chip)
         if not self.embedded:            # (a host updates its tools: no note there)
@@ -2163,7 +2169,8 @@ class MainWindow(QMainWindow):
     def _chips(self):
         adb = getattr(self, "_adb_chip", None)
         return [c for c in (adb if adb is not None and not adb.isHidden() else None,       # (there while adb is followed)
-                            getattr(self, "_summary", None), getattr(self, "_log_chip", None)) if c is not None]
+                            getattr(self, "_summary", None), getattr(self, "_log_chip", None),
+                            getattr(self, "_version_chip", None)) if c is not None]
 
     def _count_log_line(self, text):
         """An error while the log is hidden: the chip counts it, in red."""

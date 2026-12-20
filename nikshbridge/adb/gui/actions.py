@@ -374,12 +374,23 @@ class DeviceActions(QObject):
             watch.restart_server()
 
     def show_tools(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+
         from .tools_window import ToolsWindow
         if getattr(self, "_tools", None) is None:
             self._tools = looks.dress(ToolsWindow(self._window, log=self.said.emit))
-        self._tools.show()
-        self._tools.raise_()
-        self._tools.activateWindow()
+        tools = self._tools
+        # Settings is modal: a plain window opened from it waited behind it, and nothing in it could be clicked until
+        # Settings closed (the user, 20.12.). Over a modal window it is modal itself, on top; elsewhere a plain one.
+        over = QApplication.activeModalWidget()
+        modality = Qt.ApplicationModal if over is not None and over is not tools else Qt.NonModal
+        if tools.windowModality() != modality:
+            tools.hide()                     # (a window's modality is set while it is hidden)
+            tools.setWindowModality(modality)
+        tools.show()
+        tools.raise_()
+        tools.activateWindow()
 
     # ---- Screens ----
     def open_screens(self):

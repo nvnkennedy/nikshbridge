@@ -10,7 +10,7 @@ import threading
 import traceback
 import webbrowser
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .. import paths
@@ -282,6 +282,7 @@ def main(argv=None):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
         except Exception:
             pass
+    keep_widgets_in_one_window()        # (before the QApplication: an embedded screen is not covered)
     app = QApplication([sys.argv[0]] + list(args.qt_args))
     app.setApplicationName("NikShBridge")
     from . import one_window
@@ -339,6 +340,15 @@ def main(argv=None):
     # being cancelled) gets a moment to end; one still running then ends the
     # process here, without the teardown in which it aborted it.
     return qtutil.end_after_event_loop(code, _WORKERS_WAIT_S)
+
+
+def keep_widgets_in_one_window() -> None:
+    """Make only the embedded screen's own chain native Win32 child windows (call it before the QApplication).
+
+    The embedded scrcpy window needs a native holder, and Qt by default turns every sibling of that holder into a native
+    window too: in NikShBridge's window the work area, the session list, the log, the status bar and the menu bar - and the
+    work area's native window lay over the screen, which stayed black (20.12., a real phone; ADB Central sets this too)."""
+    QCoreApplication.setAttribute(Qt.AA_DontCreateNativeWidgetSiblings)
 
 
 def _adb_part_on() -> bool:

@@ -123,6 +123,25 @@ def serial_chips(session: dict, device: str, baud, via_ssh: bool, adapter: str =
     return chips
 
 
+def adb_chips(session: dict, identity: dict, serial: str = "") -> list:
+    """The chips of an ADB session: how it reaches the device (USB, Wi-Fi, another PC's adb server), the device, its
+    Android and ABI, its serial or address. *identity*: the quick identity of the connect (manufacturer, model,
+    android_version, abi), {} while unknown."""
+    s, i = session or {}, identity or {}
+    serial = serial or s.get("serial") or ""
+    if s.get("server_host"):
+        kind = "ADB session · remote"
+        where = f"{serial} via {s.get('server_host')}:{s.get('server_port') or 5037}" if serial else str(s.get("server_host"))
+    elif s.get("host"):
+        kind, where = "ADB session · Wi-Fi", f"{s.get('host')}:{s.get('port') or 5555}"
+    else:
+        kind, where = "ADB session", serial
+    model = " ".join(bit for bit in (i.get("manufacturer"), i.get("model")) if bit).strip() or s.get("name") or "device"
+    facts = " · ".join(bit for bit in (f"Android {i['android_version']}" if i.get("android_version") else "",
+                                        i.get("abi") or "") if bit)
+    return [(kind, "green", True), (model, "purple", True), (facts, "teal", False), (where, "grey", False)]
+
+
 def local_chips(shell_label: str, folder: str = "") -> list:
     """The chips of a local terminal: the shell, this PC, the folder it is in."""
     chips = [(shell_label or "Shell", "blue", True), ("this PC", "grey", False)]
