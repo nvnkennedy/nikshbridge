@@ -85,8 +85,7 @@ def unsaved_editor_paths() -> list:
 
 def _close_box(parent, title, rows, unsaved):
     """The question before closing: *rows* (MainWindow.session_rows) as a table,
-    then what ends with them (running copies, running commands, *unsaved*
-    remote files). (box,
+    then what ends with them (running copies, *unsaved* remote files). (box,
     the button that closes, Cancel); Cancel is the default."""
     from html import escape
     count = len(rows)
@@ -101,15 +100,11 @@ def _close_box(parent, title, rows, unsaved):
     table = ("<table cellspacing='0' cellpadding='4'><tr><th align='left'>Session</th>"
              "<th align='left'>Kind</th><th align='left'>Address</th><th align='left'>Now</th>"
              f"</tr>{cells}</table>") if rows else ""
-    copies = [line for r in rows for line in r.get("copies", r["busy"])]
-    commands = [line for r in rows for line in r.get("commands", [])]
+    copies = [line for r in rows for line in r["busy"]]
     ending = []
     if copies:
         word = "copy" if len(copies) == 1 else "copies"
         ending.append(f"{len(copies)} {word} still running: " + "; ".join(copies))
-    if commands:
-        word = "command" if len(commands) == 1 else "commands"
-        ending.append(f"{len(commands)} {word} still running: " + "; ".join(commands))
     if unsaved:
         word = "file" if len(unsaved) == 1 else "files"
         ending.append(f"{len(unsaved)} {word} not saved: " + "; ".join(unsaved))
@@ -314,9 +309,6 @@ class MainWindow(QMainWindow):
             self._store_retry.start(self._STORE_RETRY_MS)
         self._states = {}                # page -> "ok" / "busy" / "down" (its dot)
         self._title_numbers = {}         # session name -> the last "(n)" its tabs got
-        # more of what still runs in a session (page -> what, a line each), for
-        # session_rows: a host's own `run` (control.py)
-        self.command_sources: list = []
         self._work_area_saved = None     # what F11 hid, to bring back
         self._pins = []                  # the pinned sessions, in the order of the grid
         self._pins_said = ""             # what the status bar said of them last
@@ -3454,11 +3446,7 @@ class MainWindow(QMainWindow):
 
     def session_rows(self) -> list:
         """Each open session as the close question names it: its tab's name,
-        kind, address, state now and what still runs in it, a line each:
-        ``copies`` (an ADB device's work - a recording, a file copy, an app install - and the Files pages' copies),
-        ``commands`` (a program its local shell started; what a source in ``command_sources`` names, such as a host's
-        ``run``) and ``busy``, both together. A command typed into an SSH, serial or ADB terminal cannot be known and is
-        not named."""
+        kind, address, state now and what still runs in it (copies)."""
         rows = []
         for page in self._all_sessions():
             described = getattr(page, "session", None) or {}
@@ -3488,23 +3476,13 @@ class MainWindow(QMainWindow):
                 address = self._device_address(page, described)
             else:
                 address = "this PC"
-            copies = self._device_work(page, name) if kind == "adb" else []
+            busy = self._device_work(page, name) if kind == "adb" else []
             for browser in [getattr(page, "sftp_page", None)] + list(getattr(page, "_more_files", [])):
                 lines = getattr(browser, "transfers_now", None)
                 if callable(lines):
-                    copies += [f"{name}, Files: {line}" for line in lines()]
-            commands = []
-            programs = getattr(page, "programs_now", None)
-            if callable(programs):
-                commands += [f"{name}, {program}" for program in programs()]
-            for source in self.command_sources:
-                try:
-                    commands += [f"{name}, {what}" for what in source(page)]
-                except Exception:        # (one source's fault leaves the rest)
-                    pass
+                    busy += [f"{name}, Files: {line}" for line in lines()]
             rows.append({"name": name, "kind": _KIND_WORDS.get(kind, "Local shell"),
-                         "address": address, "now": state, "busy": copies + commands,
-                         "copies": copies, "commands": commands, "page": page})
+                         "address": address, "now": state, "busy": busy, "page": page})
         return rows
 
     def closeEvent(self, event):

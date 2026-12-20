@@ -84,10 +84,11 @@ def start_as_admin(label: str) -> str:
     return ""
 
 
-def _processes() -> list:
-    """(pid, parent pid, program name) of every process — Windows. The console
-    hosts are left out: ending the shell's would take the shell with it, and
-    none of them is a program the shell started."""
+def _descendants(pid: int, clock_back: float = 0.0) -> list:
+    """PIDs of every process started (directly or not) by *pid* — Windows. The
+    shell's console host is left out: ending it would take the shell with it.
+    *clock_back*: how many seconds the clock was set back since *pid* started
+    (see LocalShell._clock_back)."""
     import ctypes
     from ctypes import wintypes
 
@@ -109,86 +110,45 @@ def _processes() -> list:
     snapshot = kernel.CreateToolhelp32Snapshot(0x00000002, 0)   # TH32CS_SNAPPROCESS
     if not snapshot or snapshot == wintypes.HANDLE(-1).value:
         return []
-    found = []
+    children: dict = {}
     try:
         entry = Entry()
         entry.dwSize = ctypes.sizeof(Entry)
         more = kernel.Process32First(snapshot, ctypes.byref(entry))
         while more:
             if entry.szExeFile.lower() != b"conhost.exe":
-                found.append((entry.th32ProcessID, entry.th32ParentProcessID,
-                              entry.szExeFile.decode("mbcs", "replace")))
+                children.setdefault(entry.th32ParentProcessID, []).append(
+                    entry.th32ProcessID)
             more = kernel.Process32Next(snapshot, ctypes.byref(entry))
     finally:
         kernel.CloseHandle(snapshot)
-    return found
-
-
-def _born_of(child: int, parent: int, clock_back: float, started: dict) -> bool:
-    """Whether *child*, which names *parent* as its parent, really is its child.
-
-    A process's parent PID is only a number: one whose parent ended long ago
-    names a PID Windows may since have given to *parent*. Such a process is
-    older than its "parent" and none of ours. Start times are wall-clock, so
-    the clock set back since the shell started (and a few seconds more, as that
-    is a net figure) is allowed for: that does not hide its real children."""
+    # A process's parent PID is only a number: one whose parent ended long ago
+    # names a PID Windows may since have given to *pid* (or a child of it).
+    # Such a process is older than its "parent" and none of ours: left alone.
+    # Start times are wall-clock, so the clock set back since *pid* started
+    # (and a few seconds more, as that is a net figure) is allowed for: that
+    # does not hide its real children.
     leeway = int((max(0.0, clock_back) + 5.0) * 10_000_000)    # FILETIME: 100 ns
-    for p in (child, parent):
+    started: dict = {}
+
+    def start(p):
         if p not in started:
             started[p] = _start_time(p)
-    born, parent_born = started[child], started[parent]
-    return born is None or parent_born is None or born >= parent_born - leeway
+        return started[p]
 
-
-def _descendants(pid: int, clock_back: float = 0.0) -> list:
-    """PIDs of every process started (directly or not) by *pid* — Windows. The
-    shell's console host is left out: ending it would take the shell with it.
-    *clock_back*: how many seconds the clock was set back since *pid* started
-    (see LocalShell._clock_back)."""
-    children: dict = {}
-    for child, parent, _name in _processes():
-        children.setdefault(parent, []).append(child)
-    started: dict = {}
     found, queue = [], [pid]
     while queue:
         parent = queue.pop()
         for child in children.get(parent, []):
             if child in found or child == pid:
                 continue
-            if not _born_of(child, parent, clock_back, started):
+            born, parent_born = start(child), start(parent)
+            if (born is not None and parent_born is not None
+                    and born < parent_born - leeway):
                 continue
             found.append(child)
             queue.append(child)
     return found
-
-
-def _children_named(pid: int, clock_back: float = 0.0) -> list:
-    """The program names of the processes *pid* started itself that still run
-    (Windows), in the order Windows lists them."""
-    started: dict = {}
-    return [name for child, parent, name in _processes()
-            if parent == pid and child != pid and _born_of(child, pid, clock_back, started)]
-
-
-def _proc_children(pid: int) -> list:
-    """The same from /proc (Linux): the names of *pid*'s own children."""
-    names = []
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        try:
-            with open(f"/proc/{entry}/stat", "rb") as f:
-                stat = f.read()
-        except OSError:                  # (it ended meanwhile)
-            continue
-        # "pid (name) state ppid …": the name may hold spaces and brackets
-        start, end = stat.find(b"("), stat.rfind(b")")
-        fields = stat[end + 2:].split()
-        if start < 0 or end < 0 or len(fields) < 2:
-            continue
-        if int(fields[1]) == pid and int(entry) != pid:
-            names.append(stat[start + 1:end].decode("utf-8", "replace"))
-    return names
 
 
 def _start_time(pid: int):
@@ -429,23 +389,6 @@ class LocalShell:
             pass
         finally:
             os.close(fd)
-
-    def programs(self) -> list:
-        """The names of the programs the shell started that still run: a
-        command at work, or one it left running (it would end with the tab).
-        Windows and Linux; elsewhere none is known. Reads the process list:
-        not on the GUI thread."""
-        proc = self._proc
-        try:
-            if proc is None or proc.poll() is not None:     # (or closing meanwhile)
-                return []
-            if _WINDOWS:
-                return _children_named(proc.pid, self._clock_back())
-            if os.path.isdir("/proc"):
-                return _proc_children(proc.pid)
-        except Exception:                # (a process list that could not be read)
-            pass
-        return []
 
     def interrupt(self) -> None:
         """Stop the running command. POSIX and a pseudo console: Ctrl+C through

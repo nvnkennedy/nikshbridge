@@ -207,8 +207,8 @@ def test_an_ssh_session_over_the_channel(bridge, ssh_server):
     assert out.lines.index(reply) == len(out.lines) - 1 and not out.events("session_opened")
     assert wait_until(lambda: out.events("session_opened"))
     assert out.events("session_opened")[0] == {"event": "session_opened", "session": sid,
-                                               "name": "loop", "title": "loop",
-                                               "kind": "ssh", "state": "connecting",
+                                               "name": "loop", "kind": "ssh",
+                                               "state": "connecting",
                                                "address": f"u@127.0.0.1:{ssh_server.port}",
                                                "busy": [],
                                                # NikShBridge's own, for a host's rows: what it connects to

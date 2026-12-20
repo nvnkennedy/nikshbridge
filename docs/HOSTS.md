@@ -215,7 +215,7 @@ What a version has beyond the first one of that protocol is listed in `features`
 `save_session`, `saved_sessions`, `rename_session`, `ui`, `min_size`, `menus`,
 `waiting_for_user`, `confirm_close_detail`, `closing`, `crash_log`, `focus_keep`,
 `release_port`, `toasts`, `devices`, `pages`, `screens`, `busy`, `open_focus`, `open_twin`,
-`session_labels`, `adb_pause`, `session_title`, `busy_commands`, `busy_event`.
+`session_labels`, `adb_pause`.
 
 A request is `{"id": <number>, "cmd": "<command>", "args": {…}}`; `args` may be
 left out when there are none. Every request gets exactly one response with the
@@ -233,11 +233,7 @@ Arguments are checked by type: a flag is JSON `true` / `false` (not `"false"`, n
 `1e999`), whole where it must be (a port is `22`, not `22.5`). A number may also
 come as a string holding one (`"port": "22"`, `"baudrate": "115200"`, `"timeout":
 "30"`), and `null` for an optional argument means its default. Anything else is
-refused with a `ProtocolError`. The flags are `focus`, `twin`, `ignore_host_key`,
-`legacy_algorithms`, `ask`, `detail`, `keep`, `overwrite`, `persist`, `visible`, `follow` and
-the parts of `set_chrome`. `"focus": "true"` (text) is refused with
-`focus must be true or false, not 'true'`: a flag given as text would otherwise
-read `"false"` as true.
+refused with a `ProtocolError`.
 
 NikShBridge answers every request immediately; what the request does to the window
 happens right after the answer has gone. The one exception is a command whose
@@ -279,7 +275,7 @@ events rather than wait for you; answers and the other events are never dropped.
 | `settings` | — | `{key: value}` for every setting in the schema; the jump password only as `{"set": true\|false}` |
 | `apply_settings` | `changes` (`{key: value}`), optional `persist` (default true) | `{"ok", "applied", "errors", "next_start"}`: every change is checked first, then all are applied or none |
 | `run_settings_action` | `key` | `{"ok", "message", "values"}`; answered when it ends (a login takes seconds) |
-| `sessions` | — | `[{"session", "name", "title", "kind", "state", "address", "busy", …}, …]`: `title` is the tab's own name (`"board (2)"` for a second session of one name, which `name` and `address` cannot tell apart), `address` as the close question says it, `busy` what closing it would end, a line each (see [What still runs](#what-still-runs)); what it connects to, where it has it: `host`, `port`, `user`, `device`, `baud`, `via_ssh`, `server_host` (never a password); the parts of its name a host gave (`console`, `link`, `project`, `hu`); a device's also `serial`, as `devices` has it (`""` while "the only device" has not answered) |
+| `sessions` | — | `[{"session", "name", "kind", "state", "address", "busy", …}, …]`: `address` as the close question says it, `busy` what still runs there (a copy, a recording); what it connects to, where it has it: `host`, `port`, `user`, `device`, `baud`, `via_ssh`, `server_host` (never a password); the parts of its name a host gave (`console`, `link`, `project`, `hu`); a device's also `serial`, as `devices` has it (`""` while "the only device" has not answered) |
 | `current_session` | — | `{"session"}` (or `null`) |
 | `saved_session_names` | — | `["…", …]` |
 | `saved_sessions` | — | `[{"name", "kind", "host", "device", "username", "port"}, …]`: the saved sessions without their passwords. `kind` is `ssh`, `serial`, `serial_over_ssh`, `adb` or `local`; `null` where a field does not apply |
@@ -334,24 +330,6 @@ the tab's hover shows the unit, where the session goes and when it opened, a sav
 log is offered as `project_console_link_YYYY-MM-DD_HHMM` (the time of saving), and
 `sessions` gives them back with each session. In `features` as `session_labels`.
 
-#### What still runs
-
-`busy` (in `sessions`, `session_opened` and `confirm_close`'s detail) lists what
-closing a session would end, a line each, starting with its tab's `title`:
-
-* a copy in its Files page: `"board, Files: ota.tar to /mnt/data (42 %)"`;
-* an ADB device's work: a recording, a file copy, an app install (`"Phone, a recording runs"`);
-* a program its local terminal's shell started that still runs (Windows and
-  Linux; looked at once a second): `"PowerShell, ping.exe"`;
-* a `run` of yours on it that has not ended: `"board, run: ./flash.sh"` (the
-  command's first line, at most 60 characters).
-
-A command typed into an SSH, serial or ADB terminal is not named: NikShBridge
-cannot know whether one still runs there. NikShBridge's own close question names
-the same copies and commands. `session_busy` tells you when this changes (a copy
-or a command starts or ends; a copy's progress alone sends none), so you need not
-ask. In `features` as `session_title`, `busy_commands` and `busy_event`.
-
 Once NikShBridge has shut down (by `shutdown`, or any of the ways under
 [Ending it](#ending-it)), it answers only `ping`, `shutdown` and the queries
 (`sessions`, `current_session`, `saved_session_names`, `saved_sessions`, `current_theme`,
@@ -366,8 +344,7 @@ answered with a `ProtocolError`.
 | Event | Fields | When |
 |---|---|---|
 | `ready` | `protocol`, `version`, `pid`, `window` (NikShBridge's own handle), `embedded_in`, `hosting` (`child`, `owned`, `frameless` or `null`), `features`, `crash_log` (the file a native crash is recorded in, or `null`) | it is up and listening |
-| `session_opened` | `session`, `name`, `title`, `kind` (`ssh`, `serial`, `local`, `adb`), `state`, `address`, `busy`, and the parts of its name | a tab opened, from a request or by the user |
-| `session_busy` | `session`, `busy` | what still runs in it changed: a copy or a command started or ended (see [What still runs](#what-still-runs)); checked twice a second |
+| `session_opened` | `session`, `name`, `kind` (`ssh`, `serial`, `local`, `adb`), `state` | a tab opened, from a request or by the user |
 | `session_connected` | `session` | the link is up (again after an automatic reconnect) |
 | `session_disconnected` | `session`, `message` | the link dropped; an SSH tab retries by itself for 30 s |
 | `session_failed` | `session`, `message` | it could not connect, or could not be opened at all |

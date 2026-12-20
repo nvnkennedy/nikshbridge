@@ -28,10 +28,8 @@ class LocalTerminalWidget(StripPage):
     for good with ``ping -t``, where not even Ctrl-C could be pressed."""
     session_kind = "local"
     _HINT_MS = 6000                      # how long a hint stays in the status line
-    _PROGRAMS_S = 1.0                    # how often the shell's programs are looked at
     log = Signal(str)
     shell_changed = Signal(str)          # its label: the tab's name follows
-    _programs_seen = Signal(list)        # from the thread that looks
 
     def __init__(self, parent=None, session=None):
         super().__init__(parent)
@@ -49,15 +47,6 @@ class LocalTerminalWidget(StripPage):
         self._hint_timer = QTimer(self)
         self._hint_timer.setSingleShot(True)
         self._hint_timer.timeout.connect(self._end_hint)
-        # What the shell has started and still runs, for the close question and
-        # a host's `busy`: looked at once a second on a thread of its own (the
-        # process list is not free), and kept here for whoever asks
-        self._programs: list = []
-        self._programs_seen.connect(self._set_programs)
-        self._programs_gate = qtutil.SignalGate(self._programs_seen)
-        self._looking = threading.Event()
-        threading.Thread(target=self._look_at_programs, name="local-shell-programs",
-                         daemon=True).start()
 
         # its one page, Terminal, on the page bar at the left
         lay = QHBoxLayout(self)
@@ -125,24 +114,6 @@ class LocalTerminalWidget(StripPage):
     @property
     def shell_name(self) -> str:
         return self.which.currentText()
-
-    def programs_now(self) -> list:
-        """The programs the shell started that still run, as last looked at (at
-        most a second ago): what closing the tab would end."""
-        return list(self._programs)
-
-    def _look_at_programs(self):
-        seen = []
-        while not self._looking.wait(self._PROGRAMS_S):
-            shell = self.shell
-            names = shell.programs() if shell is not None else []
-            if names != seen:
-                seen = names
-                if not self._programs_gate.emit(names):
-                    return
-
-    def _set_programs(self, names):
-        self._programs = list(names)
 
     def set_compact(self, compact: bool) -> None:
         """View › Layout: Compact (icons only, slimmer rows) or Standard."""
@@ -376,9 +347,6 @@ class LocalTerminalWidget(StripPage):
         self._closed = True
         qtutil.close_jobs(self._jobs)
         self._log_gate.close()
-        self._looking.set()
-        self._programs_gate.close()
-        self._programs = []
         self._stop_shell()
         try:
             self.term.cleanup()

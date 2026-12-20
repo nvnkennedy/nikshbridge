@@ -3,7 +3,7 @@
 ## 1.0.0 (21.12.2026)
 
 The first release: one window for the console of this PC, phones and head units over ADB, Linux and QNX boards over SSH, and serial
-ports. It joins ADB Central (up to 1.6.1) and Shell Central (up to 1.5.3), with their fixes.
+ports. It joins ADB Central (up to 1.6.2) and Shell Central (up to 1.5.2), with their fixes.
 
 - Sessions: Console, ADB, SSH and Serial as tabs with the same terminal; pages side by side; saved and pinned sessions in one list,
   in folders (one level); a phone on cable and Wi-Fi is one entry.
@@ -15,8 +15,7 @@ ports. It joins ADB Central (up to 1.6.1) and Shell Central (up to 1.5.3), with 
 - The window: one window (a second start brings it forward); in a narrow window the list of sessions lies over the page; the taskbar
   icon follows Windows' light or dark taskbar; a quiet note at the start when a newer version is out (Settings › Startup).
 - Inside another program: the window can live in a host program, which can pause the ADB part (adb and scrcpy are let go and taken
-  back) and asks before a session is closed; it tells twin sessions apart ("name (2)") and hears what still runs in each - copies,
-  a device's recording, a program a local shell started - and when that changes; see docs/HOSTS.md.
+  back) and asks before a session is closed, naming what still runs in each (copies, a device's recording); see docs/HOSTS.md.
 - Files over SSH: an upload the target refuses is explained (a read-only mount, no room, no rights) without writing anything there,
   and an upload never replaces a file that came to its name meanwhile.
 - A Mac whose own name never resolves no longer holds up the window's end (asking whether adb's server is shared).

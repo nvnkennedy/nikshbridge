@@ -71,10 +71,7 @@ FEATURES = ("hosting", "frameless", "start_hints", "save_session", "saved_sessio
             "rename_session", "ui", "min_size", "menus", "waiting_for_user",
             "confirm_close_detail", "closing", "crash_log", "focus_keep", "release_port",
             "toasts", "devices", "pages", "screens", "busy", "open_focus", "open_twin",
-            "session_labels", "adb_pause", "session_title", "busy_commands", "busy_event")
-_BUSY_MS = 500                  # how often what runs in the sessions is compared
-_PROGRESS = re.compile(r" \(\d+(\.\d+)? %\)$")   # a copy's progress: no session_busy of its own
-_RUN_SHOWN = 60                 # the most of a `run`'s command a busy line shows
+            "session_labels", "adb_pause")
 _END_LIMIT = 15.0               # s the way out may take on top of the host's wait
 _SAVE_LIMIT = 600.0             # s a recording may take to be saved on top of that
 _saving = threading.Event()      # ... while one is
@@ -1100,13 +1097,6 @@ class ControlBridge(QObject):
         self._queued: list = []      # _Queued: work of answered requests not run yet
         self._recent: dict = {}      # an open request's key -> (its id, when)
         self._running: dict = {}     # token -> (id, command) not answered yet
-        self._runs: dict = {}        # token -> (session id, command) of a `run` under way
-        self._busy_told: dict = {}   # session id -> what runs there, as last told
-        widget.main_window.command_sources.append(self._runs_in)
-        self._busy_timer = QTimer(self)
-        self._busy_timer.setInterval(_BUSY_MS)
-        self._busy_timer.timeout.connect(self._tell_busy)
-        self._busy_timer.start()
         self._jobs: set = set()
         self._line.connect(self._on_line)
         widget.session_opened.connect(self._on_session_opened)
@@ -1300,58 +1290,17 @@ class ControlBridge(QObject):
             raise ProtocolError(f"no open session {sid!r}")
         return session
 
-    def _row(self, session, rows=None):
-        """*session*'s row of MainWindow.session_rows, or None."""
-        if rows is None:
-            rows = self.widget.main_window.session_rows()
-        return next((r for r in rows if r["page"] is session.widget), None)
-
     def _describe(self, sid, session):
-        """A session for the host. ``title`` is its tab's own name: "name (2)" for
-        a second session of one name, which ``name`` and ``address`` cannot tell
-        apart."""
         described = getattr(session.widget, "session", None) or {}
-        row = self._row(session)
-        more = ({"title": row["name"], "address": row["address"], "busy": row["busy"]}
-                if row else {"title": session.name})
+        row = next((r for r in self.widget.main_window.session_rows()
+                    if r["page"] is session.widget), None)
+        more = {"address": row["address"], "busy": row["busy"]} if row else {}
         # what it connects to, for a host's own questions (its close dialog, a port it frees, a reconnect): no secret
         more.update({key: described[key] for key in ("host", "port", "user", "device", "baud", "via_ssh", "server_host")
                      if described.get(key) not in (None, "")})
         facts = dict({"session": sid, "name": session.name, "kind": session.kind,
                       "state": session.state}, **labels_mod.of(described), **more)
         return dict(facts, serial=session.serial) if session.kind == "adb" else facts
-
-    def _runs_in(self, page) -> list:
-        """The host's `run`s under way in the session of *page* (for its busy lines)."""
-        found = []
-        for sid, command in list(self._runs.values()):
-            session = self._by_id.get(sid)
-            if session is not None and session.widget is page:
-                command = str(command).strip()
-                first = (command.splitlines() or [""])[0]
-                if len(first) > _RUN_SHOWN or first != command:
-                    first = first[:_RUN_SHOWN].rstrip() + "…"
-                found.append(f"run: {first}")
-        return found
-
-    def _tell_busy(self) -> None:
-        """``session_busy`` for each session where what runs has changed since
-        it was last told (``session_opened`` tells the first): a copy or a
-        command started or ended. A copy's progress alone tells nothing."""
-        if self.ended or not self._by_id:
-            return
-        try:
-            rows = self.widget.main_window.session_rows()
-        except Exception:                # (a window on its way out)
-            return
-        for sid, session in list(self._by_id.items()):
-            row = self._row(session, rows)
-            if row is None:
-                continue
-            steady = [_PROGRESS.sub("", line) for line in row["busy"]]
-            if self._busy_told.get(sid) != steady:
-                self._busy_told[sid] = steady
-                self.send_event("session_busy", session=sid, busy=row["busy"])
 
     def _on_session_opened(self, session: EmbeddedSession) -> None:
         # The innermost running request decides: an open request's own page is
@@ -1370,15 +1319,12 @@ class ControlBridge(QObject):
         session.failed.connect(
             lambda message: self.send_event("session_failed", session=sid, message=message))
         session.closed.connect(lambda: self._on_session_closed(sid, session))
-        described = self._describe(sid, session)
-        self._busy_told[sid] = [_PROGRESS.sub("", line) for line in described.get("busy", [])]
-        self.send_event("session_opened", **described)
+        self.send_event("session_opened", **self._describe(sid, session))
 
     def _on_session_closed(self, sid, session) -> None:
         self._forget(sid)
         self._ids.pop(session, None)
         self._by_id.pop(sid, None)
-        self._busy_told.pop(sid, None)
         self.send_event("session_closed", session=sid)
 
     def _open(self, opener, *args, how=(True, False), **kwargs) -> dict:
@@ -1646,15 +1592,8 @@ class ControlBridge(QObject):
             raise ProtocolError(f"session {session!r} has no SSH connection to run on")
         token = object()
         self._running[token] = (rid, "run")   # answered by finish() if it comes first
-        self._runs[token] = (session, command)
-        self._tell_busy()
-
-        def ended():
-            if self._runs.pop(token, None) is not None:
-                self._tell_busy()
 
         def done(result):
-            ended()
             if self._running.pop(token, None) is None:
                 return
             if not getattr(result, "success", True):
@@ -1665,7 +1604,6 @@ class ControlBridge(QObject):
                              "stderr": value.stderr, "duration": value.duration})
 
         def fail(text):
-            ended()
             if self._running.pop(token, None) is not None:
                 self.reply(rid, error=ProtocolError(text))
         qtutil.run_job(self._jobs, lambda: handler.run(command, timeout=float(timeout)),

@@ -68,4 +68,3 @@ test_termscreen.py::test_fast_text_path_matches_pyte_exactly          the backgr
 test_pc_shells.py::test_the_start_page_and_new_have_them                  no tiles for single shells
 test_pc_shells.py::test_with_administrator_rights_already_there_are_no_shields   no tile "As admin"; the panel and New session: tests/app/test_admin_button.py
 test_pc_shells.py::test_the_tiles_use_the_room                            four tiles
-test_busy_and_titles.py::test_the_host_doc_says_which_arguments_are_json_booleans   reads Shell Central's own control.py and EMBEDDING.md; the same check on NikShBridge's: tests/app/test_host_doc_flags.py
