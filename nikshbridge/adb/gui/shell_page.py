@@ -203,6 +203,10 @@ class ShellPage(QWidget):
     log = Signal(str)
     lost = Signal()
     access_refused = Signal(str)
+    # a typed_command.Typed to run on this PC ("adb root" or "root" among the quick commands, or one for another device), and
+    # one that was typed at the device prompt (the session offers to run it on this PC)
+    pc_command = Signal(object)
+    adb_typed = Signal(object)
     ACCESS_NOTICE_S = 60.0
     QUICK_TERMINAL_MIN = 240         # the least height the terminal keeps with the Quick row above it
 
@@ -706,6 +710,7 @@ class ShellPage(QWidget):
             if prompt is not None:
                 self._folder = prompt.group(3)
             self._typed = (lines[-1] if lines else "", time.monotonic())
+            self._note_adb_typed(lines[-1] if lines else "")
         if data == b"\x03":
             signalled = not shell.write_ready() and shell.signal_interrupt()
             writer.interrupt(lambda: shell.send_interrupt(signalled))
@@ -787,9 +792,32 @@ class ShellPage(QWidget):
                 and self._line_head().rstrip().endswith(("$", "#")))       # (">" is sqlite, or a line not finished; "%" a progress)
 
     # ---- quick commands ----
+    def _serial_text(self) -> str:
+        return str(getattr(self.handler, "serial", "") or "")
+
+    def _note_adb_typed(self, line: str) -> None:
+        """A line typed at the device prompt that starts with "adb": the device has no adb (it says so), so the session offers to
+        run it on this PC. The line goes to the device as typed: typing is never held (the user, 21.12.)."""
+        from ..typed_command import names_adb, read
+        prompt = _PROMPT.match(line)
+        text = (line[prompt.end():] if prompt is not None else line).strip()
+        if names_adb(text):
+            self.adb_typed.emit(read(text, self._serial_text()))
+
     def run_quick_command(self, command: str) -> bool:
-        """Run *command* at the shell's prompt; a message says why not while there is none."""
+        """Run *command* at the shell's prompt; a message says why not while there is none. "adb shell X" runs X; an adb command
+        ("adb root", "root") or one for another device (adb -s OTHER) goes to the session, which runs it on this PC (typed_command)."""
         from . import fileutil
+        from ..typed_command import read
+        typed = read(command, self._serial_text())
+        if typed.kind == "adb" or typed.serial != self._serial_text():
+            self.pc_command.emit(typed)
+            return True
+        if not typed.command:
+            fileutil.activity_toast(self.window(), "Nothing to run", detail=f"{typed.note[:1].upper()}{typed.note[1:]}",
+                                    level="warning")
+            return False
+        command = typed.command
         if self.at_prompt():
             self._send(command.encode("utf-8") + b"\r")
             self.term.setFocus()
@@ -816,7 +844,9 @@ class ShellPage(QWidget):
         if self.quick_row.wanted() and self.quick_row.isHidden():
             row.setToolTip("The row shows where the terminal is high enough for it")
         row.toggled.connect(lambda on: quick_commands.save({quick_commands.SHOWN_KEY: on}))
-        menu.addAction(icons.icon("edit", "blue"), "Edit the quick commands…", lambda: quick_commands.edit(self.quick_row))
+        self.quick_row.serial = self._serial_text()          # (its dialog says what runs)
+        menu.addAction(icons.icon("edit", "blue"), "Edit the quick commands…",
+                       lambda: quick_commands.edit(self.quick_row, serial=self._serial_text()))
         menu.popup(self.btn_quick.mapToGlobal(self.btn_quick.rect().bottomLeft()))
 
     def _place_quick_row(self) -> None:

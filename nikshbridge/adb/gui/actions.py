@@ -9,7 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout
 
 from ...gui import glyphs, qtutil
 from ..tools import is_adb_server_alive, local_adb_port
@@ -21,13 +21,25 @@ AT_ONCE = 16
 
 
 def run_everywhere(serials, command, line, cancel=None) -> int:
-    """*command* in the shell of each device at the same time. ``line(text)`` gets one line per device; the number that failed comes back."""
+    """*command* on each device at the same time, read as typed (typed_command): "adb shell X" runs X in its shell, "adb root" or
+    "root" runs as adb -s SERIAL root. ``line(text)`` gets one line per device; the number that failed comes back."""
     from ..config import ADBConfig
     from ..core import ADBHandler
+    from ..typed_command import read
 
     def one(serial):
         try:
-            done = ADBHandler(ADBConfig(serial=serial, adb_path=gui_adb_path()), safe=True).shell(command, timeout=COMMAND_S, cancel=cancel, safe=True)
+            handler = ADBHandler(ADBConfig(serial=serial, adb_path=gui_adb_path()), safe=True)
+            typed = read(command, serial)
+            if typed.kind == "adb":
+                said = handler.run_adb(typed.args, timeout=COMMAND_S, cancel=cancel, safe=True)
+                if hasattr(said, "success"):
+                    if not said.success:
+                        return False, f"[ERROR] {serial}: {said.error}"
+                    said = said.value
+                head = (str(said).strip() or "(no output)").splitlines()[0][:200]
+                return True, f"[OK] {serial}: OK · {head}"
+            done = handler.shell(typed.command, timeout=COMMAND_S, cancel=cancel, safe=True)
             if hasattr(done, "success"):
                 if not done.success:
                     return False, f"[ERROR] {serial}: {done.error}"
@@ -44,6 +56,63 @@ def run_everywhere(serials, command, line, cancel=None) -> int:
             failed += not ok
             line(text)
     return failed
+
+
+class _RunOnAllDialog(QDialog):
+    """The command for every connected device, and what runs on each: a device command ("getprop …", "adb shell getprop …") or
+    an adb command ("adb root", "root"), see typed_command. (It was an input box that said nothing of what runs.)"""
+
+    def __init__(self, count: int, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QLineEdit
+        self.setWindowTitle("Run on all devices")
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+        head = QLabel(f"One command on all {count} connected device(s) at once. Each device's command stops after {COMMAND_S:g} s, "
+                      "so commands that keep running (logcat, ping, top) are not for this.")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        self.command = QLineEdit("getprop ro.build.version.release")
+        self.command.setPlaceholderText("getprop ro.build.version.release, adb shell …, adb root")
+        lay.addWidget(self.command)
+        self.runs = QLabel()
+        self.runs.setObjectName("mutedHint")
+        self.runs.setWordWrap(True)
+        lay.addWidget(self.runs)
+        box = QDialogButtonBox(QDialogButtonBox.Cancel)
+        self.ok = box.addButton("Run", QDialogButtonBox.AcceptRole)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        lay.addWidget(box)
+        self.command.textChanged.connect(self._show_runs)
+        self._show_runs()
+
+    def _show_runs(self) -> None:
+        from ..typed_command import read
+        typed = read(self.command.text(), "")
+        if not self.command.text().strip():
+            self.runs.setText("")
+            self.ok.setEnabled(False)
+            return
+        named = typed.serial != ""          # (adb -s ONE … names one device)
+        said = f"Runs on each device: {typed.runs()}"
+        if named:
+            said = f"This names one device (-s {typed.serial}): run it in that device's terminal, or leave out -s"
+        elif typed.note:
+            said += f"\n{typed.note[:1].upper()}{typed.note[1:]}."
+        self.runs.setText(said)
+        self.ok.setEnabled(not named and not (typed.kind == "adb" and not typed.args)
+                           and not (typed.kind == "shell" and not typed.command))
+
+
+def _ask_run_on_all(parent, count: int) -> str:
+    """The command to run on all devices, as typed; "" when cancelled. (Tests replace it.)"""
+    dialog = looks.dress(_RunOnAllDialog(count, parent)) if hasattr(looks, "dress") else _RunOnAllDialog(count, parent)
+    try:
+        return dialog.command.text().strip() if dialog.exec() == QDialog.Accepted else ""
+    finally:
+        dialog.deleteLater()
 
 
 def kept_out(status: str) -> str:
@@ -318,11 +387,9 @@ class DeviceActions(QObject):
         if self._running:
             window.notify("A command still runs on the devices", "warn")
             return
-        names = ", ".join(d.name for d in ready)
-        command, ok = QInputDialog.getText(window, "Run on all devices", f"A shell command for {names}.\nIt is stopped after {COMMAND_S:g} seconds.",
-                                           text="getprop ro.build.version.release")
-        if ok and command.strip():
-            self.run_command([d.serial for d in ready], command.strip())
+        command = _ask_run_on_all(window, len(ready))
+        if command:
+            self.run_command([d.serial for d in ready], command)
 
     def run_command(self, serials, command) -> None:
         window, total = self._window, len(serials)

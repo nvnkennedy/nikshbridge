@@ -1850,6 +1850,63 @@ class Device:
 
         self._run_action(label, lambda: fn(handler), done, on_error=failed, gated=False)
 
+    # adb commands that run elsewhere than in a one-off adb call (typed as a device command: typed_command)
+    _NOT_HERE = {
+        "shell": "adb shell alone opens a shell: the device's terminal is one",
+        "logcat": "adb logcat runs on until stopped: the Logcat page shows it",
+        "wait-for-device": "adb wait-for-device waits for the device: Reconnect does that",
+    }
+
+    def run_typed_on_pc(self, typed) -> None:
+        """A command typed for this device that adb runs on this PC (typed_command: "adb root" or "root", "adb devices", one for
+        another device): adb root / unroot / remount / reboot go the tab's own ways (the terminals wait for adbd and follow it, a
+        reboot is asked about); another one runs as ``adb -s SERIAL …``, its output in the log."""
+        if not self.handler or self._session_closed:
+            return
+        own = typed.serial == (getattr(self.handler, "serial", "") or "")
+        args = tuple(typed.args) if typed.kind == "adb" else ("shell", typed.command)
+        if typed.kind == "adb" and not args:
+            self.log.emit(f"[WARNING] {typed.typed.strip()}: {typed.note}")
+            return
+        if own and args in (("root",), ("unroot",)):
+            self._root_from_files(args[0])
+            return
+        if own and args == ("remount",):
+            self._op("adb remount", lambda h: h.remount(safe=True))
+            return
+        if own and args == ("reboot",):
+            self.reboot()
+            return
+        if typed.kind == "adb" and args[0] in self._NOT_HERE and (args[0] != "shell" or len(args) == 1):
+            self.log.emit(f"[WARNING] {typed.typed.strip()}: {self._NOT_HERE[args[0]]}")
+            return
+        label = typed.runs()
+        self.log.emit(f"[INFO] {label}…")
+        target = typed.serial
+        self._run_action(label, lambda h=self.handler: h.run_adb(args, serial=target, safe=True),
+                         lambda value: self.log.emit(f"[OK] {label}: {str(value).strip()}"))
+
+    def run_in_terminal(self, command: str) -> None:
+        """*command* at the prompt of this device's terminal."""
+        page = getattr(self, "term_page", None)
+        if page is not None:
+            page.run_quick_command(command)
+
+    def _on_adb_typed(self, typed) -> None:
+        """"adb …" typed at the device prompt: the device has no adb, so a card offers to run it on this PC (or the command
+        alone, for adb shell)."""
+        line = typed.typed.strip()
+        if typed.kind == "shell" and typed.command and typed.serial == getattr(self.handler, "serial", None):
+            fileutil.activity_toast(
+                self.window(), f"'{line}' is for this PC: this terminal is the device's shell",
+                detail=f"Type '{typed.command}' alone here", level="warning",
+                action_text="Run it here", action=lambda c=typed.command: self.run_in_terminal(c))
+            return
+        fileutil.activity_toast(
+            self.window(), f"'{line}' runs on this PC, not in the device's shell",
+            detail=f"Runs: {typed.runs()}", level="warning",
+            action_text="Run on this PC", action=lambda t=typed: self.run_typed_on_pc(t))
+
     def _root_from_files(self, what: str) -> None:
         """The Files view's shield: adb root, adb unroot, or Make files writable, as More → Root and mount has them."""
         if what == "writable":

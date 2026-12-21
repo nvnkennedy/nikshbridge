@@ -403,6 +403,8 @@ class AdbSession(Device, StripPage):
         page.log.connect(self.log)
         page.lost.connect(self._on_shell_lost)
         page.access_refused.connect(self._on_access_refused)
+        page.pc_command.connect(self.run_typed_on_pc)        # ("adb root" or "root" among the quick commands)
+        page.adb_typed.connect(self._on_adb_typed)           # ("adb …" typed at the device prompt)
         page.reconnect_asked = self._manual_reconnect
         page.term.save_base = lambda: labels.save_name(self.session or {})     # (a host's parts of the name: project_console_link_…)
         page.term.installEventFilter(self)
