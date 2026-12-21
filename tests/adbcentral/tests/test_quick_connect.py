@@ -113,6 +113,36 @@ def test_the_paired_bluetooth_devices_are_named(fake_adb):
     assert _handler([]).paired_bluetooth() == ["Car Kit", "AA:BB:CC:DD:EE:FF", "Watch 4"]
 
 
+def test_a_newer_androids_masked_addresses_and_class_are_read_too(fake_adb):
+    fake_adb.add("dumpsys bluetooth_manager", stdout=(
+        "Bonded devices:\n  XX:XX:XX:XX:12:34 [BR/EDR][ 0x240404 ] Buds\n"
+        "  XX:XX:XX:XX:AB:CD [  LE  ][ 0x0 ] Watch 4\n\n"))
+    assert _handler([]).paired_bluetooth() == ["Buds", "Watch 4"]
+
+
+def test_bluetooth_the_device_refuses_to_switch_on_is_said(fake_adb):
+    # (svc bluetooth enable, cmd bluetooth_manager enable; the adb path holds the test's name)
+    fake_adb.add(lambda argv: argv[-1] == "enable", stdout="Error: permission denied")
+    fake_adb.add("am start", stdout="Starting: Intent { act=android.settings.BLUETOOTH_SETTINGS }")
+    said = _handler([]).bluetooth_connect_page()
+    assert said.startswith("Bluetooth can't be switched on via adb on this device: its page is "
+                           "open, switch it on there")
+    assert "Bluetooth is on" not in said
+
+
+def test_a_password_a_device_echoes_back_quoted_is_masked_too(fake_adb, inputs):
+    import shlex
+
+    secret = "it's s3cret"  # (quoted, it is no longer itself: 'it'"'"'s s3cret')
+    fake_adb.add(lambda argv: argv[-1] == "sh",
+                 stdout=f"$ cmd wifi connect-network Office wpa2 {shlex.quote(secret)}\n"
+                        "Exception occurred while executing 'connect-network'")
+    with pytest.raises(ADBError) as caught:
+        _handler([]).connect_wifi("Office", secret, wait=1)
+    said = str(caught.value)
+    assert "s3cret" not in said and "***" in said
+
+
 def test_bluetooth_connect_switches_it_on_and_opens_its_page(fake_adb):
     fake_adb.add("dumpsys bluetooth_manager", stdout=DUMPSYS_BT)
     fake_adb.add("am start", stdout="Starting: Intent { act=android.settings.BLUETOOTH_SETTINGS }")
@@ -122,3 +152,17 @@ def test_bluetooth_connect_switches_it_on_and_opens_its_page(fake_adb):
     sent = [" ".join(call[1:]) for call in fake_adb.calls]
     assert [line for line in sent if "bluetooth" in line and "enable" in line]
     assert [line for line in sent if "android.settings.BLUETOOTH_SETTINGS" in line]
+
+
+def test_a_name_in_brackets_keeps_them(fake_adb):
+    fake_adb.add("dumpsys bluetooth_manager", stdout=(
+        "Bonded devices:\n  XX:XX:XX:XX:12:34 [BR/EDR][ 0x240404 ] [TV] Samsung 7 Series\n"
+        "  00:11:22:33:44:55 [ DUAL ] [Car] Kit\n\n"))
+    assert _handler([]).paired_bluetooth() == ["[TV] Samsung 7 Series", "[Car] Kit"]
+
+
+def test_a_device_of_unknown_type_is_named_without_its_question_marks(fake_adb):
+    fake_adb.add("dumpsys bluetooth_manager", stdout=(
+        "Bonded devices:\n  XX:XX:XX:XX:12:34 [ ???? ][ 0x0 ] Car Kit\n"
+        "  00:11:22:33:44:55 [ ??? ] Phone\n\n"))
+    assert _handler([]).paired_bluetooth() == ["Car Kit", "Phone"]

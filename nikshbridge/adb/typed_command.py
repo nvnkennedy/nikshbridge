@@ -23,6 +23,9 @@ PC_ONLY = frozenset((
 ))
 
 _ADB_PREFIX = re.compile(r"^\s*adb(?:\.exe)?(?:\s|$)", re.I)
+# "adb [-s SERIAL] shell REST": REST as typed
+_SHELL_REST = re.compile(r"^\s*adb(?:\.exe)?(?:\s+-s\s+\S+)*\s+shell(?:\s+(.*))?$",
+                         re.I | re.S)
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,22 @@ class Typed:
     @property
     def verb(self) -> str:
         return self.args[0] if self.kind == "adb" and self.args else ""
+
+
+def _shell_part(line: str, rest) -> str:
+    """The command after "adb [-s S] shell", as typed: its own quotes stay
+    ("setprop p 'a b'", a URL in quotes); a command wrapped whole in one
+    pair of quotes, as documents write it (adb shell "cmd wifi status"), is
+    unwrapped, as a shell on this PC would hand it to adb."""
+    found = _SHELL_REST.match(line)
+    if found is None:  # (a serial in quotes: the words, as adb joins them)
+        return " ".join(rest[1:])
+    command = (found.group(1) or "").strip()
+    if len(command) >= 2 and command[0] == command[-1] and command[0] in "\"'":
+        words = _words(command)
+        if words is not None and len(words) == 1:  # (one quoted word: the whole command)
+            command = words[0].strip()
+    return command
 
 
 def names_adb(text: str) -> bool:
@@ -80,10 +99,9 @@ def read(text: str, serial: str = "") -> Typed:
             return Typed("adb", target, args=(), note="say what adb is to do after adb",
                          typed=typed)
         if rest[0] == "shell":
-            # (adb joins the words after "shell" with spaces, as typed on this PC)
-            command = " ".join(rest[1:])
-            note = elsewhere or ("" if command else "adb shell alone opens a shell: say the "
-                                                    "command to run in it")
+            command = _shell_part(line, rest)
+            note = elsewhere if command else ("adb shell alone opens a shell: say the "
+                                              "command to run in it")
             return Typed("shell", target, command, note=note, typed=typed)
         return Typed("adb", target, args=tuple(rest), note=elsewhere, typed=typed)
     first = line.split(maxsplit=1)[0] if line else ""

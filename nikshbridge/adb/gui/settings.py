@@ -78,8 +78,10 @@ DEFAULTS = {
     "app_tile_choices": [],
     # The user's own tiles in Apps & web: [{"name", "app"} or {"name", "url"}]
     "own_shortcuts": [],
-    # Known Wi-Fi networks (their names; each password is in the OS vault)
+    # Known Wi-Fi networks (their names; each password is in the OS vault), and
+    # those of them kept as open networks (no password)
     "wifi_networks": [],
+    "wifi_open_networks": [],
 }
 
 # Lists of records ({...}) whose default is an empty list.

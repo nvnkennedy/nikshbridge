@@ -7,7 +7,7 @@ from . import settings
 # what the window remembers by itself, and the login for other PCs, which belongs to its dialog
 NOT_SETTINGS = ("recent_network_hosts", "recent_remote_hosts", "deploy_user", "deploy_remember",
                 # (remembered lists, kept by the device page: an app tile's choice per model, own shortcuts, known Wi-Fi networks)
-                "app_tile_choices", "own_shortcuts", "wifi_networks")
+                "app_tile_choices", "own_shortcuts", "wifi_networks", "wifi_open_networks")
 _PIN = "This copy runs even while a newer release is on the PC."
 HISTORY_MB = 1024
 LOG_FORMATS = ("threadtime", "time", "brief", "tag", "process", "long", "raw")

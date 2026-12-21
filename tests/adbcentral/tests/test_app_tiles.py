@@ -18,7 +18,7 @@ NO_ACTIVITY = ("Starting: Intent { act=android.intent.action.VIEW dat=https://..
 def _store_device(fake_adb, *, market=(), launchers=()):
     """Who answers market:// links, and the launchable apps."""
     fake_adb.add("@@M", stdout="\n".join(
-        [*(f"  {c}" for c in market), "@@M", *(f"  {c}" for c in launchers), "@@E"]))
+        [*(f"  {c}" for c in market), "@@M0", *(f"  {c}" for c in launchers), "@@E0"]))
 
 
 def _sent(fake_adb):
@@ -110,16 +110,41 @@ def _no_own_app_and_no_browser(fake_adb):
     fake_adb.add("am start", stdout=NO_ACTIVITY)
 
 
-@pytest.mark.parametrize("tile", ["spotify", "maps", "youtube", "browser"])
-def test_without_its_app_or_a_browser_the_user_is_asked(fake_adb, tile):
+@pytest.mark.parametrize("tile, why", [
+    ("spotify", "this device has no Spotify app and no browser"),
+    ("maps", "this device has no Maps app and no browser"),
+    ("youtube", "this device has no YouTube app and no browser"),
+    ("browser", "this device has no browser")])
+def test_without_its_app_or_a_browser_the_user_is_asked(fake_adb, tile, why):
     _no_own_app_and_no_browser(fake_adb)
-    assert isinstance(handler().open_shortcut(tile), NeedsChoice)
+    fake_adb.add("@@R", stdout="@@R\n@@E0")  # (the device says: no browser)
+    said = handler().open_shortcut(tile)
+    assert isinstance(said, NeedsChoice) and said == why
+
+
+def test_an_android_that_cannot_say_opens_the_link_as_before(fake_adb):
+    """No cmd package query-activities (before Android 7): the link decides."""
+    fake_adb.add("@@B", stdout="/system/bin/sh: cmd: not found\n@@B\n@@L\n@@E")
+    fake_adb.add("@@R", stdout="/system/bin/sh: cmd: not found\n@@R\n@@E127")
+    fake_adb.add("am start", stdout=OPENED)
+    assert handler().open_shortcut("spotify") is True
+    assert _started(fake_adb)[-1] == (
+        "shell am start -a android.intent.action.VIEW -d https://open.spotify.com")
+
+
+def test_an_android_that_cannot_say_still_finds_play_and_offers_its_packages(fake_adb):
+    fake_adb.add("@@M", stdout="sh: cmd: not found\n@@M127\nsh: cmd: not found\n@@E127")
+    fake_adb.add("pm list packages", stdout="package:com.android.vending\npackage:com.maker.a\n")
+    fake_adb.add("am start", stdout=OPENED)
+    assert handler().open_shortcut("app-store") == "→ com.android.vending"
+    fake_adb.add("query-activities", stdout="/system/bin/sh: cmd: not found", returncode=127)
+    assert handler().launchable_apps() == ["com.android.vending", "com.maker.a"]
 
 
 def _browsers(fake_adb, role="", links=(BROWSER,)):
     """The browser role's holder, and the apps that open any web link."""
     fake_adb.add("@@R", stdout="\n".join(
-        [role, "@@R", *(f"  {p}/.Main" for p in links), "@@E"]))
+        [role, "@@R", *(f"  {p}/.Main" for p in links), "@@E0"]))
 
 
 def test_spotify_opens_in_the_browser_when_it_is_not_installed(fake_adb):

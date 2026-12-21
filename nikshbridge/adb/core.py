@@ -2911,8 +2911,8 @@ class ADBHandler:
             except OSError as exc:
                 raise ADBError(f"adb executable not runnable: {exc}") from exc
             said = adbproc.decode(done.stdout + done.stderr).strip()
-            if password:
-                said = said.replace(str(password), "***")
+            if password:  # (a device that echoes its input shows it quoted)
+                said = said.replace(shlex.quote(str(password)), "***").replace(str(password), "***")
             if done.ended:
                 raise ADBTimeoutError(f"adb shell {shown} timed out after 30s")
             if done.returncode != 0 or any(m in said.lower() for m in self._WIFI_REFUSALS):
@@ -2957,8 +2957,9 @@ class ADBHandler:
                     continue
                 if not inside:
                     continue
-                row = re.match(r"^\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s*(?:\[[^\]]*\])?\s*(.*)$",
-                               line)
+                row = re.match(r"^\s+((?:[0-9A-Fa-fX]{2}:){5}[0-9A-Fa-fX]{2})\s*"
+                               r"(?:\[\s*(?:BR/EDR|LE|DUAL|\?+|0x[0-9A-Fa-f]+)\s*\]\s*)*(.*)$",
+                               line, re.I)
                 if row is None:
                     break
                 names.append(row.group(2).strip() or row.group(1))
@@ -2972,16 +2973,22 @@ class ADBHandler:
         user is to do, with the paired devices' names."""
 
         def _do():
-            self.set_bluetooth(True, safe=False)
+            switched = str(self.set_bluetooth(True, safe=False))
+            on = switched.startswith("ok")
             try:
                 paired = self.paired_bluetooth(safe=False)
             except ADBError:
                 paired = []
             res = self._logged_run("open the Bluetooth page", self._shell_args(
                 "am", "start", "-a", "android.settings.BLUETOOTH_SETTINGS"), timeout=15)
-            if self._output_failed(res):
-                return "Bluetooth is on, but its page can't be opened on this device"
             known = f" (paired: {', '.join(paired)})" if paired else " (nothing paired yet)"
+            if self._output_failed(res):
+                return ("Bluetooth is on, but its page can't be opened on this device" if on
+                        else "Bluetooth can't be switched on via adb here, and its page can't "
+                             "be opened on this device")
+            if not on:
+                return ("Bluetooth can't be switched on via adb on this device: its page is "
+                        f"open, switch it on there, then tap a device to connect{known}")
             return f"Bluetooth is on: tap a device on its page to connect{known}"
 
         return self._guard("bluetooth_connect_page", _do, safe=safe)
@@ -3103,8 +3110,8 @@ class ADBHandler:
             if self._open_tether_settings():
                 return (
                     "the hotspot can't be switched via adb on this device "
-                    "(the shell user is permission-denied) - opened the "
-                    "Hotspot/Tethering settings so you can toggle it there"
+                    "(refused or not supported) - opened the "
+                    "Hotspot/Tethering settings so you can switch it there"
                 )
             return "hotspot can't be controlled via adb on this device"
 
@@ -3458,8 +3465,9 @@ class ADBHandler:
 
         return self._guard("open_shortcut", _do, safe=safe)
 
-    # The app tiles' sites: the hint of _URL_APPS for each
+    # The app tiles' sites: the hint of _URL_APPS for each, and their names
     _TILE_HINTS = {"youtube": "youtube", "spotify": "spotify", "maps": "maps.google"}
+    _TILE_NAMES = {"youtube": "YouTube", "spotify": "Spotify", "maps": "Maps"}
 
     def _open_tile_link(self, key: str):
         """YouTube, Spotify, Maps: their own app, else their web app, else
@@ -3481,22 +3489,39 @@ class ADBHandler:
                 if key == "youtube":  # (its media keys: YouTube's own keys, see mediakeys)
                     self._youtube_pages = frozenset({browser})
                 return True
-        what = "a browser" if key == "browser" else f"{key.capitalize()} or a browser"
-        return NeedsChoice(f"this device has no {what}")
+        if browser is None:  # (an Android that can't say: the link decides, as before)
+            res = self._logged_run(
+                f"open {target}",
+                self._shell_args("am", "start", "-a", "android.intent.action.VIEW", "-d", target),
+                timeout=20)
+            if not self._output_failed(res):
+                return True
+        if key == "browser":
+            return NeedsChoice("this device has no browser")
+        return NeedsChoice(f"this device has no {self._TILE_NAMES[key]} app and no browser")
 
     def browser_package(self, *, safe: Optional[bool] = None):
         """The device's browser (see :meth:`_browser`); "" when it has none."""
-        return self._guard("browser_package", self._browser, safe=safe)
+        return self._guard("browser_package", lambda: self._browser() or "", safe=safe)
 
-    def _browser(self) -> str:
+    @staticmethod
+    def _ran(said: str, mark: str) -> bool:
+        """Whether the command before ``echo MARK$?`` in a script ran: it
+        exited 0 (an Android without ``cmd package query-activities`` says
+        so by its status; the echo after it always runs)."""
+        found = re.search(re.escape(mark) + r"(\d+)", said)
+        return found is not None and found.group(1) == "0"
+
+    def _browser(self):
         """The device's browser: the holder of the browser role when it opens
-        web links, else the first app that opens any web link; "" for none."""
+        web links, else the first app that opens any web link; "" for none,
+        None when the device can't say (no ``cmd package query-activities``)."""
         script = ("cmd role get-role-holders android.app.role.BROWSER; echo @@R; "
                   "cmd package query-activities --brief -a android.intent.action.VIEW "
-                  "-d https://example.com/; echo @@E")
+                  "-d https://example.com/; echo @@E$?")
         said = self._run(["shell", script], timeout=20, check=False).stdout or ""
-        if "@@E" not in said:
-            return ""
+        if not self._ran(said, "@@E"):
+            return None
         role_text, _r, links_text = said.partition("@@R")
         links = list(dict.fromkeys(p for p, _a in self._COMPONENT_RE.findall(links_text)))
         role = [word for word in role_text.split() if word in links]
@@ -3550,12 +3575,13 @@ class ADBHandler:
         """Play, else an app that answers market:// links, else an app whose
         package says it is a store; a NeedsChoice when the device has none."""
         script = ("cmd package query-activities --brief -a android.intent.action.VIEW "
-                  "-d 'market://details?id=com.android.vending'; echo @@M; "
+                  "-d 'market://details?id=com.android.vending'; echo @@M$?; "
                   "cmd package query-activities --brief -a android.intent.action.MAIN "
-                  "-c android.intent.category.LAUNCHER; echo @@E")
+                  "-c android.intent.category.LAUNCHER; echo @@E$?")
         said = self._run(["shell", script], timeout=20, check=False).stdout or ""
-        if "@@E" in said:
+        if self._ran(said, "@@M") and self._ran(said, "@@E"):
             market_text, _m, launch_text = said.partition("@@M")
+            launch_text = launch_text.partition("\n")[2]  # (after the status)
             market = [f"{p}/{a}" for p, a in self._COMPONENT_RE.findall(market_text)]
             launchers = [f"{p}/{a}" for p, a in self._COMPONENT_RE.findall(launch_text)]
         else:  # (an Android without that command: Play alone can be told)
@@ -3598,6 +3624,10 @@ class ADBHandler:
                 "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"),
                 timeout=20, check=False)
             found = {f"{p}/{a}" for p, a in self._COMPONENT_RE.findall(res.stdout or "")}
+            if not found and self._output_failed(res):
+                # (an Android without that command: its packages, each started by
+                # its launcher activity, see _launch_package)
+                return sorted(self.list_packages(safe=False))
             return sorted(found)
 
         return self._guard("launchable_apps", _do, safe=safe)

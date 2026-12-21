@@ -280,3 +280,82 @@ def test_a_known_wifi_network_is_kept_in_the_vault_and_joined_with_one_click(
     finally:
         panel.close_panel()
         panel.deleteLater()
+
+
+def test_an_own_shortcut_shows_in_every_open_panel(qapp, settings_file, monkeypatch):
+    monkeypatch.setattr(app_tiles, "edit_shortcut",
+                        lambda parent, shortcut=None, apps=(): {"name": "Radio",
+                                                                "app": "com.maker.radio"})
+    first, _logs = _panel(_Car())
+    second, second_logs = _panel(_Car())
+    try:
+        first.btn_add_shortcut.click()
+        assert "Radio" in _tile_names(second)
+        second._remove_shortcut({"name": "Radio", "app": "com.maker.radio"})
+        assert "Radio" not in _tile_names(first) and app_tiles.own_shortcuts() == []
+    finally:
+        for panel in (first, second):
+            panel.close_panel()
+            panel.deleteLater()
+
+
+def test_a_vault_that_cannot_be_read_never_joins_as_an_open_network(
+        qapp, settings_file, monkeypatch):
+    import sys
+    import types
+
+    def broken(*_args):
+        raise OSError("the vault is locked")
+
+    monkeypatch.setitem(sys.modules, "keyring", types.SimpleNamespace(
+        get_password=broken, set_password=broken, delete_password=broken))
+    settings_mod.set("wifi_networks", ["Office"])
+    joined = []
+    device = _Car()
+    device.connect_wifi = lambda ssid, secret="", safe=None: joined.append((ssid, secret))
+    panel, logs = _panel(device)
+    try:
+        panel._connect_wifi("Office")
+        assert joined == []
+        assert logs[-1] == ("[ERROR] Wi-Fi connect Office: the password of Office can't be read "
+                            "from Windows Credential Manager (OSError)")
+    finally:
+        panel.close_panel()
+        panel.deleteLater()
+
+
+def test_an_open_network_kept_without_a_vault_still_joins(qapp, settings_file, monkeypatch):
+    import sys
+
+    from adbcentral.gui import wifi_networks
+
+    monkeypatch.setitem(sys.modules, "keyring", None)  # (no keyring: import fails)
+    wifi_networks.add("Guest")
+    assert wifi_networks.known() == ["Guest"] and wifi_networks.password("Guest") == ""
+
+
+def test_a_wpa2_network_is_never_joined_as_open_when_its_password_is_gone(
+        qapp, settings_file, monkeypatch):
+    import sys
+    import types
+
+    from adbcentral.gui import wifi_networks
+
+    vault = {}
+    monkeypatch.setitem(sys.modules, "keyring", types.SimpleNamespace(
+        get_password=lambda service, user: vault.get((service, user)),
+        set_password=lambda service, user, secret: vault.__setitem__((service, user), secret),
+        delete_password=lambda service, user: vault.pop((service, user))))
+    wifi_networks.add("Office", "s3cret pass")
+    wifi_networks.add("Guest")
+    assert wifi_networks.password("Office") == "s3cret pass"
+    assert wifi_networks.password("Guest") == ""
+    vault.clear()  # (taken out of Credential Manager by hand)
+    with pytest.raises(RuntimeError, match="no password of Office is kept"):
+        wifi_networks.password("Office")
+    monkeypatch.setitem(sys.modules, "keyring", None)  # (keyring gone)
+    with pytest.raises(RuntimeError, match="can't be read"):
+        wifi_networks.password("Office")
+    assert wifi_networks.password("Guest") == ""
+    wifi_networks.forget("Guest")
+    assert wifi_networks.known() == ["Office"]

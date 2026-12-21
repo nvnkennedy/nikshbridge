@@ -91,8 +91,8 @@ class _Tab:
     def _op(self, label, fn):
         self.ops.append(label)
 
-    def reboot(self):
-        self.reboots.append(True)
+    def reboot(self, mode=None):
+        self.reboots.append(mode or True)
 
     def _run_action(self, label, fn, on_ok, **kw):
         self.runs.append(label)
@@ -111,7 +111,7 @@ def test_the_device_tab_runs_adb_root_its_own_way_and_others_by_adb(app):
     assert tab.roots == ["root", "root"] and tab.ops == ["adb remount"] and tab.reboots == [True]
     assert tab.runs == ["adb -s FAKE123 devices"]
     assert "[OK] adb -s FAKE123 devices: List of devices attached\nFAKE123\tdevice" in tab.logs
-    assert tab.logs[-1] == "[WARNING] adb logcat: adb logcat runs on until stopped: the Logcat page shows it"
+    assert tab.logs[-1] == "[WARNING] adb logcat: adb logcat's output is the Logcat page's (its history choices dump the buffer too)"
 
 
 def test_adb_typed_in_the_terminal_offers_to_run_it_on_the_pc(app, monkeypatch):
@@ -168,3 +168,45 @@ def test_run_on_all_devices_runs_adb_commands_as_adb(app, monkeypatch):
         assert len(lines) == 2 and all(line.startswith("[OK]") for line in lines), lines
     assert sorted(shells) == [("A", "getprop x"), ("B", "getprop x")]
     assert sorted(adbs) == [("A", ("root",)), ("B", ("root",))]
+
+
+# ---- ADB Central's second read (93f73d8, bba7ccc), the same here ----
+def test_a_typed_reboot_is_asked_about_with_its_mode(app):
+    from nikshbridge.adb.gui.device import Device
+    tab = _Tab()
+    tab._NOT_HERE, tab._REBOOT_MODES = Device._NOT_HERE, Device._REBOOT_MODES
+    for text in ("adb reboot", "adb reboot bootloader", "adb reboot recovery", "adb reboot-bootloader", "adb reboot fastboot"):
+        Device.run_typed_on_pc(tab, read(text, "FAKE123"))
+    assert tab.reboots == [True, "bootloader", "recovery", "bootloader", "fastboot"] and tab.runs == []
+
+
+def test_adb_shell_alone_and_any_adb_logcat_run_nothing(app):
+    from nikshbridge.adb.gui.device import Device
+    tab = _Tab()
+    tab._NOT_HERE, tab._REBOOT_MODES = Device._NOT_HERE, Device._REBOOT_MODES
+    Device.run_typed_on_pc(tab, read("adb shell", "FAKE123"))
+    assert tab.runs == [] and tab.logs[-1].startswith("[WARNING] adb shell: adb shell alone opens a shell")
+    for text in ("adb logcat", "adb logcat -d", "adb logcat -t 200"):
+        Device.run_typed_on_pc(tab, read(text, "FAKE123"))
+    assert tab.runs == [] and all("the Logcat page" in line for line in tab.logs[-3:])
+
+
+def test_adb_shell_alone_typed_in_the_terminal_says_it_is_the_shell_already(app, monkeypatch):
+    from nikshbridge.adb.gui import fileutil
+    from nikshbridge.adb.gui.device import Device
+    toasts = []
+    monkeypatch.setattr(fileutil, "activity_toast", lambda parent, message, **kwargs: toasts.append((message, kwargs)))
+    Device._on_adb_typed(_Tab(), read("adb shell", "FAKE123"))
+    assert toasts[-1][0] == "'adb shell' is for this PC: this terminal is the device's shell already"
+    assert "action" not in toasts[-1][1]
+
+
+def test_a_reboot_to_fastboot_is_warned_about_as_to_the_bootloader(app, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from nikshbridge.adb.gui.device import Device
+    warned, asked = [], []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[1]) or QMessageBox.No)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1]) or QMessageBox.No)
+    tab = types.SimpleNamespace(handler=object(), _reboot_in_progress=False, _automotive=True)
+    Device.reboot(tab, "fastboot")
+    assert warned == ["Reboot to fastboot — risky"] and asked == []

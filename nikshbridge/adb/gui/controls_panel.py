@@ -18,6 +18,8 @@ and sizes the panel to fit instead of stretching it.
 
 from __future__ import annotations
 
+import weakref
+
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea,
@@ -29,6 +31,8 @@ from . import app_tiles, theme
 from .device_commands import DeviceCommandDispatcher
 from .icons import icon
 from .qtutil import elided
+
+_PANELS = weakref.WeakSet()  # every open panel: the own shortcuts show in each
 
 _NAV_H = 44            # Back / Home / Recents bar
 _TILE_H = 60           # quick-setting tiles and icon-over-label tiles
@@ -282,6 +286,7 @@ class ControlsPanel(QWidget):
         self._ready = False          # guard: resizeEvent fires during construction
         self.quick_tiles = {}
         self.app_tiles = {}  # tile key -> button (Browser, YouTube, …, App store)
+        _PANELS.add(self)
         self._model = None  # the device's model: what was chosen for a tile is kept per model
         # Button geometry (#ctlNav, #ctlTile, …) and the section-title padding
         # are rules in theme.stylesheet(); a panel-wide stylesheet here made
@@ -814,11 +819,16 @@ class ControlsPanel(QWidget):
     def _connect_wifi(self, name):
         from . import wifi_networks
 
-        # (the password is read on the worker, from the vault, and goes to the
-        # device on adb's input: never into a log line)
-        self._run(f"Wi-Fi connect {name}",
-                  lambda h: h.connect_wifi(name, wifi_networks.password(name), safe=True),
-                  slow=True)
+        def connect(h):
+            # (the password is read on the worker, from the vault, and goes to
+            # the device on adb's input: never into a log line)
+            try:
+                secret = wifi_networks.password(name)
+            except RuntimeError as exc:  # (a WPA2 network never joins as an open one)
+                return OperationResult(False, "connect_wifi", error=exc)
+            return h.connect_wifi(name, secret, safe=True)
+
+        self._run(f"Wi-Fi connect {name}", connect, slow=True)
 
     def _add_wifi(self):
         from . import wifi_networks
@@ -1057,6 +1067,16 @@ class ControlsPanel(QWidget):
         menu.addAction("Remove", lambda: self._remove_shortcut(row))
         return menu
 
+    @staticmethod
+    def _shortcuts_changed() -> None:
+        """The own shortcuts changed: every open panel shows them anew (a
+        device tab's panel kept a list another one had changed)."""
+        for panel in list(_PANELS):
+            try:
+                panel._rebuild_app_grid()
+            except RuntimeError:  # (its widgets are gone)
+                _PANELS.discard(panel)
+
     def _with_apps(self, then):
         """Call *then(apps)* with the device's launchable apps ([] without a device)."""
         if self.handler is None:
@@ -1073,7 +1093,7 @@ class ControlsPanel(QWidget):
             if made:
                 app_tiles.save_own_shortcuts(app_tiles.own_shortcuts() + [made])
                 self.log.emit(f"[OK] Shortcut {made['name']} added")
-                self._rebuild_app_grid()
+                self._shortcuts_changed()
 
         self._with_apps(ask)
 
@@ -1081,17 +1101,21 @@ class ControlsPanel(QWidget):
         def ask(apps):
             made = app_tiles.edit_shortcut(self.window(), row, apps)
             if made:
-                rows = [made if old == row else old for old in app_tiles.own_shortcuts()]
+                rows = app_tiles.own_shortcuts()
+                if row in rows:
+                    rows[rows.index(row)] = made
+                else:  # (changed or removed meanwhile in another tab: kept as a new one)
+                    rows.append(made)
                 app_tiles.save_own_shortcuts(rows)
                 self.log.emit(f"[OK] Shortcut {made['name']} changed")
-                self._rebuild_app_grid()
+                self._shortcuts_changed()
 
         self._with_apps(ask)
 
     def _remove_shortcut(self, row):
         app_tiles.save_own_shortcuts([old for old in app_tiles.own_shortcuts() if old != row])
         self.log.emit(f"[OK] Shortcut {row['name']} removed")
-        self._rebuild_app_grid()
+        self._shortcuts_changed()
 
     def _open_url(self):
         u = self.url.text().strip()

@@ -1,8 +1,10 @@
 """The Wi-Fi networks a device can be connected to with one click.
 
-Their names are kept in settings.json (``wifi_networks``); each password is
-in the OS vault (Windows Credential Manager, through keyring), as
-"NikShBridge/Wi-Fi/<name>", never in a file.  :class:`NetworkDialog` adds
+Their names are kept in settings.json (``wifi_networks``; an open one, kept
+without a password, in ``wifi_open_networks`` too); each password is in the
+OS vault (Windows Credential Manager, through keyring), as
+"NikShBridge/Wi-Fi/<name>", never in a file.  A network kept with a password
+is never joined as an open one: a password the vault can't give is an error.  :class:`NetworkDialog` adds
 one; the Device controls' Wi-Fi tile lists them under Connect.
 """
 
@@ -24,15 +26,27 @@ def known() -> list:
     return [str(name) for name in settings_mod.get("wifi_networks", []) or [] if str(name).strip()]
 
 
+def _open_ones() -> list:
+    return [str(name) for name in settings_mod.get("wifi_open_networks", []) or []]
+
+
 def password(ssid: str) -> str:
-    """The network's password from the vault ("" for an open network, or
-    when the vault can't be read)."""
+    """The network's password from the vault, "" for a network kept as open.
+    Raises RuntimeError when the vault can't give it: a WPA2 network is never
+    joined as an open one."""
+    if ssid in _open_ones():
+        return ""
     try:
         import keyring
 
-        return keyring.get_password(_vault_name(ssid), ssid) or ""
-    except Exception:
-        return ""
+        secret = keyring.get_password(_vault_name(ssid), ssid)
+    except Exception as exc:  # (ImportError too: no keyring here)
+        raise RuntimeError(f"the password of {ssid} can't be read from Windows Credential "
+                           f"Manager ({type(exc).__name__})") from None
+    if not secret:
+        raise RuntimeError(f"no password of {ssid} is kept in Windows Credential Manager: "
+                           "add the network again")
+    return secret
 
 
 def add(ssid: str, secret: str = "") -> None:
@@ -54,7 +68,8 @@ def add(ssid: str, secret: str = "") -> None:
         if secret:
             raise RuntimeError("the password can't be kept: keyring is not installed") from None
     names = [name for name in known() if name != ssid] + [ssid]
-    settings_mod.set("wifi_networks", names)
+    opened = [name for name in _open_ones() if name != ssid] + ([] if secret else [ssid])
+    settings_mod.update({"wifi_networks": names, "wifi_open_networks": opened})
 
 
 def forget(ssid: str) -> None:
@@ -65,7 +80,8 @@ def forget(ssid: str) -> None:
         keyring.delete_password(_vault_name(ssid), ssid)
     except Exception:
         pass
-    settings_mod.set("wifi_networks", [name for name in known() if name != ssid])
+    settings_mod.update({"wifi_networks": [name for name in known() if name != ssid],
+                         "wifi_open_networks": [name for name in _open_ones() if name != ssid]})
 
 
 class NetworkDialog(QDialog):

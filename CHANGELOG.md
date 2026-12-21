@@ -34,7 +34,8 @@
   apps, or a package or package/activity) or a web address, on every device.
 - Quick settings: Wi-Fi's Connect joins a known network with one click (Add a network… keeps its name in the settings and its
   password in the Windows Credential Manager, "NikShBridge/Wi-Fi/<name>"; the password reaches the device on adb's input,
-  never on a command line or in the log). Bluetooth's Connect switches it on and opens its page, the paired devices named. The
+  never on a command line or in the log; a network kept with a password is never joined as an open one when the Credential
+  Manager can't give it). Bluetooth's Connect switches it on and opens its page, the paired devices named. The
   hotspot is the device's own, as set up on it: a made-up network with its password on the command line is gone.
 - adb root, unroot and remount over Wi-Fi: adb printed "restarting adbd as root", then timed out waiting for the device (a
   device on the network does not come back by itself) and exited 1, and NikShBridge said "[ERROR] adb root" while adbd ran as
@@ -42,7 +43,8 @@
   at most), and a build that refuses root is an error still.
 - A device command may be typed as "adb root" or "root", "adb devices" or "devices", "adb shell cmd wifi status" or "cmd wifi
   status", in the quick commands, Run on all devices and at the device prompt: "adb shell X" runs X, an adb command runs as
-  adb -s SERIAL … on this PC (adb root / unroot / remount / reboot the device page's own ways), never "adb shell devices"; a
+  adb -s SERIAL … on this PC (adb root / unroot / remount / reboot the device page's own ways: "adb reboot bootloader",
+  "recovery", "fastboot" are asked about and the risky ones warned about), never "adb shell devices"; a
   typed -s names the device. The quick commands' editor and Run on all devices say what runs ("Runs: adb -s SERIAL shell …");
   "adb root" typed at the device prompt still goes to the device, and a card offers to run it on this PC. What is kept stays
   as typed.
