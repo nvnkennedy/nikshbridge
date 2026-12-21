@@ -2954,6 +2954,17 @@ class ADBHandler:
         "mute": 164,  # KEYCODE_VOLUME_MUTE
     }
 
+    def _is_car(self) -> bool:
+        """Whether the device is Android Automotive, asked once (a failed question is asked again next time)."""
+        known = getattr(self, "_car_known", None)
+        if known is None:
+            try:
+                known = bool(self.is_automotive(safe=False))
+            except Exception:
+                return False
+            self._car_known = known
+        return known
+
     def media(self, action: str, *, safe: Optional[bool] = None):
         """Control what plays.  *action*: play-pause | play | pause | next |
         previous | stop | fast-forward | rewind | mute.
@@ -2972,7 +2983,7 @@ class ADBHandler:
                     return not self._output_failed(res, extra=("can't find service",))
 
                 took = mediakeys.press(ask, run, action,
-                                       youtube=getattr(self, "_youtube_pages", ()))
+                                       youtube=getattr(self, "_youtube_pages", ()), car=self._is_car())
                 self._emit(logging.DEBUG, f"  -> media {action}: {took}")
                 if took == "not known":
                     return True
