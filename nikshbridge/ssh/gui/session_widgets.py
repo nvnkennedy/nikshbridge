@@ -1835,6 +1835,16 @@ class SerialSessionWidget(StripPage):
         self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
         dev = self.session.get("device", "the port")
         low = (msg or "").lower()
+        # a port that is not there (unplugged, a board that is off, a new COM number): the engine says so in its own words, and
+        # pyserial's "could not open port" in them made it "in use by another program" (the user, 21.12.)
+        from ..engine import serial_handler
+        missing = "no such port" in low or any(phrase in low for phrase in serial_handler._MISSING_TEXT)
+        if missing and not self.via_ssh:
+            self.term.notice(f"\r\n\x1b[31m[{dev} is not there: unplugged, or another name?]\x1b[0m\r\n".encode())
+            self.status.setText(f"{dev} is not there")
+            self.log.emit(f"[ERROR] serial: {dev} is not there (unplugged, or another name?): {msg}")
+            self.failed.emit(f"{self.session.get('name')}: {dev} is not there (unplugged, or another name?)")
+            return
         busy = any(k in low for k in ("access is denied", "permission", "in use",
                                       "denied", "being used", "cannot open",
                                       "could not open"))
