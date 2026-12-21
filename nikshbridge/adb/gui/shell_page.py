@@ -258,11 +258,11 @@ class ShellPage(QWidget):
         for button in (clear, copy, copy_all, paste, save):
             row.addWidget(button)
         row.addWidget(row_separator())
-        # (it shows what the terminal does: scrolling back turns it off, scrolling to the end or typing on again)
-        self.btn_follow = row_button("Follow output", "arrow-down", "blue",
-                                     "Stay at the latest output as it comes. Off: the view stays where it is, to read back while it runs")
-        self.btn_follow.setCheckable(True)
-        row.addWidget(self.btn_follow)
+        # "↓ Latest" (a bench test, 21.12.: "Logs shud always go to latest or have latest button enabled or disabled"): the view
+        # follows at its end; scrolled up it stays, and this says so and brings it back. One control: "Follow output" before.
+        from ...gui.follow_latest import TerminalLatest
+        self.btn_latest = TerminalLatest()
+        row.addWidget(self.btn_latest)
         self.size_label = QLabel()
         self.size_label.setObjectName("mutedHint")
         self.size_label.setToolTip("The terminals' text size (Ctrl+0: the usual one)")
@@ -296,9 +296,7 @@ class ShellPage(QWidget):
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.prompt = _PROMPT
         self.term.enter_copies = True
-        self.btn_follow.setChecked(self.term._following)
-        self.term.following_changed.connect(self.btn_follow.setChecked)
-        self.btn_follow.clicked.connect(lambda on: (self.term.follow_output(on), self.term.setFocus()))
+        self.btn_latest.set_view(self.term)
         keeps = settings_mod.get("history_limit_mb")
         if isinstance(keeps, int) and not isinstance(keeps, bool):
             self.term.keeps = keeps * 1024 * 1024 or 1 << 50

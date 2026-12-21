@@ -76,6 +76,9 @@ class LogPanel(QGroupBox):
         save.clicked.connect(self._save)
         docs = QPushButton("Help / Docs"); docs.setProperty("role", "ghost")
         docs.clicked.connect(lambda: webbrowser.open(DOCS_URL))
+        from .follow_latest import LatestButton
+        self.latest = LatestButton(self.view)        # (the newest line, and whether the log follows it)
+        row.addWidget(self.latest)
         row.addWidget(clear); row.addWidget(save); row.addWidget(docs)
 
         lay.addWidget(self.view, 1)

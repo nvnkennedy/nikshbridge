@@ -261,3 +261,5 @@ test_device_file_commands.py::test_changes_that_work_are_done_and_return_what_th
 test_admin_shell.py::test_the_button_asks_once_and_says_what_came_of_it           ADB Central's own local terminal
 test_admin_shell.py::test_a_terminal_that_is_administrator_already_says_so        ADB Central's own local terminal
 test_admin_shell.py::test_the_button_keeps_its_word_and_costs_the_window_no_width   ADB Central's own local terminal; the Console costs the window no width either
+test_follow_latest.py::test_the_app_log_follows_and_says_when_it_does_not  ADB Central's own log panel (adb/gui/log_panel.LogPanel is not NikShBridge's window log): NikShBridge's log, Logs tab and device terminal have their Latest tested in tests/app/test_latest_views.py
+test_follow_latest.py::test_the_terminal_has_latest_instead_of_follow_output  ADB Central's terminal widget (_AndroidShellWidget is not NikShBridge's device terminal, ShellPage on gui/vt100): tested in tests/app/test_latest_views.py

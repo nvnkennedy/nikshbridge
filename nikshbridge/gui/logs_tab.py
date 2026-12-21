@@ -353,6 +353,9 @@ class LogsTab(QWidget):
 
         self.view = _LogView()
         self.view.setMaximumBlockCount(_VIEW_LINES)
+        from .follow_latest import LatestButton
+        self.latest = LatestButton(self.view)        # (the newest line, and whether the view follows it)
+        row.addWidget(self.latest)
         self._highlighter = _LevelHighlighter(self.view.document())
 
         # find-in-log (Ctrl+F): Enter / F3 = next, Shift+Enter / Shift+F3 = previous

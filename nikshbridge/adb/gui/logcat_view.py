@@ -1390,6 +1390,10 @@ class LogcatPanel(QWidget):
         self.btn_pause.setProperty("role", "ghost")
         self.btn_pause.setIcon(icon("pause", "amber"))
         self.btn_pause.clicked.connect(self._toggle_pause)
+        from .follow_latest import LatestButton
+
+        # beside Pause, which stops showing new lines; Latest only moves the view
+        self.btn_latest = LatestButton(None)
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.setProperty("role", "ghost")
         self.btn_clear.setIcon(icon("eraser", "amber"))
@@ -1403,6 +1407,7 @@ class LogcatPanel(QWidget):
         # primary (left)
         ctrl.addWidget(self.btn_start)
         ctrl.addWidget(self.btn_pause)
+        ctrl.addWidget(self.btn_latest)
         ctrl.addSpacing(8)
         # filters (middle) — the regex filter takes the spare width
         for w in (self.level, self.hist, self.clear_first, self.tag, self.app):
@@ -1441,6 +1446,7 @@ class LogcatPanel(QWidget):
         self.view.setContextMenuPolicy(Qt.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._menu)
         body.addWidget(self.view, 1)
+        self.btn_latest.set_view(self.view)
         # Empty state: a centred hint over the (terminal-coloured) view until
         # the first log line arrives; Clear brings it back.
         self._empty_hint = _EmptyLogHint(self.view.viewport())

@@ -326,7 +326,8 @@ class Vt100Terminal(QWidget):
     Emits ``resized(cols, rows)`` so the caller can resize the remote PTY."""
 
     resized = Signal(int, int)
-    following_changed = Signal(bool)    # the view stays at the latest output, or not any more (a row's Follow output shows it)
+    following_changed = Signal(bool)    # the view stays at the latest output, or not any more (a row's Latest shows it)
+    lines_scrolled = Signal(int)        # lines went into the scrollback while the view was scrolled up (Latest counts them)
     _saved = Signal(str, str)           # path, error ("" = ok); from the save worker
     _copied = Signal(str, str, str)     # text, error ("" = ok), "all"/"tail"; Copy all
 
@@ -751,6 +752,7 @@ class Vt100Terminal(QWidget):
         if not self._following and pushed > self._prev_pushed:
             self._view_offset = min(len(history.top),
                                     self._view_offset + (pushed - self._prev_pushed))
+            self.lines_scrolled.emit(pushed - self._prev_pushed)
         scrolled = pushed != self._prev_pushed
         self._prev_pushed = pushed
         self._update_scrollbar()
