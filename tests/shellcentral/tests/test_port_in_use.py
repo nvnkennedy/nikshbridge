@@ -109,7 +109,7 @@ def test_close_asks_that_program_to_close_and_connects(qapp, monkeypatch):
     monkeypatch.setattr(port_holder, "ask_to_close", lambda pid: closed.append(pid) or 1)
     monkeypatch.setattr(port_holder, "is_running", lambda pid: False)
     monkeypatch.setattr(sw, "_ask_port_in_use",
-                        lambda parent, dev, found: asked.append((dev, found)) or "close")
+                        lambda parent, dev, found, why=None: asked.append((dev, found)) or "close")
     widget = sw.SerialSessionWidget({"name": "VCPU", "type": "serial", "device": "COM13",
                                      "baud": 115200, "via_ssh": False}, "", "")
     monkeypatch.setattr(widget, "_retry_open", lambda: opened.append(1))
@@ -129,7 +129,7 @@ def test_try_again_and_cancel(qapp, monkeypatch):
     answers, failed = ["retry", "cancel"], []
     monkeypatch.setattr(sw, "_SerialConnectThread", _refused())
     monkeypatch.setattr(port_holder, "find_holder", lambda port: None)
-    monkeypatch.setattr(sw, "_ask_port_in_use", lambda parent, dev, found: answers.pop(0))
+    monkeypatch.setattr(sw, "_ask_port_in_use", lambda parent, dev, found, why=None: answers.pop(0))
     widget = sw.SerialSessionWidget({"name": "VCPU", "type": "serial", "device": "COM13",
                                      "baud": 115200, "via_ssh": False}, "", "")
     widget.failed.connect(failed.append)

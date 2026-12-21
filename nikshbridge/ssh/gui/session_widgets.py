@@ -1343,19 +1343,29 @@ class SshSessionWidget(StripPage):
 
 
 _CLOSE_WAIT_S = 10.0         # s a program asked to close has before the port is tried
+_END_LINE = "End {name} ends that one program at once (PID {pid}), as Task Manager does: what it has open there is lost."
 
 
-def _port_in_use_box(parent, dev, holder):
+def _port_in_use_box(parent, dev, holder, why=None):
     """The question when *dev* is in use: by *holder* (port_holder.Holder), or by
     a program Windows does not name. (box, Close-and-connect or None, Try again,
-    Cancel); Cancel is the default."""
+    Cancel); Cancel is the default. *why*: (headline, what to do) when asking the
+    holder to close did not work: then End {name} (PID n) in Close's place."""
     from PySide6.QtWidgets import QMessageBox
     box = QMessageBox(parent)
     box.setIcon(QMessageBox.Warning)
     box.setWindowTitle("Serial port in use")
     box.setTextFormat(Qt.PlainText)
     close = None
-    if holder is not None:
+    if holder is not None and why:
+        headline, info = why
+        box.setText(headline)
+        if holder.created:                       # (without its start, the number cannot be told to be still that program)
+            box.setInformativeText(f"{info}\n\n" + _END_LINE.format(name=holder.name, pid=holder.pid))
+            close = box.addButton(f"End {holder.name} (PID {holder.pid})", QMessageBox.DestructiveRole)
+        else:
+            box.setInformativeText(info)
+    elif holder is not None:
         box.setText(f"{dev} is in use by {holder.name}")
         when = f" · started {holder.started} by you" if holder.started else " · yours"
         box.setInformativeText(
@@ -1373,14 +1383,14 @@ def _port_in_use_box(parent, dev, holder):
     return box, close, retry, cancel
 
 
-def _ask_port_in_use(parent, dev, holder) -> str:
-    """"close", "retry" or "cancel"."""
-    box, close, retry, _cancel = _port_in_use_box(parent, dev, holder)
+def _ask_port_in_use(parent, dev, holder, why=None) -> str:
+    """"close" ("end" when *why* is given), "retry" or "cancel"."""
+    box, close, retry, _cancel = _port_in_use_box(parent, dev, holder, why=why)
     box.exec()
     clicked = box.clickedButton()
     box.deleteLater()
     if close is not None and clicked is close:
-        return "close"
+        return "end" if why else "close"
     return "retry" if clicked is retry else "cancel"
 
 
@@ -1834,11 +1844,16 @@ class SerialSessionWidget(StripPage):
         self.log.emit(f"[ERROR] serial: {msg}")
         self.failed.emit(f"{self.session.get('name')}: {msg}")
 
-    def _port_in_use(self, dev, holder):
-        """Asked what to do about *dev* in use by *holder* (None: not known)."""
+    def _port_in_use(self, dev, holder, why=None):
+        """Asked what to do about *dev* in use by *holder* (None: not known). *why*: (headline, what to do) when asking it to
+        close did not work; kept for that program (its number and start), so Try again asks the same."""
         if self._closed:
             return
-        choice = _ask_port_in_use(self, dev, holder)
+        # (asked to close before and it did not: the reason, and End in Close's place - a bench test, 21.12.: MoTTY inside
+        #  MobaXterm has no window of its own, so nothing was asked, and the port was tried again and again with no reason)
+        if why is None and holder is not None and holder.created:
+            why = getattr(self, "_close_failed", {}).get((holder.pid, holder.created))
+        choice = _ask_port_in_use(self, dev, holder, why=why)
         if self._closed:
             return
         if choice == "close" and holder is not None:
@@ -1848,11 +1863,24 @@ class SerialSessionWidget(StripPage):
             self.log.emit(f"[INFO] serial: {dev} in use by {name} (PID {pid}): asked to close")
 
             def close_and_wait():
-                port_holder.ask_to_close(pid)
+                if not port_holder.ask_to_close(pid):
+                    try:
+                        return "no window", port_holder.host_of(holder)
+                    except Exception:            # noqa: BLE001 - (who it runs in is only a help)
+                        return "no window", None
                 end = time.monotonic() + _CLOSE_WAIT_S
                 while time.monotonic() < end and port_holder.is_running(pid):
                     time.sleep(0.2)
-            qtutil.run_job(self._jobs, close_and_wait, on_done=lambda _r: self._retry_open())
+                return ("running" if port_holder.is_running(pid) else "closed"), None
+            qtutil.run_job(self._jobs, close_and_wait, on_done=lambda result: self._after_close(dev, holder, *result),
+                           on_fail=lambda _error: self._after_close(dev, holder, "running", None))
+            return
+        if choice == "end" and holder is not None:
+            pid, name = holder.pid, holder.name
+            self.term.notice(f"\r\n\x1b[90m[{name} (PID {pid}) is ended; {dev} opens once it is gone]\x1b[0m\r\n".encode("utf-8"))
+            self.log.emit(f"[WARNING] serial: {dev}: {name} (PID {pid}) is ended, the user's choice")
+            qtutil.run_job(self._jobs, lambda: port_holder.end(holder), on_done=lambda why: self._after_end(dev, holder, why),
+                           on_fail=lambda error: self._after_end(dev, holder, str(error) or "it could not be ended"))
             return
         if choice == "retry":
             self._retry_open()
@@ -1860,6 +1888,49 @@ class SerialSessionWidget(StripPage):
         self.failed.emit(f"{self.session.get('name')}: {dev} in use")
         self.log.emit(f"[ERROR] serial: {dev} in use"
                       + (f" by {holder.name} (PID {holder.pid})" if holder else ""))
+
+    def _after_close(self, dev, holder, outcome, host) -> None:
+        """*holder* was asked to close: gone, the port opens; else why not is said and asked about again (End in Close's
+        place), never tried blindly."""
+        if self._closed:
+            return
+        if outcome == "closed":
+            self._retry_open()
+            return
+        name, pid = holder.name, holder.pid
+        if outcome == "no window":
+            headline = f"{name} has no window that NikShBridge can close"
+            info = (f"It runs inside {host.name} ({host.exe} · PID {host.pid}): close {dev} there, then Try again."
+                    if host is not None else "Close it yourself, then Try again.")
+            line, front = f"[{name} (PID {pid}) has no window to close: {info}]", host.pid if host is not None else 0
+        else:
+            headline = f"{name} did not close in {_CLOSE_WAIT_S:g} s"
+            info = "It may be asking something in its own window (brought to the front): answer it there, then Try again."
+            line, front = f"[{name} (PID {pid}) did not close in {_CLOSE_WAIT_S:g} s]", pid
+        self.term.notice(f"\r\n\x1b[33m{line}\x1b[0m\r\n".encode("utf-8"))
+        self.log.emit(f"[WARNING] serial: {dev}: {headline}. {info}")
+        self.status.setText(f"{dev} is in use")
+        if front:
+            try:
+                port_holder.bring_to_front(front)
+            except Exception:                    # noqa: BLE001 - (only a help: the question says what to do)
+                pass
+        if holder.created:                       # (a program whose start is not known is never kept: its number may be another's)
+            self._close_failed = dict(getattr(self, "_close_failed", {}))
+            self._close_failed[(pid, holder.created)] = (headline, info)
+        self._port_in_use(dev, holder, why=(headline, info))
+
+    def _after_end(self, dev, holder, why: str) -> None:
+        """End *holder* was chosen: gone, the port opens; else the reason, and nothing is tried again."""
+        if self._closed:
+            return
+        if not why:
+            self._retry_open()
+            return
+        self.term.notice(f"\r\n\x1b[31m[could not end {holder.name} (PID {holder.pid}): {why}]\x1b[0m\r\n".encode("utf-8"))
+        self.log.emit(f"[ERROR] serial: could not end {holder.name} (PID {holder.pid}): {why}")
+        self.status.setText(f"{dev} is in use")
+        self.failed.emit(f"{self.session.get('name')}: {dev} in use")
 
     def _send(self, data: bytes):
         """Native input (via_ssh -> raw SSH bridge channel; local -> the port),

@@ -8,6 +8,13 @@
   Only rows that show something go there now; an empty line inside the output stays.
 - A window closed within half a second of starting, on a PC without adb, no longer asks "Install adb and scrcpy now?": the
   question came all the same, and the window, deleted while it waited, ended the program.
+- A serial port held by a program that does not close when asked no longer loops: "Close MoTTY and connect" asked nothing
+  (MoTTY, MobaXterm's terminal, has no window of its own), and 10 s later the port was tried again, and the same question came
+  back with no reason. Now the reason is said: "MoTTY has no window that NikShBridge can close: It runs inside MobaXterm
+  (MobaXterm.exe · PID n): close COM13 there", or "MoTTY did not close in 10 s" (it may be asking something in its own
+  window). That window, or the program it runs in, comes to the front. The question then offers "End MoTTY (PID n)": that
+  one program at once, as Task Manager does, by its number and only while it is still the program found (its start time).
+  Nothing is tried again by itself.
 
 ## 1.2.0 (21.12.2026)
 
