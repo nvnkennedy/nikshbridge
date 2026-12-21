@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QGroupBox, QVBoxLayout, QHBoxLayout, QPushButton,
                                QPlainTextEdit, QCheckBox, QComboBox, QLabel)
 
 from . import theme
+from .latest import LatestButton, TextFollower
 from .wholefile import writing
 
 DOCS_URL = "https://pypi.org/project/nikshbridge/"
@@ -70,15 +71,15 @@ class LogPanel(QGroupBox):
         self.silent.setToolTip("No error or warning cards while the log shows: it has them all")
         row.addWidget(self.silent)
         row.addStretch(1)
+        self.latest = LatestButton(ghost=True)
+        self.follower = TextFollower(self.view, self.latest)
+        row.addWidget(self.latest)
         clear = QPushButton("Clear"); clear.setProperty("role", "ghost")
         clear.clicked.connect(self.clear)
         save = QPushButton("Save log…"); save.setProperty("role", "ghost")
         save.clicked.connect(self._save)
         docs = QPushButton("Help / Docs"); docs.setProperty("role", "ghost")
         docs.clicked.connect(lambda: webbrowser.open(DOCS_URL))
-        from .follow_latest import LatestButton
-        self.latest = LatestButton(self.view)        # (the newest line, and whether the log follows it)
-        row.addWidget(self.latest)
         row.addWidget(clear); row.addWidget(save); row.addWidget(docs)
 
         lay.addWidget(self.view, 1)
@@ -158,50 +159,49 @@ class LogPanel(QGroupBox):
                 yield head + [(line, look)], "\n"
 
     def _render(self, level: str, text: str, ts: str = ""):
-        cur = self.view.textCursor(); cur.movePosition(QTextCursor.End)
-        self._insert(cur, self._formats(), level, text, ts)
-        # follow new lines only if the user is at the bottom — don't yank the
-        # view away from something they scrolled up to read
-        bar = self.view.verticalScrollBar()
-        if bar.value() >= bar.maximum() - 4:
-            self.view.setTextCursor(cur)
-            self.view.ensureCursorVisible()
+        # follow new lines only while following (at the bottom) - the view is
+        # not yanked away from something the user scrolled up to read; the
+        # lines are counted for the Latest button meanwhile
+        with self.follower.appending():
+            cur = QTextCursor(self.view.document()); cur.movePosition(QTextCursor.End)
+            self._insert(cur, self._formats(), level, text, ts)
+        self.follower.added(len(text.splitlines()) or 1)
 
-    def _render_all(self):
+    def _render_all(self, recount: bool = False):
         """Re-draw every entry the filter lets through, in one pass: one edit
         block, with the view not repainting until it is done. Line by line (a
         layout and a scroll each) a full log took 10 s, on every theme change."""
         self._recolor.stop()
         view, bar = self.view, self.view.verticalScrollBar()
-        at_bottom = bar.value() >= bar.maximum() - 4
         position = bar.value()
         formats = self._formats()
-        view.setUpdatesEnabled(False)
-        try:
-            view.clear()
-            cur = QTextCursor(view.document())
-            cur.beginEditBlock()
+        # (following: it ends at the newest line; else a re-colour keeps what
+        # the user was reading)
+        with self.follower.held(recount):
+            view.setUpdatesEnabled(False)
             try:
-                for rank, level, text, ts in self._entries:
-                    if rank >= self._min_rank:
-                        self._insert(cur, formats, level, text, ts)
+                view.clear()
+                cur = QTextCursor(view.document())
+                cur.beginEditBlock()
+                try:
+                    for rank, level, text, ts in self._entries:
+                        if rank >= self._min_rank:
+                            self._insert(cur, formats, level, text, ts)
+                finally:
+                    cur.endEditBlock()
             finally:
-                cur.endEditBlock()
-        finally:
-            view.setUpdatesEnabled(True)
-        if at_bottom:
-            view.moveCursor(QTextCursor.End)
-            view.ensureCursorVisible()
-        else:                            # a re-colour keeps what the user was reading
-            bar.setValue(min(position, bar.maximum()))
+                view.setUpdatesEnabled(True)
+            if not self.follower.following:
+                bar.setValue(min(position, bar.maximum()))
 
     def _on_filter(self):
         self._min_rank = self.level_filter.currentData() or 0
-        self._render_all()
+        self._render_all(recount=True)       # (other lines shown: counted afresh)
 
     def clear(self):
         self._entries = []
-        self.view.clear()
+        with self.follower.held():
+            self.view.clear()
 
     def _save(self):
         from . import log_export

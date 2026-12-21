@@ -1022,21 +1022,23 @@ def test_terminals_share_one_budget_per_tick(qapp):
     try:
         pump = vt100._pump()
         pump._tick()                                      # warm up
-        ticks = []
         gc.collect()
         was = gc.isenabled()         # (off already under the run's guard, conftest)
         gc.disable()                 # a full collection of the suite's heap is not ours
+        # this thread's own time, not the clock's: on a busy PC other programs
+        # took the clock past the limit (42 ms) while the ticks were short.
+        # 20 ticks: a thread's time is counted in steps of about 16 ms.
+        ticks = 20
         try:
-            for _ in range(8):
-                t0 = time.perf_counter()
+            t0 = time.thread_time()
+            for _ in range(ticks):
                 pump._tick()
-                ticks.append(time.perf_counter() - t0)
+            typical = (time.thread_time() - t0) / ticks
         finally:
             if was:
                 gc.enable()
         # one budget (12 ms) + one 2 KB slice + the repaint bookkeeping; the old
         # per-terminal budgets took 4 x (12 ms + a 16 KB slice) here
-        typical = sorted(ticks)[len(ticks) // 2]
         assert typical < 0.040, f"{typical * 1000:.0f} ms in one tick for 4 floods"
         assert all(flood.taken > 0 for flood in floods), "a terminal was starved"
     finally:

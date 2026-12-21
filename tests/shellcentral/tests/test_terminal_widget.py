@@ -193,10 +193,14 @@ def test_painting_a_full_screen_does_not_raise_and_is_fast_enough(window):
             + "payload text " * 20)
     for _ in range(term.rows + 5):
         term.feed((line[:term.cols - 1] + "\r\n").encode())
-    t0 = time.perf_counter()
-    for _ in range(5):
+    # this thread's own time, not the clock's: other programs on a busy PC took
+    # the clock past the limit (49 ms a frame) while the painting itself was
+    # fast. 20 frames: a thread's time is counted in steps of about 16 ms.
+    frames = 20
+    t0 = time.thread_time()
+    for _ in range(frames):
         pixmap = term.grab()
-    per_frame = (time.perf_counter() - t0) / 5
+    per_frame = (time.thread_time() - t0) / frames
     assert not pixmap.isNull()
     # the old per-cell painter took ~37 ms for this grid; allow lots of headroom
     assert per_frame < 0.030, f"{per_frame * 1000:.1f} ms per frame"

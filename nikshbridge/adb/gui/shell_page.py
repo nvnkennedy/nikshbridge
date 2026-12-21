@@ -264,8 +264,8 @@ class ShellPage(QWidget):
         row.addWidget(row_separator())
         # "↓ Latest" (a bench test, 21.12.: "Logs shud always go to latest or have latest button enabled or disabled"): the view
         # follows at its end; scrolled up it stays, and this says so and brings it back. One control: "Follow output" before.
-        from ...gui.follow_latest import TerminalLatest
-        self.btn_latest = TerminalLatest()
+        from ...gui.latest import LatestButton
+        self.btn_latest = LatestButton()        # (the SSH, serial and local terminals' own: gui/latest.py)
         row.addWidget(self.btn_latest)
         self.size_label = QLabel()
         self.size_label.setObjectName("mutedHint")
@@ -300,7 +300,7 @@ class ShellPage(QWidget):
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.prompt = _PROMPT
         self.term.enter_copies = True
-        self.btn_latest.set_view(self.term)
+        self.btn_latest.follow_terminal(self.term)
         keeps = settings_mod.get("history_limit_mb")
         if isinstance(keeps, int) and not isinstance(keeps, bool):
             self.term.keeps = keeps * 1024 * 1024 or 1 << 50

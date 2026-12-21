@@ -559,10 +559,14 @@ def _layout_rules(c: dict, name: str) -> str:
         border-bottom: 1px solid {c['border']}; }}
     QLabel#rowLabel, QLabel#pageStatus {{ color: {c['dim']}; font-size: 9.5pt; }}
     QFrame#rowSep {{ background: {c['border']}; border: none; }}
-    QPushButton#rowButton {{ background: transparent; color: {c['text']};
-        border: 1px solid transparent; border-radius: 6px; padding: 0 10px; font-weight: 600; }}
-    QPushButton#rowButton:hover {{ background: {c['raised']}; border-color: {c['border']}; }}
-    QPushButton#rowButton:pressed {{ background: {c['sel']}; }}
+    QPushButton#rowButton, QPushButton#latestButton {{ background: transparent;
+        color: {c['text']}; border: 1px solid transparent; border-radius: 6px;
+        padding: 0 10px; font-weight: 600; }}
+    QPushButton#rowButton:hover, QPushButton#latestButton:hover {{ background: {c['raised']};
+        border-color: {c['border']}; }}
+    QPushButton#rowButton:pressed, QPushButton#latestButton:pressed {{ background: {c['sel']}; }}
+    /* "↓ Latest": greyed while the terminal follows the newest line (latest.py) */
+    QPushButton#latestButton:disabled {{ color: {disabled_text(c)}; }}
     QPushButton#rowButton:checked {{ background: {c['sel']}; border-color: {atext}; }}
     QPushButton#rowButton[role="danger"] {{ background: {c['danger']}; color: #ffffff;
         border-color: {c['danger']}; }}
@@ -769,6 +773,9 @@ def stylesheet(name: str = "dark") -> str:
         font-weight: 600;
     }}
     QPushButton[role="ghost"]:hover {{ border-color: {atext}; background: {c['hover']}; }}
+    /* a log's "↓ Latest", greyed while the log follows its newest line (latest.py) */
+    QPushButton#latestGhost:disabled {{ background: {c['raised']}; color: {off};
+        border-color: {c['raised']}; }}
     QPushButton[role="ghost"]:pressed {{ background: {c['accent']}; color: {c['on_accent']}; }}
     QGroupBox {{
         background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 8px;

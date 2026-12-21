@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBa
 from ..engine.config import SSHConfig
 from ..core import SerialHandler, SSHHandler
 from ...results import OperationResult
+from ...gui.latest import LatestButton
 from ...gui import glyphs, holds, intro, labels, port_holder, qtutil, split_view
 from ...gui.page_bar import (FILES_PAGE, PageBar, PageTabs, StripPage, page_row, quick_button, row_button, row_label,
                        row_separator, set_row_compact)
@@ -443,6 +444,8 @@ class SshSessionWidget(StripPage):
         save.clicked.connect(lambda: self.term._save_output())
         quick.addWidget(paste); quick.addWidget(clr); quick.addWidget(copy_all)
         quick.addWidget(save)
+        self.latest = LatestButton()
+        quick.addWidget(self.latest)
         quick.addStretch(1)
         quick.addWidget(self.status)
         tlay.addWidget(self.toolbar)
@@ -453,6 +456,7 @@ class SshSessionWidget(StripPage):
         # arrows, Tab-completion, Ctrl-C, paste etc. all go straight to the PTY.
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.resized.connect(self._on_term_resize)
+        self.latest.follow_terminal(self.term)
         tlay.addWidget(self.term, 1)
         self.inner.addTab(term_page, "Terminal")
 
@@ -1528,6 +1532,8 @@ class SerialSessionWidget(StripPage):
         save.clicked.connect(lambda: self.term._save_output())
         crow.addWidget(paste); crow.addWidget(clr); crow.addWidget(copy_all)
         crow.addWidget(save)
+        self.latest = LatestButton()
+        crow.addWidget(self.latest)
         cmds = [c.strip() for c in (session.get("quick_cmds") or "").split(",") if c.strip()]
         if cmds:
             crow.addWidget(row_separator())
@@ -1541,6 +1547,7 @@ class SerialSessionWidget(StripPage):
         self.term = Vt100Terminal(send_fn=self._send)
         self.term.save_base = lambda: labels.save_name(self.session)
         self.term.resized.connect(self._on_term_resize)
+        self.latest.follow_terminal(self.term)
         body.addWidget(self.toolbar)
         self.setup_bar = SetupBar()
         self.setup_bar.asked.connect(self._ask_ssh_setup)

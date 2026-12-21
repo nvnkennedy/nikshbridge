@@ -46,9 +46,10 @@
   typed -s names the device. The quick commands' editor and Run on all devices say what runs ("Runs: adb -s SERIAL shell …");
   "adb root" typed at the device prompt still goes to the device, and a card offers to run it on this PC. What is kept stays
   as typed.
-- "↓ Latest" in the log, the Logs tab, Logcat and the device's terminal (in the terminal in the place of "Follow output"): at
-  the bottom a view follows its newest line; scrolled up it stays where you read while lines keep coming, and "↓ Latest (+N)"
-  brings it back.
+- "↓ Latest" in every log and terminal (the log, the Logs tab, Logcat, and the device's, SSH, serial and local terminals; in
+  the device's terminal in the place of "Follow output"): at the bottom a view follows its newest line; scrolled up it stays
+  where you read while lines keep coming, also while a full log drops its oldest lines, and "↓ Latest (+N)" brings it back; a
+  terminal made taller that is back at its newest line follows again.
 
 ## 1.2.1 (21.12.2026)
 

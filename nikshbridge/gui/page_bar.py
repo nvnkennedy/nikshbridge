@@ -120,7 +120,7 @@ def set_row_compact(row, compact: bool) -> None:
         layout.show_labels()      # the labels it took away first: they are set here
         layout.setContentsMargins(*_row_margins(compact))
     for button in row.findChildren(QPushButton):
-        if button.objectName() in ("rowButton", "quickCmd"):
+        if button.objectName() in ("rowButton", "quickCmd", "latestButton"):
             button.setFixedHeight(24 if compact else 28)
         if button.property("keepText") or button.property("label") is None:
             continue

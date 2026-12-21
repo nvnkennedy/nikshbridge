@@ -326,8 +326,9 @@ class Vt100Terminal(QWidget):
     Emits ``resized(cols, rows)`` so the caller can resize the remote PTY."""
 
     resized = Signal(int, int)
-    following_changed = Signal(bool)    # the view stays at the latest output, or not any more (a row's Latest shows it)
-    lines_scrolled = Signal(int)        # lines went into the scrollback while the view was scrolled up (Latest counts them)
+    # following the newest line (or scrolled up), and the lines that came since it stopped: for the Latest button (see latest.py;
+    # one signal for it, as Shell Central 1.6.0 has it)
+    following_changed = Signal(bool, int)
     _saved = Signal(str, str)           # path, error ("" = ok); from the save worker
     _copied = Signal(str, str, str)     # text, error ("" = ok), "all"/"tail"; Copy all
 
@@ -362,6 +363,8 @@ class Vt100Terminal(QWidget):
         scrollback = max(2000, min(scrollback, 50000))
         self.screen = TermScreen(cols, rows, history=scrollback, reply=self._reply)
         self.stream = TermStream(self.screen)
+        self._new_lines = 0             # lines scrolled in while not following
+        self._told = (True, 0)          # what following_changed said last
         self._following = True          # auto-stick to the bottom (live tail)
         self._cap_fh = None             # disk tee of everything printed
         self._cap_path = None           # the part being written
@@ -752,10 +755,11 @@ class Vt100Terminal(QWidget):
         if not self._following and pushed > self._prev_pushed:
             self._view_offset = min(len(history.top),
                                     self._view_offset + (pushed - self._prev_pushed))
-            self.lines_scrolled.emit(pushed - self._prev_pushed)
+            self._new_lines += pushed - self._prev_pushed
         scrolled = pushed != self._prev_pushed
         self._prev_pushed = pushed
         self._update_scrollbar()
+        self._tell_following()          # (the lines that came while scrolled up: Latest counts them)
         dirty = screen.dirty
         cur = screen.cursor
         cursor = (cur.x, cur.y, bool(cur.hidden))
@@ -841,10 +845,20 @@ class Vt100Terminal(QWidget):
 
     @_following.setter
     def _following(self, on) -> None:
-        on = bool(on)
-        if on is not getattr(self, "_follows", None):
-            self._follows = on
-            self.following_changed.emit(on)
+        self._follows = bool(on)
+        self._tell_following()
+
+    def following_state(self):
+        """(following the newest line, lines scrolled in since it stopped)."""
+        return self._following, (0 if self._following else self._new_lines)
+
+    def _tell_following(self):
+        if self._following:
+            self._new_lines = 0
+        state = self.following_state()
+        if state != self._told:
+            self._told = state
+            self.following_changed.emit(*state)
 
     def follow_output(self, on: bool) -> None:
         """Follow output, a row's toggle. On: the view goes to the end and stays at the latest output as it comes. Off: it stays where
@@ -972,11 +986,15 @@ class Vt100Terminal(QWidget):
             self._view_offset = 0
         else:
             self._view_offset = min(self._view_offset, len(self.screen.history.top))
+            # taller, the lines it was scrolled up to came back out of the
+            # scrollback: at the newest line, it follows again
+            self._following = self._view_offset == 0
         self._prev_pushed = self.screen.history.pushed
         # tell the remote PTY its new size ONCE (a single SIGWINCH); bash/zsh
         # redraw the current prompt line on it, so it reappears on its own
         self.resized.emit(cols, rows)
         self._update_scrollbar()
+        self._tell_following()
         self.update()
 
     # ---- colours ----

@@ -21,6 +21,7 @@ from PySide6.QtGui import QShortcut
 from ..results import strip_ansi
 from ..ssh.gui import log_sources
 from . import qtutil, settings, vt100
+from .latest import LatestButton, TextFollower
 
 # The server's own line at a login whose home folder does not exist (a head
 # unit's root), before the command's output: it goes to the session's log
@@ -330,6 +331,7 @@ class LogsTab(QWidget):
         self.start = QPushButton("Start"); self.start.setProperty("role", "ok")
         self.stop = QPushButton("Stop"); self.stop.setProperty("role", "danger")
         self.pause = QPushButton("Pause"); self.pause.setProperty("role", "ghost")
+        self.latest = LatestButton(ghost=True)
         self.clear = QPushButton("Clear"); self.clear.setProperty("role", "ghost")
         self.save = QPushButton("Save…"); self.save.setProperty("role", "ghost")
         self.start.clicked.connect(self._start)
@@ -340,7 +342,8 @@ class LogsTab(QWidget):
         row.addWidget(QLabel("Cmd")); row.addWidget(self.cmd, 2)
         row.addWidget(self.filter, 2)
         row.addWidget(self.start); row.addWidget(self.stop)
-        row.addWidget(self.pause); row.addWidget(self.clear); row.addWidget(self.save)
+        row.addWidget(self.pause); row.addWidget(self.latest)
+        row.addWidget(self.clear); row.addWidget(self.save)
 
         self.statusrow = QLabel("○ stopped")
         self._count = 0
@@ -352,10 +355,8 @@ class LogsTab(QWidget):
         self._status_stale = False      # an update waited: show it when the note goes
 
         self.view = _LogView()
+        self.follower = TextFollower(self.view, self.latest)
         self.view.setMaximumBlockCount(_VIEW_LINES)
-        from .follow_latest import LatestButton
-        self.latest = LatestButton(self.view)        # (the newest line, and whether the view follows it)
-        row.addWidget(self.latest)
         self._highlighter = _LevelHighlighter(self.view.document())
 
         # find-in-log (Ctrl+F): Enter / F3 = next, Shift+Enter / Shift+F3 = previous
@@ -622,7 +623,8 @@ class LogsTab(QWidget):
         laying out up to 200k lines at once froze the window for 6-12 s, so it
         is done in timed steps: the newest lines first (the bottom of the view,
         where the user looks), then older ones above them."""
-        self.view.clear()
+        with self.follower.held():
+            self.view.clear()
         self._pending.clear()
         self._older.clear()
         self._older_count = 0
@@ -670,7 +672,8 @@ class LogsTab(QWidget):
         newest matches show at once and the rest fills in above them."""
         deadline = time.perf_counter() + _STEP_BUDGET
         if self._view_reset:
-            self.view.clear()
+            with self.follower.held():
+                self.view.clear()
             self._view_reset = False
         while time.perf_counter() < deadline:
             if self._pending:
@@ -678,7 +681,9 @@ class LogsTab(QWidget):
                 while self._pending and len(lines) < _CHUNK and size < _CHUNK_CHARS:
                     lines.append(_shown(self._pending.popleft()))
                     size += len(lines[-1])
-                self.view.appendPlainText("\n".join(lines))
+                with self.follower.appending():
+                    self.view.appendPlainText("\n".join(lines))
+                self.follower.added(len(lines))
             elif self._older:
                 self._insert_older()
             elif self._scan is not None:
@@ -832,7 +837,8 @@ class LogsTab(QWidget):
         self._scan = None
         self._view_reset = False
         self._count = 0
-        self.view.clear()
+        with self.follower.held():
+            self.view.clear()
 
     def _save(self):
         from . import log_export
