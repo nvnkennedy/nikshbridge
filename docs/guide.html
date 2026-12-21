@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="white">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NikShBridge: guide</title>
+<meta name="description" content="How to use NikShBridge: open a Console, an ADB device, an SSH target or a serial port, keep sessions in one list, put pages side by side, and do the same with commands and in Python.">
+<link rel="icon" href="favicon.ico">
+<script>
+  (function () {
+    var d = document.documentElement, t = null;
+    try { t = localStorage.getItem("nikb-theme"); } catch (e) {}
+    if (t !== "black" && t !== "white") {
+      t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "black" : "white";
+    }
+    d.setAttribute("data-theme", t);
+    d.className = "js";
+  })();
+</script>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="icon.png" alt="" width="32" height="32"><span>NikShBridge</span>
+    </a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="features.html">Features</a>
+      <a href="install.html">Install</a>
+      <a href="guide.html">Guide</a>
+      <a href="cli.html">CLI</a>
+      <a href="releases.html">Releases</a>
+      <a href="https://github.com/nvnkennedy/nikshbridge">GitHub</a>
+    </nav>
+    <button class="theme-btn" type="button" id="theme-toggle" aria-label="Switch theme">
+      <svg class="ic-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="ic-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="guide-hero">
+    <div class="wrap">
+      <h1>Guide</h1>
+      <p>Each thing three ways where there are three: in the window (<b>GUI</b>), as a command
+      (<b>CLI</b>) and in <b>Python</b>. This page is put together from the README and the two
+      command references of the repository; the references have every option.</p>
+      <div class="guide-toc">
+        <a href="#open">Open a session</a><a href="#console">Console</a>
+        <a href="#adb">A phone or head unit</a><a href="#ssh">A board over SSH</a>
+        <a href="#serial">A serial port</a><a href="#sessions">Saved sessions</a>
+        <a href="#side">Side by side</a><a href="#keys">Keys</a>
+        <a href="#lost">A lost connection</a><a href="#files">Files</a>
+        <a href="#scripts">Commands in scripts</a><a href="#python">Python</a>
+        <a href="#embed">Inside your own program</a><a href="#data">Your data</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="padding-top:30px">
+    <div class="wrap">
+
+      <article class="feature" id="open">
+        <h3>Open a session</h3>
+        <p class="desc">Open what you need with <b>New session</b>. Every session is a tab with
+        the same kind of terminal.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li>Click a tile on the start page: <b>Console</b>, <b>ADB</b>, <b>SSH</b> or <b>Serial</b>.
+            With sessions open, <b>Ctrl+T</b> or <b>+ New</b> beside the tabs does the same.</li>
+            <li>Fill in what the kind asks for. <b>Pin it to the start page</b> keeps the session
+            one click away.</li>
+            <li>The session opens as a tab. Its terminal starts with three lines that name
+            NikShBridge and its version, the session, and where it is.</li>
+          </ol>
+        </div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge                 # open the window
+nikshbridge ssh ...         # SSH, files, serial (nikshbridge ssh --help)
+nikshbridge adb ...         # phones and head units (nikshbridge adb --help)</code></pre></div></div>
+      </article>
+
+      <article class="feature" id="console">
+        <h3>Console</h3>
+        <p class="desc">PowerShell or cmd on Windows, your shell on Linux and macOS.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li><b>New session</b> › <b>Console</b>.</li>
+            <li>Choose the <b>Shell</b>, and under <b>Start in</b> the folder it starts in. Left
+            empty, that is your home folder.</li>
+            <li>In a terminal, plain Ctrl keys belong to the shell. Add Shift for the window's
+            own: Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Shift+B.</li>
+          </ol>
+        </div>
+      </article>
+
+      <article class="feature" id="adb">
+        <h3>A phone or head unit</h3>
+        <p class="desc">An ADB session has the pages Terminal, Logs (logcat), Files, Remote (the
+        device's screen with scrcpy, keys and controls), Apps, and Phone or Displays, as the
+        device has them.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li><b>New session</b> › <b>ADB</b>. Devices on this PC show up in the list by themselves.</li>
+            <li>Under <b>Device</b> pick one of them, or <b>Whichever device is plugged in</b>,
+            <b>Over Wi-Fi: address and port</b>, or <b>Pair a new device (Android 11 and later)</b>.</li>
+            <li><b>Open with</b> decides the first page: <b>Terminal</b> or <b>Screen (Remote)</b>.</li>
+            <li>The session waits for its device for as long as it is open. A phone on a cable
+            and on wireless debugging at once is one entry.</li>
+          </ol>
+        </div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge adb doctor                                   # are adb and scrcpy available?
+nikshbridge adb devices                                  # what's attached
+nikshbridge adb -s R5CT30ABCDE info                      # talk to one device by serial
+nikshbridge adb -s 192.168.1.50:5555 screenshot shot.png # …or a network device
+nikshbridge adb --adb-host lab-pc-01 -s DEVICE info      # …or a device on another PC
+nikshbridge adb targets add bench network 192.168.1.50   # save a target once…
+nikshbridge adb -s @bench info                           # …and use it by name</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.adb import ADBConfig, ADBHandler
+
+with ADBHandler(ADBConfig(serial="SERIAL")) as device:
+    print(device.shell("getprop ro.product.model").stdout)</code></pre></div></div>
+        <p class="desc">The global options work on every device command, before or after the
+        command name: <code>-s SERIAL</code> names the device (omit it when only one is attached),
+        and <code>--adb-host HOST</code> uses the adb server on another machine. Put <code>--</code>
+        before a shell command so its own options are not read as NikShBridge's:</p>
+        <div class="code"><pre><code>nikshbridge adb -s SERIAL shell -- getprop ro.build.version.release
+nikshbridge adb -s SERIAL shell --su -- "cat /data/misc/file"
+nikshbridge adb shell --all -- getprop ro.product.model</code></pre></div>
+        <p class="desc">In Git Bash on Windows, arguments that look like Unix paths are rewritten,
+        so run <code>export MSYS_NO_PATHCONV=1</code> first (or write <code>//sdcard</code>).
+        PowerShell and Command Prompt are not affected.</p>
+      </article>
+
+      <article class="feature" id="ssh">
+        <h3>A board over SSH</h3>
+        <p class="desc">An SSH session has Terminal, Files (SFTP) and Logs of the target, with
+        jump hosts, keys and old ciphers.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li><b>New session</b> › <b>SSH</b>. Fill in <b>Host</b>, <b>Port</b> and <b>User</b>.</li>
+            <li><b>Password</b>: leave it blank if the target needs no password or uses keys.
+            <b>Key file</b> is optional; without one, your SSH agent and the default keys in
+            <code>~/.ssh</code> are used.</li>
+            <li>For a target behind another machine tick <b>Connect through a jump host (RDP machine)</b>
+            and fill in the jump host.</li>
+            <li>For a board that is re-imaged tick <b>Ignore host key (lab / embedded)</b>, and for
+            an old one <b>Enable legacy algorithms (old ECUs)</b>.</li>
+          </ol>
+        </div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh run --host 10.0.0.5 --user root uname -a
+nikshbridge ssh run --host 10.0.0.5 --user root "ls -l /tmp | head"
+nikshbridge ssh run -s lab-qnx --timeout 20 --json pidin info
+nikshbridge ssh diagnose --host 10.0.0.5                 # can the SSH port be reached?</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.ssh.engine import SSHConfig, SSHHandler
+
+with SSHHandler(SSHConfig(host="10.0.0.5", username="root", password="…")) as board:
+    print(board.run("uname -a").stdout)</code></pre></div></div>
+        <p class="desc">A password is never taken from the command line, where it would show up
+        in the process list and the shell history. It comes from, in this order:
+        <code>--use-stored</code> (the OS credential vault), <code>--password</code> (a hidden
+        prompt), <code>--password-stdin</code> (one line from standard input, for scripts), the
+        <code>NIKSHBRIDGE_PASSWORD</code> environment variable, or the password stored with a
+        saved session. With none of these, NikShBridge logs in with your SSH key and, failing
+        that, tries a blank password, which is what many lab targets use.</p>
+      </article>
+
+      <article class="feature" id="serial">
+        <h3>A serial port</h3>
+        <p class="desc">A COM port of this PC, or one of another machine over SSH.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li><b>New session</b> › <b>Serial</b>. Choose <b>Device / port</b> and <b>Baud</b>.</li>
+            <li>For a port of another machine tick <b>Port is on the RDP machine (connect to it remotely)</b>.</li>
+            <li>When another program holds the port, NikShBridge names that program. It is
+            asked to close only when you click.</li>
+          </ol>
+        </div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh list-serial                              # the ports of this machine
+nikshbridge ssh serial-monitor --port COM5 --baud 115200 --match "login:" --save console.log
+nikshbridge ssh scan-ports --host lab-pc-01 --user me --password
+nikshbridge ssh serial-ssh --host lab-pc-01 --user me --password --device COM4 --baud 115200</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.ssh.engine import SerialHandler
+
+with SerialHandler("COM5", baudrate=115200) as port:
+    port.write_line("help")
+    port.stream(match="login:", stop_on_match=True,
+                save_to="console.log", on_line=print)</code></pre></div></div>
+      </article>
+
+      <article class="feature" id="sessions">
+        <h3>Saved sessions</h3>
+        <p class="desc">Saved and pinned sessions of all four kinds are in one list, in folders if
+        you like.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li><b>Ctrl+B</b> shows or hides the list of sessions. A double click opens one.</li>
+            <li>Right-click a session › <b>Pin to the top</b> lists it first, and on the start page.</li>
+            <li>Right-click › <b>Move to folder</b>, or drag, sorts it into a folder.</li>
+          </ol>
+        </div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh sessions                             # the sessions saved in the window
+nikshbridge ssh run -s lab-qnx slog2info             # use one by its name
+nikshbridge ssh pull -s lab-qnx /var/log/messages ./messages.txt
+nikshbridge adb targets list                         # the saved device targets
+nikshbridge adb -s @bench info                       # use one by its name</code></pre></div></div>
+        <p class="desc"><code>--session NAME</code> (or <code>-s NAME</code>) uses a session saved in
+        the GUI: its host, port, user, key file, jump host, host-key setting and stored passwords.
+        Any connection flag given as well overrides that one value.</p>
+      </article>
+
+      <article class="feature" id="side">
+        <h3>Side by side</h3>
+        <p class="desc">Any pages can stand side by side.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li><b>View</b> › <b>Split / unsplit</b>, or right-click a tab › <b>Add to split</b>.</li>
+            <li>A pinned session stands side by side with the others when there is room.</li>
+            <li><b>F11</b> shows the work area only: the tabs and the page.</li>
+          </ol>
+        </div>
+      </article>
+
+      <article class="feature" id="keys">
+        <h3>Keys</h3>
+        <div class="table-wrap">
+          <table class="cmds">
+            <tr><th>Keys</th><th>Do</th></tr>
+            <tr><td><kbd>Ctrl+T</kbd></td><td>new session</td></tr>
+            <tr><td><kbd>Ctrl+Tab</kbd>, <kbd>Ctrl+Shift+Tab</kbd></td><td>next tab, tab before</td></tr>
+            <tr><td><kbd>Ctrl+B</kbd></td><td>show or hide the list of sessions</td></tr>
+            <tr><td><kbd>F11</kbd></td><td>work area only</td></tr>
+            <tr><td><kbd>Ctrl+Shift+C</kbd>, <kbd>Ctrl+Shift+V</kbd></td><td>copy, paste</td></tr>
+            <tr><td><kbd>Ctrl+Plus</kbd>, <kbd>Ctrl+Minus</kbd>, <kbd>Ctrl+0</kbd></td><td>text size</td></tr>
+            <tr><td><kbd>Shift+R</kbd></td><td>connect again, once a session has ended</td></tr>
+          </table>
+        </div>
+        <p class="desc">In a terminal, plain Ctrl keys belong to the shell. Add Shift there:
+        Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Shift+B.</p>
+      </article>
+
+      <article class="feature" id="lost">
+        <h3>A lost connection</h3>
+        <p class="desc">A connection tells its state with its time: lost, reconnected and how long
+        it was away, closed.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <ol class="steps">
+            <li>When the link drops, the terminal says <b>connection lost</b> with the time and
+            tries again by itself.</li>
+            <li>Nothing typed meanwhile is sent later. Type it again once the terminal says
+            <b>reconnected</b>.</li>
+            <li>Once the session has ended, <b>Shift+R</b> connects again.</li>
+          </ol>
+        </div>
+        <p class="desc">The <a href="features.html#connections">features page</a> has a sketch of
+        these lines to try.</p>
+      </article>
+
+      <article class="feature" id="files">
+        <h3>Files</h3>
+        <p class="desc">An ADB session and an SSH session each have a Files page. The same as
+        commands:</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">Open a session › Files</p></div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh push --host 10.0.0.5 --user root app.bin /opt/app/app.bin
+nikshbridge ssh pull --host 10.0.0.5 --user root /var/log/messages ./messages.txt
+nikshbridge ssh pull -s lab-qnx --recursive /var/log ./logs</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>with SSHHandler(SSHConfig(host="10.0.0.5", username="root",
+                          password="secret")) as ssh:
+    result = ssh.push("./build", "/tmp/deploy/build", recursive=True)
+    print(result)
+    ssh.pull("/var/log", "./logs", recursive=True)</code></pre></div></div>
+        <p class="desc">A download that fails part-way does not leave a partial file behind, and
+        an upload the target refuses is explained (a read-only mount, no room, no rights) without
+        writing anything there.</p>
+      </article>
+
+      <article class="feature" id="scripts">
+        <h3>Commands in scripts</h3>
+        <p class="desc">Commands that print data take <code>--json</code> and then print one JSON
+        document on standard output. Progress and messages go to standard error, so the output can
+        be piped.</p>
+        <div class="code"><pre><code>nikshbridge adb devices --json
+nikshbridge ssh run -s lab-qnx --timeout 20 --json pidin info
+echo "$PW" | nikshbridge ssh run --host 10.0.0.5 --user root --password-stdin uname -a</code></pre></div>
+        <div class="table-wrap">
+          <table class="cmds">
+            <tr><th>Exit code</th><th>Meaning</th></tr>
+            <tr><td><code>0</code></td><td>success</td></tr>
+            <tr><td><code>1</code></td><td>the operation failed</td></tr>
+            <tr><td><code>2</code></td><td>bad usage or a missing prerequisite</td></tr>
+            <tr><td><code>3</code></td><td><code>nikshbridge adb</code>: adb could not be found</td></tr>
+            <tr><td><code>130</code></td><td>interrupted with Ctrl+C</td></tr>
+          </table>
+        </div>
+        <p class="desc"><code>ssh run</code> and <code>ssh sudo</code> return the remote command's own
+        exit code, and <code>adb shell</code> the device command's. The
+        <a href="cli.html">CLI page</a> has every command and both tables in full.</p>
+      </article>
+
+      <article class="feature" id="python">
+        <h3>Python</h3>
+        <p class="desc">The engines of the window, as a library.</p>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.adb import ADBConfig, ADBHandler
+
+with ADBHandler(ADBConfig(serial="SERIAL")) as device:
+    print(device.shell("getprop ro.product.model").stdout)</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.ssh.engine import SSHConfig, SSHHandler
+
+with SSHHandler(SSHConfig(host="10.0.0.5", username="root", password="…")) as board:
+    print(board.run("uname -a").stdout)</code></pre></div></div>
+        <p class="desc">More in the
+        <a href="https://github.com/nvnkennedy/nikshbridge/tree/main/examples">examples</a>:
+        a key-based login, a jump host, file operations, an interactive shell, many hosts in
+        parallel and a pytest fixture are in
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/examples/examples.py">examples.py</a>.</p>
+      </article>
+
+      <article class="feature" id="embed">
+        <h3>Inside your own program</h3>
+        <p class="desc">The whole window can live inside another application: a ready widget for Qt
+        programs in Python, or lines of JSON for everything else (C#, C++, Electron, Java …).</p>
+        <div class="mode"><span class="tag py">Qt for Python</span>
+          <div class="code"><pre><code>from nikshbridge.embed_qt import NikShBridgeHost
+
+view = NikShBridgeHost(hide=("log_dock",))            # any layout, tab or dock
+view.started.connect(lambda: view.client.connect_ssh("10.0.0.5", username="root"))
+view.event_received.connect(lambda e: print(e["event"], e))
+view.crashed.connect(lambda code, detail: print("NikShBridge ended:", code, detail))
+tabs.addTab(view, "SSH")</code></pre></div></div>
+        <div class="mode"><span class="tag cli">Any language</span>
+          <div class="code"><pre><code>nikshbridge-gui --embed 0x1A2B3C --control stdio --hide log_dock</code></pre></div></div>
+        <p class="desc"><a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/HOSTS.md">HOSTS.md</a>
+        has the protocol with every request and event. The
+        <a href="https://github.com/nvnkennedy/nikshbridge/tree/main/examples">examples</a> folder has
+        complete hosts for Qt, Tk and WinForms.</p>
+      </article>
+
+      <article class="feature" id="data">
+        <h3>Your data</h3>
+        <p class="desc">Sessions and settings are in <code>~/.nikshbridge</code>. The variable
+        <code>NIKSHBRIDGE_HOME</code> names another folder. Passwords are kept only in the password
+        store of your system, for example the Windows Credential Manager.</p>
+        <div class="code"><pre><code>nikshbridge ssh settings                      # all of them
+nikshbridge ssh settings get term_font_size
+nikshbridge ssh settings set term_font_size 12</code></pre></div>
+        <p class="desc">The settings can be listed, read and changed without the window. A
+        password is never printed and not taken as an argument.</p>
+      </article>
+
+    </div>
+  </section>
+
+  <section class="band closing">
+    <div class="wrap center">
+      <h2>Not installed yet?</h2>
+      <div class="cta">
+        <a class="btn btn-solid" data-rel="zip" href="https://github.com/nvnkennedy/nikshbridge/releases/latest">Download for Windows <small data-rel="size">53 MB</small></a>
+        <a class="btn btn-line" href="install.html">All install steps</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <span>NikShBridge is written by Naveen Daniel Kennedy and released under GPL v3.
+      <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/nikshbridge/licenses/THIRD-PARTY-NOTICES.md">Third-party notices</a></span>
+    <nav aria-label="Project">
+      <a href="https://github.com/nvnkennedy/nikshbridge">GitHub</a>
+      <a href="https://pypi.org/project/nikshbridge/">PyPI</a>
+      <a href="https://nvnkennedy.github.io/adbcentral/">ADB Central</a>
+      <a href="https://nvnkennedy.github.io/shellcentral/">Shell Central</a>
+      <a href="https://github.com/nvnkennedy/nikshbridge/issues">Report a bug</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="site.js"></script>
+<script src="rich.js"></script>
+</body>
+</html>
