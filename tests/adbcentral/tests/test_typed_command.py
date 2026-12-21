@@ -85,3 +85,20 @@ def test_a_command_wrapped_whole_in_quotes_is_unwrapped(text, command):
 def test_adb_shell_alone_for_another_device_says_what_is_missing():
     typed = read("adb -s OTHER shell", S)
     assert typed.command == "" and "alone" in typed.note
+
+
+@pytest.mark.parametrize("text, args", [
+    ("push a.txt /sdcard/", ("push", "a.txt", "/sdcard/")),
+    ("pull /sdcard/a.txt .", ("pull", "/sdcard/a.txt", ".")),
+    ("uninstall com.maker.app", ("uninstall", "com.maker.app")),
+    ("install app.apk", ("install", "app.apk")),
+    ("install -r C:/apps/app.apk", ("install", "-r", "C:/apps/app.apk"))])
+def test_adbs_file_and_app_commands_typed_alone_run_on_the_pc(text, args):
+    typed = read(text, S)
+    assert (typed.kind, typed.args) == ("adb", args)
+    assert typed.runs() == "adb -s SER1 " + " ".join(args) and "command of adb" in typed.note
+
+
+def test_the_devices_own_install_stays_a_shell_command():
+    """toybox install copies files on the device: without an .apk it is that one."""
+    assert read("install -m 755 a /data/local/tmp/b", S).kind == "shell"

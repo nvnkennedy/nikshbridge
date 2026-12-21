@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 PC_ONLY = frozenset((
     "devices", "root", "unroot", "remount", "disable-verity", "enable-verity", "sideload",
     "tcpip", "usb", "connect", "disconnect", "get-state", "get-serialno", "wait-for-device",
-    "kill-server", "start-server",
+    "kill-server", "start-server", "push", "pull", "uninstall", "install-multiple",
 ))
 
 _ADB_PREFIX = re.compile(r"^\s*adb(?:\.exe)?(?:\s|$)", re.I)
@@ -105,7 +105,8 @@ def read(text: str, serial: str = "") -> Typed:
             return Typed("shell", target, command, note=note, typed=typed)
         return Typed("adb", target, args=tuple(rest), note=elsewhere, typed=typed)
     first = line.split(maxsplit=1)[0] if line else ""
-    if first in PC_ONLY:
+    # ("install" is also the device's own file copier: with an .apk it is adb's)
+    if first in PC_ONLY or (first == "install" and ".apk" in line.lower()):
         words = _words(line) or line.split()
         return Typed("adb", serial, args=tuple(words), typed=typed,
                      note=f"'{first}' is a command of adb on this PC: it runs as "
