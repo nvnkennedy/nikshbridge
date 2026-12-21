@@ -30,6 +30,25 @@ def test_lost_is_one_grey_rule_and_back_is_a_green_one_with_the_time_away(qapp, 
     assert not any("[" in line and "connection lost" in line for line in _lines(tab))       # (the old bracket line is gone)
 
 
+def test_the_new_prompt_follows_the_back_rule_with_no_empty_lines(qapp, opened, device):  # noqa: F811
+    """(A bench test, 21.12.) After the Wi-Fi device dropped and came back, some 48 empty lines stood between the green rule and
+    the new prompt: the old console's screen went into the scrollback with the rows its clear had erased."""
+    tab = opened().ready()
+    device.unplug()
+    wait(qapp, lambda: _count(tab, r"^──── connection lost ") == 1, f"no lost rule: {_lines(tab)[-6:]}")
+    device.plug()
+
+    def after_rule():
+        lines = tab.all_text().splitlines()
+        at = max((i for i, line in enumerate(lines) if line.startswith("──── reconnected ")), default=None)
+        return None if at is None else lines[at + 1:]
+    wait(qapp, lambda: any(line.strip() for line in after_rule() or []), f"no prompt after the back rule: {_lines(tab)[-6:]}", 40)
+    tab.ready()
+    after = after_rule() or []
+    empty = next(i for i, line in enumerate(after) if line.strip())
+    assert empty == 0, f"{empty} empty lines between the back rule and {after[empty]!r}"
+
+
 def test_a_new_state_while_away_is_one_grey_line_under_the_rule(qapp, opened):  # noqa: F811
     tab = opened().ready()
     page = tab.page.shell.pages[0]

@@ -27,7 +27,7 @@ from .wholefile import writing
 from . import settings
 from . import qtutil
 from .qtutil import SignalGate
-from .termscreen import TermScreen, rows_text
+from .termscreen import TermScreen, rows_text, shows
 from .vtstream import TermStream
 
 # 16-color ANSI palette (xterm-ish), on a dark background. The terminal is ALWAYS
@@ -1739,8 +1739,9 @@ class Vt100Terminal(QWidget):
         screen = self.screen
         try:
             if not screen.in_alt_screen:
-                # move what is on screen into the scrollback instead of losing it
-                last = max((y for y in range(screen.lines) if screen.buffer.get(y)),
+                # move what is on screen into the scrollback instead of losing it, up to the last row that shows something:
+                # rows a clear or an erase went over hold blank cells, and a screen height of them went in (a bench test, 21.12.)
+                last = max((y for y in range(screen.lines) if shows(screen.buffer.get(y))),
                            default=-1)
                 for y in range(last + 1):
                     screen._push_history(screen.buffer[y])

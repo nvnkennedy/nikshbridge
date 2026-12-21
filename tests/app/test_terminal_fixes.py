@@ -65,6 +65,58 @@ def test_cleared_cells_have_the_background():
     assert screen(b"\x1b[2J").buffer.get(3) in (None, {})
 
 
+_PROMPT = b"$ ls\r\nfile\r\n$ "
+_BLANKED = {                                     # ways a console leaves the rows under its prompt erased, not empty
+    "a console paints its empty rows": b"\x1b[H\x1b[2J" + b"\x1b[K\r\n" * 11 + b"\x1b[K\x1b[H" + _PROMPT,
+    "a wipe over earlier text": b"\r\n".join(b"old %d" % i for i in range(12)) + b"\x1b[H\x1b[2J" + _PROMPT,
+    "erased characters": b"\x1b[H\x1b[2J" + b"".join(b"\x1b[%d;1H\x1b[40X" % y for y in range(4, 13)) + b"\x1b[H" + _PROMPT,
+}
+
+
+def _kept(term):
+    screen = term.screen
+    return [screen.row_text(i).rstrip() for i in range(len(screen.history.top))]
+
+
+@pytest.mark.parametrize("how", list(_BLANKED))
+def test_a_new_shell_puts_no_empty_rows_into_the_scrollback(app, how):
+    """(A bench test, 21.12.) After the device came back, some 48 empty lines stood between the green "reconnected" rule and the
+    new shell's prompt. The new console's start moves the screen into the scrollback, up to the last row that held any cell, and an
+    erased row holds blank cells: a screen height of them went in."""
+    term = Vt100Terminal(lambda data: None, cols=40, rows=12)
+    try:
+        term.feed(_BLANKED[how])
+        term.notice(b"\x1b[90m---- connection lost\x1b[0m\r\n", line=True)
+        term.notice(b"\x1b[32m---- reconnected\x1b[0m\r\n", line=True)
+        term.for_new_shell()
+        assert _kept(term) == ["$ ls", "file", "$", "---- connection lost", "---- reconnected"]
+    finally:
+        term.deleteLater()
+
+
+@pytest.mark.parametrize("how", list(_BLANKED))
+def test_clear_puts_only_what_shows_into_the_scrollback(app, how):
+    term = Vt100Terminal(lambda data: None, cols=40, rows=12)
+    try:
+        term.feed(_BLANKED[how])
+        term.clear()
+        assert _kept(term) == ["$ ls", "file", "$"]
+    finally:
+        term.deleteLater()
+
+
+def test_clear_keeps_empty_lines_inside_the_output_and_rows_that_show_a_colour(app):
+    term = Vt100Terminal(lambda data: None, cols=40, rows=12)
+    try:
+        term.feed(b"a\r\n\r\nb\r\n\x1b[44m\x1b[K\x1b[0m\r\n\x1b[7m  \x1b[0m\r\n\x1b[K")
+        term.clear()
+        assert _kept(term) == ["a", "", "b", "", ""]
+        rows = term.screen.history.top
+        assert rows[3][0].bg == "blue" and rows[4][0].reverse
+    finally:
+        term.deleteLater()
+
+
 def test_a_wide_character_that_does_not_fit_wraps():
     made = screen(b"abc", "日".encode(), cols=4)
     assert text(made).splitlines() == ["abc", "日"]

@@ -86,6 +86,17 @@ def compact(line) -> Row:
     return kind(map(line.__getitem__, range(max(keys) + 1)))
 
 
+def shows(line) -> bool:
+    """Whether a screen line shows anything: a character, or a cell drawn with a colour behind it, reversed or underlined. A row a
+    clear or an erase went over holds blank cells and shows nothing."""
+    if not line:
+        return False
+    for cell in line.values() if isinstance(line, dict) else line:
+        if cell.data.strip() or cell.bg != "default" or cell.reverse or cell.underscore or cell.strikethrough:
+            return True
+    return False
+
+
 def rows_text(rows) -> str:
     """Plain text of *rows* (screen lines or :class:`Row`), trailing blanks
     dropped — for saving what the terminal holds."""
