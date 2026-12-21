@@ -338,17 +338,23 @@ def test_a_terminal_back_at_its_newest_line_after_growing_follows(qapp):
     pytest.importorskip("pyte")
     from shellcentral.gui.vt100 import Vt100Terminal
     term = Vt100Terminal(send_fn=lambda data: None)
+
+    def settled():
+        # (a terminal takes its new size ~90 ms after a resize: its rows then
+        # fit its height, in the font's own row height)
+        return term._pending_size is None and term.rows == max(5, term.height() // term.ch)
     _shown(term, 700, 200)
     try:
+        assert wait_until(settled)
         rows = term.rows
         for i in range(rows + 3):
             term.feed(b"line %d\r\n" % i)
         term._scroll_lines(2)
         assert term.following_state()[0] is False
-        # (tall enough for every line: on CI's Ubuntu, with its larger font, 600 px was two rows more and lines stayed in the
-        #  scrollback - the view was rightly not at the newest line yet)
-        term.resize(700, 1000)
-        assert wait_until(lambda: term._pending_size is None and term.rows >= rows + 5)
+        # taller by room for every line, in the font's own rows (a fixed height
+        # gave a Linux font only two more rows: a line stayed in the scrollback)
+        term.resize(700, term.height() + term.ch * 8)
+        assert wait_until(lambda: settled() and term.rows >= rows + 5)
         pump(50)
         assert term._view_offset == 0
         assert term.following_state() == (True, 0)
