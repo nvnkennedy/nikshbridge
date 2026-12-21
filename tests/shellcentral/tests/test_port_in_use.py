@@ -146,7 +146,7 @@ def test_try_again_and_cancel(qapp, monkeypatch):
 # (a missing port - the adapter unplugged, the board off, another number - was
 # asked about as "in use by another program": the tab took the words "could not
 # open", which both errors have, for a port in use. The engine says which.)
-def test_the_connect_thread_keeps_the_engines_answer_for_a_missing_port():
+def test_the_connect_thread_keeps_the_engines_answer_for_a_missing_port(qapp):
     from shellcentral.gui import session_widgets as sw
     port = "COM250" if os.name == "nt" else "/dev/ttyNOSUCHPORT250"
     thread = sw._SerialConnectThread(port, 115200)
