@@ -161,3 +161,67 @@ def test_adbd_that_did_not_come_back_is_a_warning_in_the_log(app):
         _run_action=lambda label, fn, on_ok, **kw: on_ok(NotBack("adbd did not come back as root within 20 s")))
     DeviceTab._adbd_action(tab, "root", lambda h: None)
     assert lines[-1] == "[WARNING] adb root: adbd did not come back as root within 20 s"
+
+
+# ---- adb root over Wi-Fi, as the bench saw it (21.12. 17:22-17:24, a head unit at 169.254.33.95:5555) ----
+# `adb root` printed "restarting adbd as root", then "timeout expired while waiting for device", exit 1 after 12 s: adbd had
+# restarted as root, but the network device does not come back by itself (adb get-state: "no devices/emulators found") until
+# `adb connect` is run again. NikShBridge took the exit 1 for a refusal: "[ERROR] adb root".
+@pytest.fixture
+def wifi_bench(engine, monkeypatch):
+    def make(verb_text, uid_after):
+        handler = engine(serial="169.254.33.95:5555")
+        connected = []
+
+        def run(args, **_kw):
+            handler.calls.append(list(args))
+            if args[:1] in (["root"], ["unroot"]):
+                handler.uid = None                       # (the link is gone with the old adbd)
+                return CommandResult(command="", exit_code=1, duration=12.0, stderr="",
+                                     stdout=f"{verb_text}\ntimeout expired while waiting for device")
+            if "id" in args:
+                if handler.uid is None:
+                    return CommandResult(command="", exit_code=1, stdout="", duration=0.0,
+                                         stderr="error: no devices/emulators found")
+                return _said(handler.uid)
+            return _said("")
+
+        def run_global(args, **_kw):
+            handler.calls.append(["global", *args])
+            connected.append(args[-1])
+            handler.uid = uid_after                      # (connected again: the new adbd answers)
+            return _said(f"connected to {args[-1]}")
+        monkeypatch.setattr(handler, "_run", run)
+        monkeypatch.setattr(handler, "_run_global", run_global)
+        handler.connected = connected
+        return handler
+    return make
+
+
+def test_adb_root_over_wifi_that_times_out_waiting_is_root_once_connected_again(wifi_bench):
+    handler = wifi_bench("restarting adbd as root", "0")
+    said = handler.root()
+    assert not getattr(said, "warning", False), said
+    assert handler.connected == ["169.254.33.95:5555"]
+
+
+def test_adb_unroot_over_wifi_the_same(wifi_bench):
+    handler = wifi_bench("restarting adbd as non root", "2000")
+    said = handler.unroot()
+    assert not getattr(said, "warning", False), said
+    assert handler.connected
+
+
+def test_adb_root_over_wifi_that_never_comes_back_says_so_and_is_no_error(wifi_bench):
+    handler = wifi_bench("restarting adbd as root", None)
+    said = handler.root()
+    assert getattr(said, "warning", False) and str(said) == "adbd did not come back as root within 20 s"
+
+
+def test_a_real_refusal_is_still_an_error(engine, monkeypatch):
+    from nikshbridge.adb.exceptions import ADBCommandError
+    handler = engine(serial="169.254.33.95:5555")
+    monkeypatch.setattr(handler, "_run", lambda args, **kw: CommandResult(
+        command="", exit_code=1, stdout="adbd cannot run as root in production builds", stderr="", duration=0.1))
+    with pytest.raises(ADBCommandError):
+        handler.root()

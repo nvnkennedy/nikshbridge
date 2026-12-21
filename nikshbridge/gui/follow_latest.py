@@ -58,7 +58,7 @@ class LatestButton(QPushButton):
             self._doc = document()
             self._doc.contentsChange.connect(self._on_change)
         if self._with_shortcut:
-            self._shortcut = QShortcut(QKeySequence("Ctrl+End"), view, self.jump,
+            self._shortcut = QShortcut(QKeySequence("Ctrl+End"), view, activated=self.jump,
                                        context=Qt.WidgetWithChildrenShortcut)
         self._check()
 

@@ -91,6 +91,7 @@ class QuickRow(QWidget):
         self.setObjectName("quickRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAccessibleName("Quick commands")
+        self.serial = ""  # the terminal's device (its dialog says what runs)
         self._wanted = shown()
         self._commands = []
         self._buttons = []
@@ -110,7 +111,7 @@ class QuickRow(QWidget):
         line.addWidget(self.btn_rest)
         line.addStretch(1)
         self.btn_edit = self._tool("edit", "blue", "Edit the quick commands…")
-        self.btn_edit.clicked.connect(lambda _checked=False: edit(self))
+        self.btn_edit.clicked.connect(lambda _checked=False: edit(self, serial=self.serial))
         line.addWidget(self.btn_edit)
         self.btn_hide = self._tool(
             "x", "dim", "Hide this row (Quick commands in the toolbar shows it again)")
@@ -212,11 +213,12 @@ class QuickRow(QWidget):
         self.fill_menu(self._rest_menu, rest)
 
 
-def edit(parent) -> bool:
-    """The dialog that edits the list; True when it was saved."""
+def edit(parent, serial: str = "") -> bool:
+    """The dialog that edits the list; True when it was saved.  *serial*:
+    the device whose terminal it came from (the dialog says what runs)."""
     from .looks import dress
 
-    dialog = dress(QuickCommandsDialog(commands(), parent.window()))
+    dialog = dress(QuickCommandsDialog(commands(), parent.window(), serial=serial))
     try:
         if dialog.exec() != QDialog.Accepted:
             return False
@@ -229,10 +231,11 @@ def edit(parent) -> bool:
 class QuickCommandsDialog(QDialog):
     """The commands in a table: what the button says and what it runs."""
 
-    def __init__(self, rows, parent=None):
+    def __init__(self, rows, parent=None, serial: str = ""):
         super().__init__(parent)
         from . import dialog_parts
 
+        self._serial = serial
         self.setWindowTitle("Quick commands")
         column = QVBoxLayout(self)
         column.setContentsMargins(18, 16, 18, 14)
@@ -240,7 +243,8 @@ class QuickCommandsDialog(QDialog):
         column.addWidget(dialog_parts.header(
             "Quick commands",
             "One click runs the command in the Android terminal. A button without a name shows "
-            "its command.", "zap", "amber"))
+            "its command. \"adb shell …\" runs in the terminal too; \"adb root\" or \"root\" "
+            "runs on this PC.", "zap", "amber"))
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Name", "Command"])
         self.table.setAccessibleName("Quick commands")
@@ -272,6 +276,13 @@ class QuickCommandsDialog(QDialog):
         tools.addWidget(self.btn_defaults)
         column.addLayout(tools)
 
+        # what the selected command runs, as adb runs it (typed_command)
+        self.runs = QLabel()
+        self.runs.setObjectName("mutedHint")
+        self.runs.setWordWrap(True)
+        self.runs.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        column.addWidget(self.runs)
+
         self.error = QLabel()
         self.error.setObjectName("dialogError")
         self.error.setWordWrap(True)
@@ -285,6 +296,7 @@ class QuickCommandsDialog(QDialog):
         column.addLayout(foot)
         dialog_parts.enter_presses(self, action)
         self.table.itemSelectionChanged.connect(self._sync)
+        self.table.itemChanged.connect(lambda _item: self._show_runs())
         self._fill(rows)
         self.setMinimumSize(420, 300)
         self.resize(560, 420)
@@ -338,6 +350,24 @@ class QuickCommandsDialog(QDialog):
         self.btn_remove.setEnabled(at >= 0)
         self.btn_up.setEnabled(at > 0)
         self.btn_down.setEnabled(0 <= at < count - 1)
+        self._show_runs()
+
+    def _show_runs(self) -> None:
+        """"Runs: adb -s SERIAL shell …" for the selected command, and why
+        it runs that way when it is not as typed."""
+        from ..typed_command import read
+
+        at = self.table.currentRow()
+        item = self.table.item(at, 1) if at >= 0 else None
+        text = item.text() if item is not None else ""
+        if not text.strip():
+            self.runs.setText("")
+            return
+        typed = read(text, self._serial)
+        said = f"Runs: {typed.runs()}"
+        if typed.note:
+            said += f"\n{typed.note[:1].upper()}{typed.note[1:]}."
+        self.runs.setText(said)
 
     def _typed(self) -> list:
         """Every row as it was typed."""

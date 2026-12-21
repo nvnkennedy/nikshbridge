@@ -179,6 +179,7 @@ class ShortcutDialog(QDialog):
         kinds.addButton(self.as_app)
         kinds.addButton(self.as_url)
         row = QHBoxLayout()
+        row.setSpacing(18)  # (the two choices touched)
         row.addWidget(self.as_app)
         row.addWidget(self.as_url)
         row.addStretch(1)

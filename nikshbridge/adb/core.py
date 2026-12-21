@@ -1259,6 +1259,27 @@ class ADBHandler:
             safe=safe,
         )
 
+    def run_adb(self, args, *, serial: Optional[str] = None, timeout: float = 30.0,
+                cancel=None, safe: Optional[bool] = None):
+        """Run ``adb -s SERIAL ARGS…`` on this PC: a command typed for the
+        device that adb itself runs ("adb root", "devices", see
+        :mod:`nikshbridge.adb.typed_command`).  *serial*: another device than this
+        handler's.  Returns adb's output ("ok" for none); raises
+        ADBCommandError when adb exits non-zero."""
+
+        def _do():
+            words = [str(word) for word in args]
+            if not words:
+                raise ValueError("no adb command")
+            target = serial or self.serial
+            res = self._run_global((["-s", target] if target else []) + words, timeout=timeout,
+                                   check=False, cancel=cancel)
+            if not res.ok:
+                raise self._command_error(" ".join(words), res)
+            return self._combined_output(res) or "ok"
+
+        return self._guard("run_adb", _do, safe=safe)
+
     # ------------------------------------------------------------------ #
     # Connect / disconnect
     # ------------------------------------------------------------------ #
@@ -1947,14 +1968,23 @@ class ADBHandler:
             raise self._command_error(" ".join(("shell",) + tuple(args)) if shell else " ".join(args), res)
         return text or "ok"
 
-    ADBD_BACK_S = 20.0           # how long adb root / unroot waits for the new adbd
+    ADBD_RESTART_WAIT_S = 20.0           # how long adb root / unroot waits for the new adbd
 
     def _adbd_restart(self, verb: str, already: str, cancel=None):
-        text = self._checked_adb([verb], ("cannot run as root", "error"), cancel=cancel)
+        try:
+            text = self._checked_adb([verb], ("cannot run as root", "error"), cancel=cancel)
+        except ADBCommandError as exc:
+            # adbd restarts, and adb's own wait for the device then timed out (exit 1): a device over the network does not come
+            # back by itself (a bench test, 21.12., a head unit over Wi-Fi: "restarting adbd as root", "timeout expired while
+            # waiting for device"; adbd ran as root). The wait below connects it again. A build that refuses is an error still.
+            said = self._combined_output(exc.result).lower() if exc.result is not None else str(exc).lower()
+            if "restarting adbd" not in said or "cannot run as root" in said:
+                raise
+            text = self._combined_output(exc.result)
         if already not in text.lower():
-            if not self._wait_for_adbd(root=verb == "root", timeout=self.ADBD_BACK_S, cancel=cancel):
+            if not self._wait_for_adbd(root=verb == "root", timeout=self.ADBD_RESTART_WAIT_S, cancel=cancel):
                 note = (f"adbd did not come back {'as root' if verb == 'root' else 'without root'} "
-                        f"within {self.ADBD_BACK_S:g} s")
+                        f"within {self.ADBD_RESTART_WAIT_S:g} s")
                 self._emit(logging.WARNING, f"adb {verb}: {note}")
                 return NotBack(note)
         return text
@@ -1969,9 +1999,9 @@ class ADBHandler:
         ``adb connect`` makes it again every 2 s while waiting."""
         deadline = time.monotonic() + timeout
         stop = adbproc.cancel_check(cancel)
-        serial = str(getattr(self.config, "serial", "") or "")
-        tcp = bool(re.fullmatch(r"[\w.-]+:\d+", serial))
-        connect_at = time.monotonic() + 2.0
+        serial = self.serial or ""
+        tcp = bool(serial) and is_network_serial(serial) and not is_mdns_serial(serial)
+        connect_at = time.monotonic()          # (at once: the link went with the old adbd)
         while True:
             try:
                 res = self._run(self._shell_args("id", "-u"), timeout=5, check=False, cancel=cancel)
@@ -2134,8 +2164,12 @@ class ADBHandler:
     )
 
     def _remount_once(self, tries: int = 3, cancel=None):
-        """``adb remount`` -> ``(output, reboot_needed)``; raises when refused."""
+        """``adb remount`` -> ``(output, reboot_needed)``; raises when refused.
+        A remount that restarted adbd is tried again; a device over Wi-Fi is
+        connected again first (its connection ended with the old adbd)."""
         stop = adbproc.cancel_check(cancel)
+        target = self.serial or ""
+        network = bool(target) and is_network_serial(target) and not is_mdns_serial(target)
         for attempt in range(tries):
             res = self._run(["remount"], timeout=60, check=False, cancel=cancel)
             text = self._combined_output(res)
@@ -2146,6 +2180,13 @@ class ADBHandler:
                 self._pause(1.5, stop)
                 if stop is not None and stop():
                     raise ADBCancelledError("adb remount was cancelled")
+                if network:
+                    try:
+                        self._adb_connect(target, 5, cancel=cancel)
+                    except ADBCancelledError:
+                        raise
+                    except ADBError:
+                        pass  # (not listening yet: the next try says so)
         succeeded = "remount succeeded" in low
         reboot_needed = not succeeded and bool(self._REBOOT_REQUEST_RE.search(text))
         refused = not res.ok or any(marker in low for marker in self._REMOUNT_REFUSALS)
