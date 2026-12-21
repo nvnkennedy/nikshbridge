@@ -6,6 +6,8 @@
   returned), the old screen went into the scrollback with every row its clean screen had erased, a screen height of empty
   lines between the two. Clear did the same in every terminal: the erased rows under the prompt went into the scrollback.
   Only rows that show something go there now; an empty line inside the output stays.
+- A window closed within half a second of starting, on a PC without adb, no longer asks "Install adb and scrcpy now?": the
+  question came all the same, and the window, deleted while it waited, ended the program.
 
 ## 1.2.0 (21.12.2026)
 

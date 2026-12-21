@@ -1031,7 +1031,11 @@ class MainWindow(QMainWindow):
 
     def _offer_adb(self) -> None:
         """No adb on this PC: it is installed at once where NikShBridge fetches its tools itself, else the user is asked (as
-        ADB Central did at its start; before, NikShBridge only said "adb is not installed" until a device's session opened)."""
+        ADB Central did at its start; before, NikShBridge only said "adb is not installed" until a device's session opened).
+        Only while the devices are watched: the install needs the watching, and a window closed before the question was due asked
+        it, then was deleted inside its own question (a closed window is deleted later; Qt ended the program there)."""
+        if getattr(self, "_devices", None) is None:
+            return
         from ..adb import tools, toolsdl
         from ..adb.gui.adb_path import gui_adb_path
         try:

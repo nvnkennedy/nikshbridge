@@ -553,6 +553,23 @@ def test_wireless_debugging_on_a_new_port(window, qapp, monkeypatch):  # noqa: F
     assert opened[1] == ("Phone", 43000) and window.store.get("Phone")["port"] == 43000
 
 
+def test_a_window_that_stopped_watching_devices_does_not_ask_to_install_adb(window, qapp, monkeypatch):  # noqa: F811
+    """(CI, 21.12.) "Install adb and scrcpy now?" comes 500 ms after a window starts watching the devices. A test's window closed
+    before that asked it in the next test, with no adb there any more, and Qt ended the whole run: the window, deleted later, was
+    deleted inside its own question's event loop. Its install needs the watching anyway."""
+    from PySide6.QtWidgets import QMessageBox
+    from nikshbridge.adb import tools, toolsdl
+    asked = []
+    window.watch_devices(False)
+    window.watch_devices(True)                    # (the question is due in 500 ms)
+    window.watch_devices(False)                   # (and the watching stops before that, as the window closes)
+    monkeypatch.setattr(tools, "adb_available", lambda *a, **k: False)
+    monkeypatch.setattr(toolsdl, "auto_fetch_enabled", lambda: False)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.No)
+    spin(qapp, seconds=1.0)
+    assert asked == []
+
+
 def test_the_devices_of_another_pc_can_be_chosen(qapp, monkeypatch):  # noqa: F811
     from nikshbridge.adb.gui import devices
     from nikshbridge.kinds.forms import AdbForm

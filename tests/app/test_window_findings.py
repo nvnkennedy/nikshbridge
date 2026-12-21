@@ -66,7 +66,9 @@ def test_without_adb_the_window_asks_to_install_it(window, monkeypatch):
     monkeypatch.setattr(toolsdl, "auto_fetch_enabled", lambda: False)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
     monkeypatch.setattr(window, "_install_adb", lambda: fetched.append(True))
-    window._offer_adb()
+    with monkeypatch.context() as here:          # (it watches the devices: only then it asks)
+        here.setattr(window, "_devices", object(), raising=False)
+        window._offer_adb()
     assert asked and "Install adb and scrcpy now?" in asked[0] and fetched == [True]
 
 
