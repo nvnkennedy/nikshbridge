@@ -324,6 +324,9 @@ def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, open
     assert not follow.isChecked()
     shown = top_line()
     tab.type("flood 100\r")
+    # (the next command once this one is done: typed ahead, a pty echoes it at once, and on Linux and the Mac its answer came
+    #  right after the next prompt, "fake:/ $ read-back" - CI 21.12., the device had read and answered everything)
+    wait(qapp, lambda: tab.all_text().count("line 99\n") >= 2 and page.at_prompt(), "flood 100 did not end")
     tab.type("echo read-back\r")
     try:
         tab.says("\nread-back")
