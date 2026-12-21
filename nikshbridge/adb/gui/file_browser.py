@@ -2372,6 +2372,7 @@ class FileBrowser(QWidget):
     # "retry": callable}: the device refused a change; the device tab offers
     # adb root / disable-verity / remount and then calls retry.
     write_access_needed = Signal(object)
+    root_asked = Signal(str)            # the shield's menu: "root", "unroot" or "writable"
     # (device folder, PC folder): open another Files tab there (Ctrl+Shift+T)
     new_tab_requested = Signal(str, str)
     # The device pane listed a folder; Retry or Reconnect pressed in it while
@@ -3342,10 +3343,30 @@ class FileBrowser(QWidget):
         verity_text = {"": "", "enforcing": "verity enabled"}.get(verity, f"verity {verity}")
         lines = ["adbd runs as root" if root else "adbd does not run as root (shell user)",
                  f"{verity_text} (ro.boot.veritymode: {verity})" if verity
-                 else "verity: the device does not say"]
+                 else "verity: the device does not say",
+                 "Click for adb root, adb unroot and Make files writable"]
         self.device_state.setIcon(
             icon("shield", "amber" if root or verity == "disabled" else "green"))
         self.device_state.setToolTip("\n".join(lines))
+        # (a bench test, 21.12.: "this root enabling button does not work" - nothing was connected to a click)
+        menu = self.device_state.menu()
+        if menu is None:
+            menu = QMenu(self.device_state)
+            self.device_state.setMenu(menu)
+            self.device_state.setPopupMode(QToolButton.InstantPopup)
+            self.device_state.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
+        menu.clear()
+        allowed = info.get("debuggable") is not False
+        for verb, on in (("root", root), ("unroot", not root)):
+            item = menu.addAction(f"adb {verb}")
+            item.setCheckable(True)
+            item.setChecked(on)                  # (the one in force)
+            item.setEnabled(allowed and not on)
+            item.triggered.connect(lambda _checked=False, verb=verb: self.root_asked.emit(verb))
+        if not allowed:
+            menu.addAction("This build does not allow adb root (ro.debuggable is not 1)").setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("Make files writable…").triggered.connect(lambda _checked=False: self.root_asked.emit("writable"))
         self.device_state.setAccessibleName(
             ", ".join(part for part in ("root" if root else "not root", verity_text) if part))
         self.device_state.show()

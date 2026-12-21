@@ -1840,7 +1840,8 @@ class Device:
         self._hold_terminals(f"{label} — adbd restarting")
 
         def done(value):
-            self.log.emit(f"[OK] {label}: {value}")
+            # (adbd that did not come back as asked in time is said as such, never as OK)
+            self.log.emit(f"[{'WARNING' if getattr(value, 'warning', False) else 'OK'}] {label}: {value}")
             self._release_terminals()
 
         def failed(message):
@@ -1848,6 +1849,13 @@ class Device:
             self._release_terminals()
 
         self._run_action(label, lambda: fn(handler), done, on_error=failed, gated=False)
+
+    def _root_from_files(self, what: str) -> None:
+        """The Files view's shield: adb root, adb unroot, or Make files writable, as More → Root and mount has them."""
+        if what == "writable":
+            self.make_files_writable()
+        elif what in ("root", "unroot"):
+            self._adbd_action(what, (lambda h: h.root(safe=True)) if what == "root" else (lambda h: h.unroot(safe=True)))
 
     def _on_access_refused(self, line: str) -> None:
         """A terminal printed a refusal: offer write access in a toast, never a dialog."""
@@ -2037,6 +2045,7 @@ class Device:
         page.log.connect(self.log)
         page.trace.connect(self.trace)  # per-file batch lines: log panel only
         page.write_access_needed.connect(lambda request: self.make_files_writable(**request))
+        page.root_asked.connect(self._root_from_files)
         page.new_tab_requested.connect(self.open_files_tab)
         page.reconnect_requested.connect(self._reconnect_from_files)
         if self._recovery is None:

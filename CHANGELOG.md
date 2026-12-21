@@ -19,6 +19,11 @@
   over the device's screen keeps its hole when the screen is placed again (every half second: the part over the screen was
   gone); on a narrow window a card is never wider than the window; the screen's "saved" cards and short notices are the
   window's own cards (they came as cards of their own, over the window's).
+- The shield beside "Device · … folders, … files" in Files is a button now ("this root enabling button does not work"): a
+  click offers adb root / adb unroot (the one in force ticked) and Make files writable…; a build that does not allow adb root
+  says "This build does not allow adb root (ro.debuggable is not 1)". adb root and unroot say "[WARNING] … adbd did not come
+  back as root within 20 s" where they said OK while adbd had not come back as asked, and a device over Wi-Fi is connected
+  again every 2 s while they wait.
 
 ## 1.2.1 (21.12.2026)
 

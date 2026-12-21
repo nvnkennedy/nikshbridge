@@ -860,6 +860,13 @@ class ForwardHandle:
 # --------------------------------------------------------------------------- #
 # The handler
 # --------------------------------------------------------------------------- #
+class NotBack(str):
+    """What adb root / unroot says when adbd did not come back as asked in time: a warning, not an OK (a bench test, 21.12.:
+    "[OK] adb root" was said while adbd had not come back as root)."""
+
+    warning = True
+
+
 class ADBHandler:
     """High-level adb + scrcpy handler. See the package README for recipes."""
 
@@ -1933,20 +1940,31 @@ class ADBHandler:
             raise self._command_error(" ".join(("shell",) + tuple(args)) if shell else " ".join(args), res)
         return text or "ok"
 
+    ADBD_BACK_S = 20.0           # how long adb root / unroot waits for the new adbd
+
     def _adbd_restart(self, verb: str, already: str, cancel=None):
         text = self._checked_adb([verb], ("cannot run as root", "error"), cancel=cancel)
         if already not in text.lower():
-            self._wait_for_adbd(root=verb == "root", cancel=cancel)
+            if not self._wait_for_adbd(root=verb == "root", timeout=self.ADBD_BACK_S, cancel=cancel):
+                note = (f"adbd did not come back {'as root' if verb == 'root' else 'without root'} "
+                        f"within {self.ADBD_BACK_S:g} s")
+                self._emit(logging.WARNING, f"adb {verb}: {note}")
+                return NotBack(note)
         return text
 
-    def _wait_for_adbd(self, *, root: bool, timeout: float = 20.0, cancel=None) -> None:
-        """Wait until adbd has really restarted as root (or not).
+    def _wait_for_adbd(self, *, root: bool, timeout: float = 20.0, cancel=None) -> bool:
+        """Wait until adbd has really restarted as root (or not); whether it did within *timeout*.
 
         ``adb root`` returns while the old adbd is still up, and ``wait-for-device``
         is satisfied by that one: the next command then met it going away and
-        failed ("error: closed"), now and then.  So adbd is asked who it is."""
+        failed ("error: closed"), now and then.  So adbd is asked who it is.
+        A device over Wi-Fi (``host:port``) loses its link with the old adbd:
+        ``adb connect`` makes it again every 2 s while waiting."""
         deadline = time.monotonic() + timeout
         stop = adbproc.cancel_check(cancel)
+        serial = str(getattr(self.config, "serial", "") or "")
+        tcp = bool(re.fullmatch(r"[\w.-]+:\d+", serial))
+        connect_at = time.monotonic() + 2.0
         while True:
             try:
                 res = self._run(self._shell_args("id", "-u"), timeout=5, check=False, cancel=cancel)
@@ -1957,9 +1975,17 @@ class ADBHandler:
             if res is not None and res.ok:
                 uid = res.text.strip()
                 if not uid.isdigit() or (uid == "0") == root:
-                    return
+                    return True
             if time.monotonic() >= deadline:
-                return
+                return False
+            if tcp and time.monotonic() >= connect_at:
+                connect_at = time.monotonic() + 2.0
+                try:
+                    self._run_global(["connect", serial], timeout=5, cancel=cancel)
+                except ADBCancelledError:
+                    raise
+                except Exception:            # noqa: BLE001 - (the next look, or the next connect, tells)
+                    pass
             self._pause(0.3, stop)
             if stop is not None and stop():
                 raise ADBCancelledError(f"adb {'root' if root else 'unroot'} was cancelled")
@@ -2071,7 +2097,7 @@ class ADBHandler:
         def _do():
             script = (
                 'echo "@@$(id -u)|$(getprop ro.boot.veritymode)|$(getprop sys.boot_completed)'
-                '|$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"'
+                '|$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)|$(getprop ro.debuggable)"'
             )
             res = self._logged_run("device state", ["shell", script], timeout=timeout,
                                    cancel=cancel)
@@ -2080,14 +2106,16 @@ class ADBHandler:
             )
             if not res.ok or line is None:
                 raise self._command_error("shell id -u; getprop", res)
-            uid, verity, booted, boot_id = (
-                part.strip() for part in (line.split("|") + [""] * 4)[:4])
+            uid, verity, booted, boot_id, debuggable = (
+                part.strip() for part in (line.split("|") + [""] * 5)[:5])
             return {
                 "root": uid == "0",
                 "uid": int(uid) if uid.isdigit() else None,
                 "verity": verity.lower(),
                 "boot_completed": booted == "1",
                 "boot_id": boot_id,
+                # ro.debuggable: adb root is allowed (None: the device did not say)
+                "debuggable": None if debuggable not in ("0", "1") else debuggable == "1",
             }
 
         return self._guard("session_state", _do, safe=safe)
