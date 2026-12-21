@@ -1,5 +1,12 @@
 # Changes
 
+## 1.2.1 (21.12.2026)
+
+- A device's terminal shows the new prompt right under "reconnected" again: when a device came back (Wi-Fi dropped and
+  returned), the old screen went into the scrollback with every row its clean screen had erased, a screen height of empty
+  lines between the two. Clear did the same in every terminal: the erased rows under the prompt went into the scrollback.
+  Only rows that show something go there now; an empty line inside the output stays.
+
 ## 1.2.0 (21.12.2026)
 
 What ADB Central and Shell Central had and 1.0.0 and 1.1.0 did not, and what was found in 1.1.0.
