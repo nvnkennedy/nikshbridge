@@ -182,6 +182,35 @@ def _long_command():
         else (b"sleep 5\n", "sleep")
 
 
+def _quiet(shell, spell=1.5, limit=30.0):
+    """Wait until *shell* has run nothing of its own for *spell* s in a row. A
+    shell's start-up runs programs (cmd's chcp, `groups` from a Linux system's
+    bashrc), and one look that found none came before them."""
+    deadline = time.monotonic() + limit
+    since = None
+    while time.monotonic() < deadline:
+        if shell.programs():
+            since = None
+        elif since is None:
+            since = time.monotonic()
+        elif time.monotonic() - since >= spell:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_quiet_shell_is_quiet_for_a_while_not_for_one_look():
+    """(Shell Central's CI on Linux, 21.12.: the first look found nothing, then the shell's
+    start-up ran `groups`, and the test below took it for its own command.)"""
+    looks = [[], ["groups"], ["groups"], []]
+
+    class Shell:
+        def programs(self):
+            return looks.pop(0) if looks else []
+    assert _quiet(Shell(), spell=0.3, limit=5)
+    assert looks == []                   # it looked past the one empty look
+
+
 @pytest.mark.skipif(not _PROGRAMS_KNOWN, reason="programs are read on Windows and Linux")
 def test_a_program_the_local_shell_started_is_named_while_it_runs():
     from shellcentral.gui.localshell import LocalShell
@@ -192,19 +221,13 @@ def test_a_program_the_local_shell_started_is_named_while_it_runs():
     drained.start()
     command, program = _long_command()
     try:
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and shell.programs():
-            time.sleep(0.2)              # (a shell's own start-up: cmd's chcp)
-        assert shell.programs() == []
+        assert _quiet(shell, limit=30), shell.programs()     # (its own start-up)
         shell.write(command)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline and program not in [p.lower() for p in shell.programs()]:
             time.sleep(0.2)
         assert program in [p.lower() for p in shell.programs()]
-        deadline = time.monotonic() + 30   # (it ends by itself)
-        while time.monotonic() < deadline and shell.programs():
-            time.sleep(0.2)
-        assert shell.programs() == []
+        assert _quiet(shell, limit=30), shell.programs()     # (it ends by itself)
     finally:
         shell.close()
     assert shell.programs() == []        # (closed)

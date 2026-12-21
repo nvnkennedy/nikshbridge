@@ -354,13 +354,22 @@ class ShellPage(QWidget):
         self.shell = shell
         self._was_open = True
         self._nowhere_said = self._shut = False
-        self._back()                     # (after a loss: the green rule, with the time away)
         gate = self._log_gate
         self.writer = Writer(shell.write, name="adb-shell-input", chunk=1024,
                              on_error=lambda exc: gate.emit(f"[ERROR] adb shell input: {exc}"))
         if shell.console:
-            # a new console starts by wiping the screen: what is there goes into the scrollback first
-            self.term.after_output(self.term.for_new_shell)
+            # a new console starts by wiping the screen: what is there goes into the scrollback first, but for the lines of the
+            # loss and the green rule, which the device prints at the top of its clean screen (with the setup line)
+            block, back = self._back(write=False)
+
+            def fresh():
+                row = self._block_row() if block else None
+                self._block_at = None
+                self._reprint = (b"".join(block) if row is not None else b"") + back
+                self.term.for_new_shell(drop_from=row)
+            self.term.after_output(fresh)
+        else:
+            self._back()                 # (after a loss: the green rule, with the time away)
         reader = self.reader = ReaderThread(shell.read)
         reader.closed.connect(lambda r=reader: self._on_end(r))
         reader.start()
@@ -384,7 +393,7 @@ class ShellPage(QWidget):
             return
         if self._prompt_shown():
             shell.hidden = [bytearray(), time.monotonic() + HIDE_S]
-            welcome = self._take_welcome()
+            welcome = self._take_reprint() + self._take_welcome()
             if shell.console:                    # (the device prints it, after the console's clean screen)
                 line = setup_line(clear=True, welcome=welcome)
                 if len(line) > LONGEST_LINE:     # (too long to type: shown here, above, as before)
@@ -400,7 +409,7 @@ class ShellPage(QWidget):
             dropped, self._pending = self._pending, None
             if dropped:
                 self.log.emit("[WARNING] adb shell: no prompt came; what was typed before it was not sent")
-            welcome = self._take_welcome()
+            welcome = self._take_reprint() + self._take_welcome()
             if welcome:
                 self.term.notice(welcome)
             return
@@ -449,23 +458,64 @@ class ShellPage(QWidget):
 
     # ---- the lines of a connection's states (R5-D): a rule with the time, each state once ----
     _GREY, _GREEN, _RED = "90", "32", "31"
+    # The lines written while the device is away (its block), and where the first is on the screen: (row, lines pushed into the
+    # scrollback by then). A new console's clean screen leaves them out of the scrollback, and the device prints them again at the
+    # top of its screen, right above the new prompt (a bench test of 1.2.1, 21.12.: "I have to scroll up to see reconnect").
+    _block = None
+    _block_at = None
+    _reprint = b""
+
+    @staticmethod
+    def _rule_line(text: str, colour: str) -> bytes:
+        """ADB Central's rule: four lines each side (it ran to the terminal's edge: too long for the device to print again)."""
+        return f"\x1b[{colour}m──── {text} ────\x1b[0m\r\n".encode("utf-8")
 
     def _rule(self, text: str, colour: str) -> None:
-        head = f"──── {text} "
-        line = head + "─" * max(4, (self.term.cols or 80) - 1 - len(head))
-        self.term.notice(f"\x1b[{colour}m{line}\x1b[0m\r\n".encode("utf-8"), line=True)
+        self._line(self._rule_line(text, colour))
 
     def _note(self, text: str) -> None:
-        self.term.notice(f"\x1b[{self._GREY}m  {text}\x1b[0m\r\n".encode("utf-8"), line=True)
+        self._line(f"\x1b[{self._GREY}m  {text}\x1b[0m\r\n".encode("utf-8"))
+
+    def _line(self, data: bytes) -> None:
+        self.term.notice(data, line=True)
+        if self._block is not None:
+            self._block.append(data)
+
+    def _start_block(self) -> None:
+        """The device went: the lines from here on are its block. One the device never printed (the new shell went before its first
+        prompt) is shown here first: nothing is lost."""
+        reprint, self._reprint = self._reprint, b""
+        if reprint:
+            self.term.notice(reprint, line=True)
+        self._block, self._block_at = [], None
+
+    def _mark_block(self) -> None:
+        screen = self.term.screen       # (run after the block's first line: the cursor is on the line under it)
+        self._block_at = None if screen.in_alt_screen else (screen.cursor.y - 1, screen.history.pushed)
+
+    def _block_row(self):
+        """The screen row the block starts at now; None if it is not on the main screen in one piece any more (Clear, a program's
+        own screen, scrolled off)."""
+        at, screen = self._block_at, self.term.screen
+        if at is None or screen.in_alt_screen:
+            return None
+        row = at[0] - (screen.history.pushed - at[1])
+        return row if 0 <= row < screen.lines else None
+
+    def _take_reprint(self) -> bytes:
+        reprint, self._reprint = self._reprint, b""
+        return reprint
 
     def _lost(self, state: str = "") -> None:
         """The connection went: one grey rule with the time, then each new *state* once, in grey under it."""
         if self._lost_at is None:
             self._lost_at, self._lost_states = time.time(), []
+            self._start_block()
             if self._was_open:
                 self._rule(f"connection lost {time.strftime('%H:%M:%S')} · reconnects when the device is back", self._GREY)
             else:
                 self._rule(f"waiting {time.strftime('%H:%M:%S')} · the shell opens when the device is back", self._GREY)
+            self.term.after_output(self._mark_block)
         if state and state not in self._lost_states:
             self._lost_states.append(state)
             self._note(state)
@@ -474,24 +524,35 @@ class ShellPage(QWidget):
         """The shell closed and nothing brings it back by itself: a red rule with the time and Shift+R, the reason under it.
         Never open here yet: it says "not connected", and Shift+R tries again."""
         self._shut = True
-        if self._lost_at is None:
+        first = self._lost_at is None
+        if first:
             self._lost_at, self._lost_states = time.time(), []
+            self._start_block()
         if self._was_open:
             self._rule(f"{what} {time.strftime('%H:%M:%S')} · Shift+R reconnects", self._RED)
         else:
             self._rule(f"not connected {time.strftime('%H:%M:%S')} · Shift+R tries again", self._RED)
+        if first:
+            self.term.after_output(self._mark_block)
         if why and why not in self._lost_states:
             self._lost_states.append(why)
             self._note(why)
         self.term.reconnect_armed = True
 
-    def _back(self) -> None:
-        """The shell is open again after a loss: a green rule with the time and how long it was away."""
+    def _back(self, write: bool = True):
+        """The shell is open again after a loss: a green rule with the time and how long it was away. *write* False (a console,
+        whose clean screen is coming): not written here; (the block's lines, the rule) are returned for the device to print."""
+        block, self._block = self._block or [], None
         if self._lost_at is None:
-            return
+            return [], b""
         away = max(0, int(time.time() - self._lost_at))
         self._lost_at, self._lost_states = None, []
-        self._rule(f"reconnected {time.strftime('%H:%M:%S')} · was away {away // 60}:{away % 60:02d}", self._GREEN)
+        line = self._rule_line(f"reconnected {time.strftime('%H:%M:%S')} · was away {away // 60}:{away % 60:02d}", self._GREEN)
+        if not write:
+            return block, line
+        self._block_at = None
+        self.term.notice(line, line=True)
+        return [], b""
 
     def _say(self, text: str, colour: str, armed: bool = False) -> None:
         gap = "  " if len(text) + 30 < self.term.cols else "\r\n"

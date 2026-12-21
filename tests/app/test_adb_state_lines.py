@@ -5,7 +5,7 @@ import re
 
 import pytest  # noqa: F401  (the fixtures come from test_adb_session)
 
-from test_adb_session import device, opened, qapp, wait  # noqa: F401  (the fixtures)
+from test_adb_session import device, opened, qapp, spin, wait  # noqa: F401  (the fixtures)
 
 _TIME = r"\d\d:\d\d:\d\d"
 
@@ -47,6 +47,43 @@ def test_the_new_prompt_follows_the_back_rule_with_no_empty_lines(qapp, opened, 
     after = after_rule() or []
     empty = next(i for i, line in enumerate(after) if line.strip())
     assert empty == 0, f"{empty} empty lines between the back rule and {after[empty]!r}"
+
+
+def test_after_a_reconnect_the_lines_of_the_loss_stand_right_above_the_new_prompt(qapp, opened, device):  # noqa: F811
+    """(A bench test of 1.2.1, 21.12.: "instead of showing reconnect it straight away goes to the first line after reconnect and
+    I have to scroll up to see reconnect".) On Windows the new console's clean screen moved the lost and reconnected rules into
+    the scrollback with the old screen: the new prompt stood alone at the top. They are on the screen now, right above the
+    prompt, the old output above them in the scrollback, each line once."""
+    tab = opened().ready()
+    device.unplug()
+    wait(qapp, lambda: _count(tab, r"^──── connection lost ") == 1, f"no lost rule: {_lines(tab)[-6:]}")
+    device.plug()
+
+    def shown():
+        return [line.rstrip() for line in tab.page.term.screen.display]
+
+    def prompt_under_back():
+        rows = shown()
+        at = [i for i, row in enumerate(rows) if row.startswith("──── reconnected ")]
+        return bool(at) and at[-1] + 1 < len(rows) and re.match(r"^[\w.-]+:/\S* [$#]", rows[at[-1] + 1]) is not None
+    assert spin(qapp, prompt_under_back, 40), (f"the reconnected rule is not right above the prompt on the screen: "
+                                               f"{[ascii(row[:80]) for row in shown() if row]} | "
+                                               f"all: {[ascii(line[:80]) for line in _lines(tab)[-12:]]}")
+    rows = shown()
+    back = max(i for i, row in enumerate(rows) if row.startswith("──── reconnected "))
+    lost = [i for i, row in enumerate(rows) if row.startswith("──── connection lost ")]
+    assert lost and lost[-1] < back and all(row.startswith("  ") for row in rows[lost[-1] + 1:back]), rows[:8]
+    assert _count(tab, r"^──── connection lost ") == 1 and _count(tab, r"^──── reconnected ") == 1, _lines(tab)[-12:]
+
+
+def test_a_rule_is_as_adb_centrals_four_lines_each_side(qapp, opened):  # noqa: F811
+    """ADB Central's rules end in four lines, as they begin; NikShBridge's ran to the terminal's edge. Short, the device can print
+    them again at the top of a new console (above)."""
+    tab = opened().ready()
+    tab.page.shell.pages[0].give_up("the device did not come back")
+    wait(qapp, lambda: _count(tab, r"^──── shell closed ") == 1, f"{_lines(tab)[-6:]}")
+    line = next(line for line in _lines(tab) if line.startswith("──── shell closed "))
+    assert re.fullmatch(rf"──── shell closed {_TIME} · Shift\+R reconnects ────", line), line
 
 
 def test_a_new_state_while_away_is_one_grey_line_under_the_rule(qapp, opened):  # noqa: F811

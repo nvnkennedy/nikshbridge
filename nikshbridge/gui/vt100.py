@@ -1726,22 +1726,25 @@ class Vt100Terminal(QWidget):
                                   f"Output saved to {path}", self)
 
     # ---- misc ----
-    def for_new_shell(self):
+    def for_new_shell(self, *, drop_from=None):
         """A new console starts by wiping the screen: what the shell before it left there goes into the scrollback first, from the screen
-        that shell had, not from that of a program it ran."""
+        that shell had, not from that of a program it ran. *drop_from*: the rows from this one on are left out (the new shell prints
+        them again at the top of its screen)."""
         self.stream.reset()
         self.screen.new_program()
-        self.clear()
+        self.clear(drop_from=drop_from)
 
-    def clear(self):
+    def clear(self, *, drop_from=None):
         """Clear the visible screen only — the scrollback and the on-disk capture
-        are kept, so you can still scroll up or 'Save all output'."""
+        are kept, so you can still scroll up or 'Save all output'. *drop_from*: only
+        the rows above this one go into the scrollback."""
         screen = self.screen
         try:
             if not screen.in_alt_screen:
                 # move what is on screen into the scrollback instead of losing it, up to the last row that shows something:
                 # rows a clear or an erase went over hold blank cells, and a screen height of them went in (a bench test, 21.12.)
-                last = max((y for y in range(screen.lines) if shows(screen.buffer.get(y))),
+                rows = screen.lines if drop_from is None else max(0, min(int(drop_from), screen.lines))
+                last = max((y for y in range(rows) if shows(screen.buffer.get(y))),
                            default=-1)
                 for y in range(last + 1):
                     screen._push_history(screen.buffer[y])
