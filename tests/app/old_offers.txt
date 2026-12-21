@@ -60,7 +60,7 @@ Terminal: Copy all | bar | Copy all
 Terminal: Paste | bar | Paste
 Terminal: Save | bar | Save output
 Terminal: Clear | bar | Clear
-Terminal: pinned to the latest output | bar | Follow output
+Terminal: pinned to the latest output | bar | ↓ Latest
 Terminal: Copy | bar | Copy
 Terminal: text smaller | bar | A−
 Terminal: text larger | bar | A+

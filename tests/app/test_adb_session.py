@@ -127,10 +127,20 @@ def test_the_engine_keeps_its_files_in_nikshbridges_folder():
     assert tools.managed_tools_dir().startswith(paths.state_dir())
 
 
-def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
-    began = time.monotonic()
+def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device, monkeypatch):
+    # The tab is built without waiting on the device: no adb client is started on the window's thread while it is built. (It was
+    # "built in under 3 s": on a busy PC, 21.12. at 100 % load, 1.2.1's own code took 7 and 12 s - a time says nothing there.)
+    import threading
+    from nikshbridge.adb import adbproc
+    on_the_window, started = [], adbproc.popen
+
+    def watched(cmd, **kwargs):
+        if threading.current_thread() is threading.main_thread():
+            on_the_window.append(" ".join(map(str, cmd))[:120])
+        return started(cmd, **kwargs)
+    monkeypatch.setattr(adbproc, "popen", watched)
     tab = opened()
-    built = time.monotonic() - began
+    monkeypatch.setattr(adbproc, "popen", started)
     assert split_view.page_names(tab.page) == ["Terminal", "Logcat", "Files", "Remote", "Apps", "Phone"]
     assert not split_view.ready(tab.page, "Files")       # (nothing in it yet)
     tab.ready()
@@ -141,7 +151,7 @@ def test_it_connects_and_has_what_the_window_asks_for(qapp, opened, device):
     assert "Android 14" in tab.page.status.text()
     assert [b.text() for b in tab.page.page_bar._offered()] == ["Screen", "Split", "Reboot", "More"]
     assert glyphs.KINDS["adb"] and page_bar.page_look("Remote")[0] == "remote"
-    assert built < 3.0
+    assert on_the_window == [], on_the_window
     assert all(c["all"][:2] == ["-s", SERIAL] for c in device.shells())
 
 
@@ -303,25 +313,26 @@ def test_a_second_terminal_is_a_page_of_its_own(qapp, opened, device):
     assert tab.page.term_page.at_prompt()
 
 
-def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, opened, device, monkeypatch):
-    """ADB Central's row over a device's terminal had Follow output, Copy and Restart ADB; here it had a one-shot Latest, and Restart
-    ADB only in More (the audit of 20.12.). Follow output on: the view stays at the latest output as it comes, and a click that turns it
-    on goes to the end (Latest's job). Off: the view stays where it is while a command runs, to read back. Copy: the selection.
-    Restart ADB: what More › Restart the adb server does."""
+def test_the_terminals_row_has_latest_copy_and_restart_adb(qapp, opened, device, monkeypatch):
+    """ADB Central's row over a device's terminal had Follow output, Copy and Restart ADB (the audit of 20.12.). Since 1.3.0 "↓ Latest"
+    is in Follow output's place (a bench test, 21.12.: "Logs shud always go to latest or have latest button enabled or disabled";
+    one control, as in ADB Central 1.8.0): at the end the view follows its output; scrolled back it stays where it is while a
+    command runs, to read back, and Latest says so, counts what came, and brings it back. Copy: the selection. Restart ADB: what
+    More › Restart the adb server does."""
     from PySide6.QtWidgets import QPushButton
 
     from nikshbridge.adb.gui import devices
     tab = opened().ready()
     page, term = tab.page.term_page, tab.page.term
     buttons = {b.property("label"): b for b in page.toolbar.findChildren(QPushButton)}
-    assert {"Follow output", "Copy", "Restart ADB"} <= set(buttons) and "Latest" not in buttons, list(buttons)
-    follow = buttons["Follow output"]
+    assert {"Copy", "Restart ADB"} <= set(buttons) and "Follow output" not in buttons, list(buttons)
+    latest = page.btn_latest
     top_line = lambda: term.screen.row_text(len(term.screen.history.top) - term._view_offset).rstrip()      # noqa: E731
-    assert follow.isCheckable() and follow.isChecked()          # (a terminal follows its output from the start)
+    assert latest.text() == "↓ Latest" and not latest.isEnabled()     # (a terminal follows its output from the start)
     tab.type("flood 300\r")
     tab.says("line 299")
-    follow.click()                                              # off: what comes does not move the view
-    assert not follow.isChecked()
+    term._scroll_lines(20)                                      # read back: what comes does not move the view
+    assert latest.isEnabled()
     shown = top_line()
     tab.type("flood 100\r")
     # (the next command once this one is done: typed ahead, a pty echoes it at once, and on Linux and the Mac its answer came
@@ -340,12 +351,13 @@ def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, open
                              f"{page.shell is not None and page.shell.wait(0)!r}; log {tab.lines[-8:]!r}; "
                              f"screen end {tab.all_text()[-120:]!r}") from None
     assert term._view_offset >= 100 and top_line() == shown, (term._view_offset, top_line(), shown)
-    follow.click()                                              # on: at the end at once
-    assert follow.isChecked() and term._view_offset == 0
+    assert latest.text().startswith("↓ Latest (+"), latest.text()      # (the lines that came meanwhile)
+    latest.click()                                              # at the end at once, following again
+    assert term._following and term._view_offset == 0 and not latest.isEnabled() and latest.text() == "↓ Latest"
     term._scroll_lines(5)                                       # read back with the wheel: it does not follow now, and says so
-    assert not follow.isChecked()
+    assert latest.isEnabled()
     term.scroll_to_bottom()
-    assert follow.isChecked()
+    assert not latest.isEnabled()
 
     monkeypatch.setattr(term, "selected_text", lambda: "picked out")
     buttons["Copy"].click()

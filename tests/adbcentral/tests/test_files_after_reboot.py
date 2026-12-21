@@ -641,7 +641,11 @@ def test_a_copy_to_a_device_that_is_gone_ends(stalled):
     assert time.monotonic() - started < 20 and len(looks) == 3
 
 
-def test_a_copy_that_moves_is_never_cut(stalled):
+def test_a_copy_that_moves_is_never_cut(stalled, monkeypatch):
+    # (a copy that moves writes every 0.15 s; the 0.5 s the fixture gives for speed was shorter than the stand-in's own start on a
+    #  busy PC - a fresh Python at the runner's lowest priority, 21.12. at 94-100 % load - and it was cut before its first byte:
+    #  the start gets room, every gap between its writes stays far below it)
+    monkeypatch.setattr(ADBHandler, "_GONE_AFTER_S", 3.0)
     code = ("import sys, time\n"
             "with open(sys.argv[1], 'wb') as fh:\n"
             "    for _ in range(12):\n"
