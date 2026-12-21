@@ -106,7 +106,7 @@ def test_the_saved_card_names_the_file_its_folder_and_size(window, tmp_path):
     assert card is not None and card.isVisible()
     assert card.title.text() == "Log saved"
     assert card.body.text() == os.path.basename(path)         # whole, on one line
-    assert not card.body.wordWrap()
+    assert card.body.heightForWidth(card.body.width()) < 2 * card.body.fontMetrics().lineSpacing()
     assert path in card.body.toolTip()                        # the full path
     assert card.detail.text() == f"in Desktop · {human_size(219_000)}"
     assert [b.text() for b in _buttons(card)] == ["Open", "Show in folder", "Copy path"]
@@ -124,16 +124,16 @@ def test_the_saved_card_names_the_file_its_folder_and_size(window, tmp_path):
     assert card.x() + card.width() == window.width() - toast._SIDE
 
 
-def test_a_long_file_name_is_shortened_in_the_middle(window, tmp_path):
+def test_a_long_file_name_is_wrapped_whole(window, tmp_path):
+    """(A bench test, 21.12.: "toast popup are truncated".) It was shortened in the middle; a card never cuts now."""
     name = ("bugreport-2026-12-05-18-10-12-with-a-very-long-build-fingerprint-name-"
             "and-even-more-of-it-to-be-sure-it-cannot-fit-on-one-line.zip")
     path = _file(tmp_path, name, size=10, folder="a&b team")
     card = window._toasts.saved(path, "bug report")
     shown = card.body.text()
-    assert "…" in shown and shown != name
-    head, tail = shown.split("…")
-    assert head and tail and name.startswith(head) and name.endswith(tail)
-    assert card.body.fontMetrics().horizontalAdvance(shown) <= card.body.width()
+    assert "…" not in shown and shown.replace("\u200b", "") == name
+    assert card.body.wordWrap() and card.body.height() >= 2 * card.body.fontMetrics().lineSpacing()
+    assert _inside(card, card.body)
     assert card.title.text() == "Bug report saved"
     assert card.detail.text() == "in a&b team · 10 B"
     assert "a&amp;b team" in card.body.toolTip()            # a path is never markup

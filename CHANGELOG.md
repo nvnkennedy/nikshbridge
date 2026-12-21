@@ -1,5 +1,25 @@
 # Changes
 
+## 1.3.0 (21.12.2026)
+
+- After a device came back, its terminal shows "connection lost" and "reconnected" right above the new prompt again, as ADB
+  Central does: on Windows the new console's clean screen took them into the scrollback with the old screen, and the prompt
+  stood alone at the top ("I have to scroll up to see reconnect"). Now the old screen goes into the scrollback without them, and
+  the device prints them at the top of its screen; each line is there once.
+- The terminal's rules are ADB Central's: four lines each side ("──── reconnected 10:55:53 · was away 0:29 ────"), no longer
+  drawn to the terminal's edge.
+- Play / pause, Next and Previous reach the app on a car (Android Automotive): they went by the shell's own media-session
+  command, which reached nothing there ("not confirmed" for the car's YouTube). On a car the key now goes as the steering wheel
+  sends it, through the car service (`cmd car_service inject-key`); a way the device refuses is followed by the next, still one
+  key.
+- A media key is said as done only when the app it went to changed: a change anywhere else (another app's or a radio's state)
+  said "Play / pause → YouTube" while YouTube had not paused.
+- A card says all it has to say ("toast popup are truncated for device controls"): no more cut after 8 lines, its detail after
+  3, an error after 14, or a saved file's name in the middle; only what would not fit the window's height is shortened. A card
+  over the device's screen keeps its hole when the screen is placed again (every half second: the part over the screen was
+  gone); on a narrow window a card is never wider than the window; the screen's "saved" cards and short notices are the
+  window's own cards (they came as cards of their own, over the window's).
+
 ## 1.2.1 (21.12.2026)
 
 - A device's terminal shows the new prompt right under "reconnected" again: when a device came back (Wi-Fi dropped and

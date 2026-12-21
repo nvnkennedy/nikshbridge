@@ -2556,6 +2556,7 @@ class MirrorPanel(QWidget):
             host = _VideoHost(window, on_child_click=self._on_embedded_child_click,
                               on_view=self._on_view_event)
             self._video_host = host
+            host.place_mask = self._place_video_host  # (a card over it: placed again, with the card's hole)
             self.destroyed.connect(host.deleteLater)  # (never before scrcpy has gone)
             self._paint_under_host(window)
         elif host.parentWidget() is not window:
@@ -2642,11 +2643,14 @@ class MirrorPanel(QWidget):
             if not host.isHidden():
                 host.hide()  # scrolled out of sight
             return
-        if shown == QRect(QPoint(0, 0), self.container.size()):
+        from ...gui import toast
+        # (with the holes for the cards over it: placed every half second, the mask wiped them and the cards were cut)
+        region = toast.masked(host, QRegion(shown))
+        if region == QRegion(QRect(QPoint(0, 0), self.container.size())):
             if not host.mask().isEmpty():
                 host.clearMask()
-        elif host.mask() != QRegion(shown):
-            host.setMask(QRegion(shown))
+        elif host.mask() != region:
+            host.setMask(region)
         if host.isHidden() and bool(self._child_hwnd) and self.isVisible():
             host.show()  # scrolled back into sight
             self._view_timer.start()

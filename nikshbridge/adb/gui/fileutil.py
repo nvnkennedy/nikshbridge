@@ -239,6 +239,17 @@ def notification_toast(parent, title: str, message: str, *, action_text: str = "
     return toast
 
 
+def _window_cards(widget):
+    """The cards of the NikShBridge window *widget* is in (gui.toast's ToastHost), or None outside one."""
+    if widget is None:
+        return None
+    try:
+        from ...gui import toast
+    except ImportError:                  # pragma: no cover
+        return None
+    return toast.host_of(widget)
+
+
 def saved_toast(parent, path: str, what: str = "file"):
     """The "<What> saved" card: a green check, the file's name on one line
     (shortened in the middle when long, the full path in its tooltip and its
@@ -248,6 +259,9 @@ def saved_toast(parent, path: str, what: str = "file"):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QLabel
 
+    cards = _window_cards(parent)
+    if cards is not None:                # (one of the window's own cards: a card of its own lay over them)
+        return cards.saved(path, what)
     host = parent.window() if parent is not None else None
     what = (what or "file").strip()
     title = f"{what[:1].upper()}{what[1:]} saved"
@@ -1136,6 +1150,10 @@ def activity_toast(parent, message: str, *, level: str = "info", action_text: st
     """
     import time
 
+    cards = _window_cards(parent) if progress is None and on_cancel is None and not key else None
+    if cards is not None:                # (one of the window's own cards: a card of its own lay over them)
+        return cards.activity(message, level=level, detail=detail, action_text=action_text, action=action,
+                              duration_ms=duration_ms)
     host = parent.window() if parent is not None else None
     if host is None:
         return None

@@ -59,9 +59,10 @@ _ACTIVITY_TEXT = (200, 460)   # an activity card's text column: least, most
 _NOTE_TEXT = (250, 520)       # a saved card's text column
 _ERROR_WIDTH = (420, 680)     # the error card's width on a roomy window
 _PROGRESS_MIN = 240        # an activity card's text column with a progress bar
-_ACTIVITY_LINES = 8        # an activity message wraps to at most this
-_DETAIL_LINES = 3          # ...its detail line to this
-_ERROR_LINES = 14          # ...an error message to this (Copy has all of it)
+# A card shows all its text (a bench test, 21.12.: "toast popup are truncated"): only what would not fit the window's height at
+# all is shortened (the log and Copy have it).
+_ROOM_ACTIVITY = 40        # pixels of the window's height an activity card's text may not use
+_ROOM_ERROR = 120          # ...an error card's (its title and buttons)
 _MAX_SAVED = 4             # saved cards on screen; the oldest makes room
 _SAVED_S = 7.0             # a saved card goes after this (paused while pointed at)
 _PROGRESS_IDLE_S = 30.0    # a progress under 100% stays up this long without news
@@ -383,8 +384,17 @@ SCREENS: list = []
 
 
 def make_room_on(screen) -> None:
-    """*screen*, a native window over a page, leaves a hole wherever a card lies over it."""
+    """*screen*, a native window over a page, leaves a hole wherever a card lies over it. A screen that places itself (and sets
+    its own mask: the part of it that shows) has ``place_mask()``: it is asked to place itself again, and takes the holes in
+    with :func:`masked`."""
     SCREENS.append(screen)
+
+
+def masked(screen, shown) -> QRegion:
+    """*shown* (the part of *screen* that shows, a QRegion) less the holes for the cards over it. The screen placed itself every
+    half second and its mask wiped the holes: the cards over it were cut."""
+    holes = getattr(screen, "_card_holes", None)
+    return QRegion(shown).subtracted(holes) if holes is not None and not holes.isEmpty() else QRegion(shown)
 
 
 class _Card(QFrame):
@@ -882,8 +892,7 @@ class ToastHost(QObject):
         limit = self._limit(chrome, _ACTIVITY_TEXT, scale)
         metrics = label.fontMetrics()
         room = limit - _label_extra(label)
-        lines = max(1, min(_ACTIVITY_LINES,
-                           (self.window.height() - 40) // max(1, metrics.lineSpacing())))
+        lines = max(1, (self.window.height() - _ROOM_ACTIVITY) // max(1, metrics.lineSpacing()))
         label.setText(_shortened(_breakable(card.message, metrics, room), metrics, room,
                                  lines, "(shortened — the log has all of it)"))
         label.setMinimumWidth(0)
@@ -892,8 +901,10 @@ class ToastHost(QObject):
         if not detail.isHidden():
             dm = detail.fontMetrics()
             droom = limit - _label_extra(detail)
+            used = label.heightForWidth(min(limit, room + _label_extra(label))) // max(1, dm.lineSpacing())
+            dlines = max(1, (self.window.height() - _ROOM_ACTIVITY) // max(1, dm.lineSpacing()) - used)
             detail.setText(_shortened(_breakable(card.detail_text, dm, droom), dm, droom,
-                                      _DETAIL_LINES, "(shortened)"))
+                                      dlines, "(shortened — the log has all of it)"))
             detail.setMinimumWidth(0)
             detail.setMaximumWidth(_QWIDGETSIZE_MAX)
             width = max(width, _one_line_width(detail, limit))
@@ -913,9 +924,9 @@ class ToastHost(QObject):
     def _limit(self, chrome: int, span, scale: float) -> int:
         """The widest a card's text column may be: the window's room less the
         side gaps, between *span*'s least and most."""
-        least, most = round(span[0] * scale), round(span[1] * scale)
-        limit = min(most, self.window.width() - 2 * _SIDE - chrome)
-        return max(40, max(limit, min(least, most)))
+        most = round(span[1] * scale)
+        # (never wider than the window: a card past its edge was cut there - the least width came first before)
+        return max(40, min(most, self.window.width() - 2 * _SIDE - chrome))
 
     # ---- the saved card ----
     def saved(self, path: str, what: str = "file"):
@@ -944,7 +955,7 @@ class ToastHost(QObject):
         card.title = _label("toastTitle")
         card.title.setText(f"{what[:1].upper()}{what[1:]} saved")
         name = os.path.basename(path.rstrip("\\/")) or path
-        card.body = _label("toastBody", wrap=False)
+        card.body = _label("toastBody")         # (wrapped: a long name was cut in the middle)
         card.body.setText(name)
         card.body.setToolTip(f"<nobr>{html.escape(path)}</nobr>")   # never markup
         card.detail = _label("toastDetail")
@@ -991,10 +1002,10 @@ class ToastHost(QObject):
                                      limit - _label_extra(label)))
             width = max(width, _one_line_width(label, limit))
         body = card.body
-        wanted = body.fontMetrics().horizontalAdvance(name) + _label_extra(body)
-        width = max(width, min(limit, wanted))
-        body.setText(body.fontMetrics().elidedText(name, Qt.ElideMiddle,
-                                                   width - _label_extra(body)))
+        body.setMinimumWidth(0)
+        body.setMaximumWidth(_QWIDGETSIZE_MAX)
+        body.setText(_breakable(name, body.fontMetrics(), limit - _label_extra(body)))
+        width = max(width, _one_line_width(body, limit))
         for label in (card.title, card.body, card.detail):
             label.setFixedWidth(width)
         _fit(card, chrome + width)
@@ -1044,8 +1055,9 @@ class ToastHost(QObject):
         card.title.setFixedWidth(column)
         card.text.setFixedWidth(column)
         metrics = card.text.fontMetrics()
+        lines = max(1, (self.window.height() - _ROOM_ERROR) // max(1, metrics.lineSpacing()))
         card.text.setText(_shortened(_breakable(message, metrics, text_width), metrics,
-                                     text_width, _ERROR_LINES,
+                                     text_width, lines,
                                      "(shortened — Copy or Show log has all of it)"))
         _fit(card, chrome + column)
         self._present(card)
@@ -1197,13 +1209,17 @@ class ToastHost(QObject):
         for screen in SCREENS:
             try:
                 area = screen.rect()
-                region, cut = QRegion(area), False
+                holes = QRegion()
                 for card in cards:
                     place = QRect(screen.mapFromGlobal(card.mapToGlobal(QPoint(0, 0))), card.size())
                     if screen.isVisible() and place.intersects(area):
-                        region, cut = region.subtracted(QRegion(place)), True
-                if cut:
-                    screen.setMask(region)
+                        holes = holes.united(QRegion(place))
+                screen._card_holes = holes
+                place_mask = getattr(screen, "place_mask", None)
+                if callable(place_mask):
+                    place_mask()                 # (the screen's own mask, with the holes in it)
+                elif not holes.isEmpty():
+                    screen.setMask(QRegion(area).subtracted(holes))
                 elif not screen.mask().isEmpty():
                     screen.clearMask()
             except RuntimeError:             # (being deleted)
