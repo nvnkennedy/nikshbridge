@@ -360,16 +360,7 @@ class ShellPage(QWidget):
         self.writer = Writer(shell.write, name="adb-shell-input", chunk=1024,
                              on_error=lambda exc: gate.emit(f"[ERROR] adb shell input: {exc}"))
         if shell.console:
-            # a new console starts by wiping the screen: what is there goes into the scrollback first, but for the lines of the
-            # loss and the green rule, which the device prints at the top of its clean screen (with the setup line)
-            block, back = self._back(write=False)
-
-            def fresh():
-                row = self._block_row() if block else None
-                self._block_at = None
-                self._reprint = (b"".join(block) if row is not None else b"") + back
-                self.term.for_new_shell(drop_from=row)
-            self.term.after_output(fresh)
+            self._fresh_console()
         else:
             self._back()                 # (after a loss: the green rule, with the time away)
         reader = self.reader = ReaderThread(shell.read)
@@ -417,6 +408,18 @@ class ShellPage(QWidget):
             return
         qtutil.single_shot(150, self, lambda: self._at_first_prompt(shell, tries - 1))
 
+    def _fresh_console(self) -> None:
+        """A new console starts by wiping the screen: what is there goes into the scrollback first, but for the lines of the
+        loss and the green rule, which the device prints at the top of its clean screen (with the setup line)."""
+        block, back = self._back(write=False)
+
+        def fresh():
+            row, whole = self._block_row(block)
+            # (what waits from a shell replaced before its first prompt stays: this adds to it - the independent review)
+            self._reprint += (b"".join(block) if whole else b"") + back
+            self.term.for_new_shell(drop_from=row)
+        self.term.after_output(fresh)
+
     def _on_open_failed(self, why: str) -> None:
         thread, self._opening = self._opening, None
         qtutil.park_thread(thread)
@@ -460,11 +463,10 @@ class ShellPage(QWidget):
 
     # ---- the lines of a connection's states (R5-D): a rule with the time, each state once ----
     _GREY, _GREEN, _RED = "90", "32", "31"
-    # The lines written while the device is away (its block), and where the first is on the screen: (row, lines pushed into the
-    # scrollback by then). A new console's clean screen leaves them out of the scrollback, and the device prints them again at the
-    # top of its screen, right above the new prompt (a bench test of 1.2.1, 21.12.: "I have to scroll up to see reconnect").
+    # The lines written while the device is away (its block). A new console's clean screen leaves them out of the scrollback, and
+    # the device prints them again at the top of its screen, right above the new prompt (a bench test of 1.2.1, 21.12.: "I have to
+    # scroll up to see reconnect").
     _block = None
-    _block_at = None
     _reprint = b""
 
     @staticmethod
@@ -489,20 +491,24 @@ class ShellPage(QWidget):
         reprint, self._reprint = self._reprint, b""
         if reprint:
             self.term.notice(reprint, line=True)
-        self._block, self._block_at = [], None
+        self._block = []
 
-    def _mark_block(self) -> None:
-        screen = self.term.screen       # (run after the block's first line: the cursor is on the line under it)
-        self._block_at = None if screen.in_alt_screen else (screen.cursor.y - 1, screen.history.pushed)
-
-    def _block_row(self):
-        """The screen row the block starts at now; None if it is not on the main screen in one piece any more (Clear, a program's
-        own screen, scrolled off)."""
-        at, screen = self._block_at, self.term.screen
-        if at is None or screen.in_alt_screen:
-            return None
-        row = at[0] - (screen.history.pushed - at[1])
-        return row if 0 <= row < screen.lines else None
+    def _block_row(self, block):
+        """(the screen row *block*'s first line is on now, whether the device prints the whole block again). Found by its text
+        (its rule has the time to the second): a row kept from when it was written moved with a resize (the independent review:
+        output above it was dropped). On a full-screen program's screen (gone with the new shell) it is printed again whole; not
+        on the screen (Clear, scrolled off) it stays in the scrollback."""
+        screen = self.term.screen
+        if not block:
+            return None, False
+        if screen.in_alt_screen:
+            return None, True
+        first = strip_ansi(block[0].decode("utf-8", "replace")).strip()
+        top = len(screen.history.top)
+        for y in range(screen.lines - 1, -1, -1):
+            if screen.row_text(top + y).strip() == first:
+                return y, True
+        return None, False
 
     def _take_reprint(self) -> bytes:
         reprint, self._reprint = self._reprint, b""
@@ -517,7 +523,6 @@ class ShellPage(QWidget):
                 self._rule(f"connection lost {time.strftime('%H:%M:%S')} · reconnects when the device is back", self._GREY)
             else:
                 self._rule(f"waiting {time.strftime('%H:%M:%S')} · the shell opens when the device is back", self._GREY)
-            self.term.after_output(self._mark_block)
         if state and state not in self._lost_states:
             self._lost_states.append(state)
             self._note(state)
@@ -534,8 +539,6 @@ class ShellPage(QWidget):
             self._rule(f"{what} {time.strftime('%H:%M:%S')} · Shift+R reconnects", self._RED)
         else:
             self._rule(f"not connected {time.strftime('%H:%M:%S')} · Shift+R tries again", self._RED)
-        if first:
-            self.term.after_output(self._mark_block)
         if why and why not in self._lost_states:
             self._lost_states.append(why)
             self._note(why)
@@ -552,7 +555,6 @@ class ShellPage(QWidget):
         line = self._rule_line(f"reconnected {time.strftime('%H:%M:%S')} · was away {away // 60}:{away % 60:02d}", self._GREEN)
         if not write:
             return block, line
-        self._block_at = None
         self.term.notice(line, line=True)
         return [], b""
 

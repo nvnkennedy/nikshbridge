@@ -40,7 +40,8 @@
 - adb root, unroot and remount over Wi-Fi: adb printed "restarting adbd as root", then timed out waiting for the device (a
   device on the network does not come back by itself) and exited 1, and NikShBridge said "[ERROR] adb root" while adbd ran as
   root. A restart is taken as one now, the device is connected again at once and every 2 s until adbd answers as asked (20 s
-  at most), and a build that refuses root is an error still.
+  at most; a link adb still keeps as offline is dropped once and made again), and a build that refuses root is an error
+  still. `nikshbridge adb root` / `unroot` exit with 1 ("ok": false with --json) when adbd did not come back as asked.
 - A device command may be typed as "adb root" or "root", "adb devices" or "devices", "adb shell cmd wifi status" or "cmd wifi
   status", in the quick commands, Run on all devices and at the device prompt: "adb shell X" runs X, an adb command runs as
   adb -s SERIAL … on this PC (adb root / unroot / remount / reboot the device page's own ways: "adb reboot bootloader",

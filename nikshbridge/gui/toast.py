@@ -390,11 +390,25 @@ def make_room_on(screen) -> None:
     SCREENS.append(screen)
 
 
+def _holes(screen, cards) -> QRegion:
+    """Where *cards* lie over *screen*, in its own coordinates, now."""
+    holes, area = QRegion(), screen.rect()
+    if not screen.isVisible():
+        return holes
+    for card in cards:                   # (the cards _arrange shows: one about to appear is not visible yet)
+        if _alive(card):
+            place = QRect(screen.mapFromGlobal(card.mapToGlobal(QPoint(0, 0))), card.size())
+            if place.intersects(area):
+                holes = holes.united(QRegion(place))
+    return holes
+
+
 def masked(screen, shown) -> QRegion:
     """*shown* (the part of *screen* that shows, a QRegion) less the holes for the cards over it. The screen placed itself every
-    half second and its mask wiped the holes: the cards over it were cut."""
-    holes = getattr(screen, "_card_holes", None)
-    return QRegion(shown).subtracted(holes) if holes is not None and not holes.isEmpty() else QRegion(shown)
+    half second and its mask wiped the holes: the cards over it were cut. The holes are where the cards are as the screen is
+    placed (kept from before, a screen placed elsewhere cut the old ones: the independent review)."""
+    holes = _holes(screen, getattr(screen, "_card_list", ()))
+    return QRegion(shown).subtracted(holes) if not holes.isEmpty() else QRegion(shown)
 
 
 class _Card(QFrame):
@@ -1209,12 +1223,8 @@ class ToastHost(QObject):
         for screen in SCREENS:
             try:
                 area = screen.rect()
-                holes = QRegion()
-                for card in cards:
-                    place = QRect(screen.mapFromGlobal(card.mapToGlobal(QPoint(0, 0))), card.size())
-                    if screen.isVisible() and place.intersects(area):
-                        holes = holes.united(QRegion(place))
-                screen._card_holes = holes
+                screen._card_list = list(cards)
+                holes = _holes(screen, cards)
                 place_mask = getattr(screen, "place_mask", None)
                 if callable(place_mask):
                     place_mask()                 # (the screen's own mask, with the holes in it)

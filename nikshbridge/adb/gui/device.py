@@ -1856,6 +1856,10 @@ class Device:
         "wait-for-device": "adb wait-for-device waits for the device: Reconnect does that",
     }
     _REBOOT_MODES = ("bootloader", "recovery", "sideload", "fastboot")
+    # typed adb commands that may take long: no time limit (the independent review: an install, a copy, a bug report or an OTA
+    # sideload was ended at 30 s)
+    _NO_TIME_LIMIT = ("install", "install-multiple", "install-multi-package", "push", "pull", "sync", "bugreport",
+                      "sideload", "backup", "restore")
 
     def run_typed_on_pc(self, typed) -> None:
         """A command typed for this device that adb runs on this PC (typed_command: "adb root" or "root", "adb devices", one for
@@ -1886,7 +1890,8 @@ class Device:
         label = typed.runs()
         self.log.emit(f"[INFO] {label}…")
         target = typed.serial
-        self._run_action(label, lambda h=self.handler: h.run_adb(args, serial=target, safe=True),
+        more = {"timeout": None} if args[0] in self._NO_TIME_LIMIT else {}
+        self._run_action(label, lambda h=self.handler: h.run_adb(args, serial=target, safe=True, **more),
                          lambda value: self.log.emit(f"[OK] {label}: {str(value).strip()}"))
 
     def run_in_terminal(self, command: str) -> None:

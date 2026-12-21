@@ -225,3 +225,47 @@ def test_a_real_refusal_is_still_an_error(engine, monkeypatch):
         command="", exit_code=1, stdout="adbd cannot run as root in production builds", stderr="", duration=0.1))
     with pytest.raises(ADBCommandError):
         handler.root()
+
+
+# ---- the independent review of 1.3.0 ----
+def test_a_device_answer_of_already_connected_while_adbd_is_silent_is_disconnected_once(engine, monkeypatch):
+    """adb keeps an offline transport, and `adb connect` then says "already connected" and does nothing: the link is dropped once
+    (adb disconnect SERIAL) and made again."""
+    handler = engine(serial="169.254.33.95:5555")
+    calls, state = [], {"gone": False, "back": False}
+
+    def run(args, **_kw):
+        if args[:1] == ["root"]:
+            return CommandResult(command="", exit_code=1, duration=12.0, stderr="",
+                                 stdout="restarting adbd as root\ntimeout expired while waiting for device")
+        if "id" in args:
+            if not state["back"]:
+                return CommandResult(command="", exit_code=1, stdout="", stderr="error: device offline", duration=0.0)
+            return _said("0")
+        return _said("")
+
+    def run_global(args, **_kw):
+        calls.append(list(args))
+        if args[0] == "disconnect":
+            state["gone"] = True
+            return _said(f"disconnected {args[-1]}")
+        if state["gone"]:
+            state["back"] = True
+            return _said(f"connected to {args[-1]}")
+        return _said(f"already connected to {args[-1]}")
+    monkeypatch.setattr(handler, "_run", run)
+    monkeypatch.setattr(handler, "_run_global", run_global)
+    said = handler.root()
+    assert not getattr(said, "warning", False), said
+    assert [c[0] for c in calls].count("disconnect") == 1 and calls[-1][0] == "connect"
+
+
+def test_the_car_question_is_forgotten_with_the_device(engine):
+    handler = engine(serial="X1234")
+    handler._car_known = True
+    handler._reset_device_caches()
+    assert getattr(handler, "_car_known", None) is None
+    import inspect
+    from nikshbridge.adb.core import ADBHandler as Handler
+    assert inspect.getsource(Handler).count("def _is_car(") == 1
+

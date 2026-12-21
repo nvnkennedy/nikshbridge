@@ -125,15 +125,42 @@ def test_a_card_over_the_device_screen_keeps_its_hole_when_the_screen_is_placed_
     assert host.mask().isEmpty()                                   # (no card: the whole screen shows again)
 
 
+def test_a_card_keeps_its_hole_when_the_screen_moves_under_it(window):
+    """(The independent review of 1.3.0.) The holes were kept from the screen's place when the card came: the screen placed
+    again somewhere else (the window maximised, the page laid out anew) cut the old hole, and the card lay under it."""
+    from nikshbridge.adb.gui.mirror_panel import MirrorPanel
+    container = QWidget(window.centralWidget())
+    container.setGeometry(QRect(QPoint(0, 0), window.centralWidget().size()))
+    container.show()
+    host = QWidget(window)
+    host.setAttribute(Qt.WA_NativeWindow, True)
+    host.show()
+    toast.make_room_on(host)
+    panel = types.SimpleNamespace(
+        _video_host=host, container=container, _child_hwnd=1, _view_timer=types.SimpleNamespace(start=lambda: None),
+        _watch_parents=lambda: None, window=lambda: window, isVisible=lambda: True,
+        shown_part=lambda: QRect(QPoint(0, 0), container.size()))
+    host.place_mask = lambda: MirrorPanel._place_video_host(panel)
+    MirrorPanel._place_video_host(panel)
+    card = window._toasts.activity("Hotspot on: the device took it")
+    pump()
+    container.move(40, 30)                                         # (the page laid out anew: the screen goes with it)
+    MirrorPanel._place_video_host(panel)
+    hole = QRect(host.mapFromGlobal(card.mapToGlobal(QPoint(0, 0))), card.size())
+    assert host.mask().intersected(QRegion(hole)).isEmpty(), (host.geometry(), card.geometry())
+
+
 def test_the_screens_saved_card_is_one_of_the_windows_cards(window, tmp_path):
     """fileutil.saved_dialog (a screenshot, a recording) made a card of its own, a top-level window over the window's cards."""
     from nikshbridge.adb.gui import fileutil
     path = tmp_path / "shot.png"
     path.write_bytes(b"x")
     inner = QWidget(window.centralWidget())
+    before = set(QApplication.topLevelWidgets())
     fileutil.saved_dialog(inner, str(path), "screenshot")
     pump()
     cards = window._toasts.toasts
     assert any(getattr(card, "path", None) == str(path) for card in cards), cards
-    assert not [w for w in QApplication.topLevelWidgets() if w.isVisible() and w is not window
-                and w.windowFlags() & Qt.Tool]
+    # (a card of its own is a new top-level tool window; Qt.Tool has the plain window's bit too, so the windows other tests
+    #  left open counted - CI, 21.12.: only the type tells)
+    assert not [w for w in QApplication.topLevelWidgets() if w not in before and w.isVisible() and w.windowType() == Qt.Tool]

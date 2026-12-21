@@ -80,6 +80,8 @@ class _Tab:
     """The device's tab, as run_typed_on_pc and _on_adb_typed use it."""
 
     def __init__(self):
+        from nikshbridge.adb.gui.device import Device
+        self._NOT_HERE, self._REBOOT_MODES, self._NO_TIME_LIMIT = Device._NOT_HERE, Device._REBOOT_MODES, Device._NO_TIME_LIMIT
         self.handler = types.SimpleNamespace(serial="FAKE123")
         self._session_closed = False
         self.logs, self.roots, self.ops, self.reboots, self.runs = [], [], [], [], []
@@ -210,3 +212,18 @@ def test_a_reboot_to_fastboot_is_warned_about_as_to_the_bootloader(app, monkeypa
     tab = types.SimpleNamespace(handler=object(), _reboot_in_progress=False, _automotive=True)
     Device.reboot(tab, "fastboot")
     assert warned == ["Reboot to fastboot — risky"] and asked == []
+
+
+def test_a_long_typed_adb_command_has_no_time_limit(app):
+    """(The independent review of 1.3.0.) Every other typed adb command ran with run_adb's 30 s: adb install of a big app, push,
+    pull, bugreport and sideload (an OTA cut short) were ended at 30 s."""
+    from nikshbridge.adb.gui.device import Device
+    asked = []
+    tab = _Tab()
+    tab._NOT_HERE, tab._REBOOT_MODES, tab._NO_TIME_LIMIT = Device._NOT_HERE, Device._REBOOT_MODES, Device._NO_TIME_LIMIT
+    tab.handler.run_adb = lambda args, serial=None, timeout=30.0, safe=None: asked.append((tuple(args)[0], timeout)) or "ok"
+    tab._run_action = lambda label, fn, on_ok, **kw: on_ok(fn())
+    for text in ("adb install big.apk", "adb push a.bin /sdcard/", "adb pull /sdcard/a.bin", "adb sideload ota.zip",
+                 "adb bugreport", "devices"):
+        Device.run_typed_on_pc(tab, read(text, "FAKE123"))
+    assert dict(asked) == {"install": None, "push": None, "pull": None, "sideload": None, "bugreport": None, "devices": 30.0}

@@ -1082,6 +1082,18 @@ def _result(value) -> None:
         print(value)
 
 
+def _adbd_result(value) -> int:
+    """adb root / unroot: adbd that did not come back as asked in time is no success (exit 1, "ok": false with --json; it
+    was printed with exit 0 - the independent review of 1.3.0)."""
+    if not getattr(value, "warning", False):
+        _result(value)
+        return 0
+    if _JSON["on"]:
+        print(json.dumps({"ok": False, "result": str(value), "warning": str(value)}, default=str, indent=2))
+    print(f"WARNING: {value}", file=sys.stderr)
+    return 1
+
+
 def _timed_out_doc(exc, **extra) -> dict:
     """The --json document of a one-shot command that ran out of time: what it
     printed until then (``exit_code`` -1), the error, and ``timed_out``."""
@@ -2801,7 +2813,7 @@ def main(argv=None) -> int:
                     print(f"--wait only waits for a normal boot, not {args.mode}.", file=sys.stderr)
             rc = _report(ok, label, f"{label} failed")
         elif cmd == "root":
-            _result(dev.root())
+            rc = _adbd_result(dev.root())
         elif cmd == "key":
             keys = args.keys
             label = " ".join(args.keys)
@@ -2911,7 +2923,7 @@ def main(argv=None) -> int:
         elif cmd == "settings":
             rc = _report(dev.open_settings(), "opened settings", "could not open settings")
         elif cmd == "unroot":
-            _result(dev.unroot())
+            rc = _adbd_result(dev.unroot())
         elif cmd == "mount-rw":
             _result(dev.mount_rw(args.path))
         elif cmd == "open":

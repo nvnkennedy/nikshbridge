@@ -1485,6 +1485,7 @@ class ADBHandler:
         self._touch = None
         self._screencap_ids = {}
         self._cap_method = None
+        self._car_known = None           # (a car or not: another device may be one - the independent review)
 
     def _wait_for_device(self, timeout: float, cancel=None) -> CommandResult:
         args = ["wait-for-device"]
@@ -2002,6 +2003,7 @@ class ADBHandler:
         serial = self.serial or ""
         tcp = bool(serial) and is_network_serial(serial) and not is_mdns_serial(serial)
         connect_at = time.monotonic()          # (at once: the link went with the old adbd)
+        dropped = False
         while True:
             try:
                 res = self._run(self._shell_args("id", "-u"), timeout=5, check=False, cancel=cancel)
@@ -2018,7 +2020,12 @@ class ADBHandler:
             if tcp and time.monotonic() >= connect_at:
                 connect_at = time.monotonic() + 2.0
                 try:
-                    self._run_global(["connect", serial], timeout=5, cancel=cancel)
+                    said = self._run_global(["connect", serial], timeout=5, cancel=cancel)
+                    if not dropped and "already connected" in self._combined_output(said).lower():
+                        # adb keeps an offline transport, and connect does nothing then: dropped once, made again
+                        dropped = True
+                        self._run_global(["disconnect", serial], timeout=5, cancel=cancel)
+                        self._run_global(["connect", serial], timeout=5, cancel=cancel)
                 except ADBCancelledError:
                     raise
                 except Exception:            # noqa: BLE001 - (the next look, or the next connect, tells)
@@ -3134,17 +3141,6 @@ class ADBHandler:
         "rewind": 89,  # KEYCODE_MEDIA_REWIND
         "mute": 164,  # KEYCODE_VOLUME_MUTE
     }
-
-    def _is_car(self) -> bool:
-        """Whether the device is Android Automotive, asked once (a failed question is asked again next time)."""
-        known = getattr(self, "_car_known", None)
-        if known is None:
-            try:
-                known = bool(self.is_automotive(safe=False))
-            except Exception:
-                return False
-            self._car_known = known
-        return known
 
     def media(self, action: str, *, safe: Optional[bool] = None):
         """Control what plays.  *action*: play-pause | play | pause | next |
@@ -4734,8 +4730,8 @@ class ADBHandler:
         if known is None:
             try:
                 known = bool(self.is_automotive(safe=False))
-            except ADBError:
-                return False  # (asked again next time)
+            except Exception:  # noqa: BLE001 - (a media key never fails on this question: asked again next time)
+                return False
             self._car_known = known
         return known
 
