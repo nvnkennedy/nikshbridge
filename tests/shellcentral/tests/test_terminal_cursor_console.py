@@ -270,7 +270,10 @@ class _Out:
     ("Command Prompt", b"dir C:\\Win\t", b"C:\\Windows"),
 ])
 def test_the_windows_local_shell_completes_on_tab(label, typed, completed, tmp_path):
-    """Over pipes Tab put four spaces in; in the console the shell completes."""
+    """Over pipes Tab put four spaces in; in the console the shell completes.
+
+    A test's profile is a new, empty folder: PowerShell has no module cache there and builds it on the first Tab. That took 6-9 s
+    on a quiet PC (0.6 s with the cache) and over 20 s on a busy one (21.12.), so the completion gets the time a cold start needs."""
     _console_or_skip()
     from shellcentral.gui.localshell import LocalShell
     shell = LocalShell(label, cwd=str(tmp_path))
@@ -280,7 +283,7 @@ def test_the_windows_local_shell_completes_on_tab(label, typed, completed, tmp_p
         out = _Out(shell.read)
         assert out.wait_for(b">"), bytes(out.data[-300:])      # the prompt
         shell.write(typed)
-        assert out.wait_for(completed, 20), bytes(out.data[-400:])
+        assert out.wait_for(completed, 90), bytes(out.data[-400:])
     finally:
         shell.close()
 
