@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QTabBa
 
 from ..engine.config import SSHConfig
 from ..core import SerialHandler, SSHHandler
+from ..engine.serial_handler import list_serial_ports
 from ...results import OperationResult
 from ...gui.latest import LatestButton
 from ...gui import glyphs, holds, intro, labels, port_holder, qtutil, split_view
@@ -1405,6 +1406,8 @@ class _SerialConnectThread(QThread):
     def __init__(self, device, baud):
         super().__init__()
         self.device, self.baud = device, baud
+        self.fail_kind = ""            # the engine's answer: "busy", "missing" or "error"
+        self.ports_now = None          # missing: the serial ports there are now
 
     def run(self):
         try:
@@ -1414,10 +1417,21 @@ class _SerialConnectThread(QThread):
                               quiet=True, timeout=0.1)
             res = h.open()
             if isinstance(res, OperationResult) and not res.success:
-                self.fail.emit(str(res.error)); return
+                self._failed(res.error, str(res.error)); return
             self.ok.emit(h)
         except Exception as exc:
-            self.fail.emit(f"{type(exc).__name__}: {exc}")
+            self._failed(exc, f"{type(exc).__name__}: {exc}")
+
+    def _failed(self, exc, text):
+        # what the engine says it was (not guessed from the words, which a port
+        # in use and one that is not there share: "could not open")
+        self.fail_kind = getattr(exc, "kind", "") or ""
+        if self.fail_kind == "missing":
+            try:
+                self.ports_now = [port["device"] for port in list_serial_ports()]
+            except Exception:
+                self.ports_now = None
+        self.fail.emit(text)
 
 
 class _SerialSshConnectThread(QThread):
@@ -1834,20 +1848,16 @@ class SerialSessionWidget(StripPage):
         self.status.setText("Open failed")
         self.setup_bar.offer(getattr(self._ct, "no_ssh_server_on", ""))
         dev = self.session.get("device", "the port")
-        low = (msg or "").lower()
-        # a port that is not there (unplugged, a board that is off, a new COM number): the engine says so in its own words, and
-        # pyserial's "could not open port" in them made it "in use by another program" (the user, 21.12.)
-        from ..engine import serial_handler
-        missing = "no such port" in low or any(phrase in low for phrase in serial_handler._MISSING_TEXT)
-        if missing and not self.via_ssh:
-            self.term.notice(f"\r\n\x1b[31m[{dev} is not there: unplugged, or another name?]\x1b[0m\r\n".encode())
-            self.status.setText(f"{dev} is not there")
-            self.log.emit(f"[ERROR] serial: {dev} is not there (unplugged, or another name?): {msg}")
-            self.failed.emit(f"{self.session.get('name')}: {dev} is not there (unplugged, or another name?)")
+        # a local port: the engine says whether it is in use or not there at
+        # all; only without that answer are the words looked at
+        kind = "" if self.via_ssh else getattr(self._ct, "fail_kind", "")
+        if kind == "missing":
+            self._port_missing(dev, getattr(self._ct, "ports_now", None), msg)
             return
-        busy = any(k in low for k in ("access is denied", "permission", "in use",
-                                      "denied", "being used", "cannot open",
-                                      "could not open"))
+        low = (msg or "").lower()
+        busy = kind == "busy" or (not kind and any(
+            k in low for k in ("access is denied", "permission", "in use", "denied",
+                               "being used", "cannot open", "could not open")))
         if busy and not self.via_ssh:
             self.term.notice(f"\r\n\x1b[31m[{dev} is in use by another "
                              f"application]\x1b[0m\r\n".encode())
@@ -1860,6 +1870,20 @@ class SerialSessionWidget(StripPage):
         self.term.notice(f"\r\n\x1b[31m[serial open failed]\x1b[0m {msg}\r\n".encode())
         self.log.emit(f"[ERROR] serial: {msg}")
         self.failed.emit(f"{self.session.get('name')}: {msg}")
+
+    def _port_missing(self, dev, ports, error=""):
+        """*dev* is not on this PC (unplugged, the board off, another number
+        now): said so, with the serial ports there are (*ports*; None: not known).
+        The log keeps the OS's own words (*error*) too."""
+        line = (f"{dev} is not on this PC: plug in the adapter (or switch on the board), "
+                f"or it has another number now")
+        if ports is not None:
+            line += f" - serial ports here now: {', '.join(ports) if ports else 'none'}"
+        line += "; then open the session again"
+        self.term.notice(f"\r\n\x1b[31m[{line}]\x1b[0m\r\n".encode("utf-8"))
+        self.status.setText(f"{dev} not found")
+        self.log.emit(f"[ERROR] serial: {line}" + (f" ({error})" if error else ""))
+        self.failed.emit(f"{self.session.get('name')}: {dev} not found")
 
     def _port_in_use(self, dev, holder, why=None):
         """Asked what to do about *dev* in use by *holder* (None: not known). *why*: (headline, what to do) when asking it to

@@ -140,3 +140,122 @@ def test_try_again_and_cancel(qapp, monkeypatch):
         widget.close_session()
         qtutil.wait_for_teardowns(5)
         widget.deleteLater()
+
+
+# --------------------------------------------- a port that is not there at all
+# (a missing port - the adapter unplugged, the board off, another number - was
+# asked about as "in use by another program": the tab took the words "could not
+# open", which both errors have, for a port in use. The engine says which.)
+def test_the_connect_thread_keeps_the_engines_answer_for_a_missing_port():
+    from shellcentral.gui import session_widgets as sw
+    port = "COM250" if os.name == "nt" else "/dev/ttyNOSUCHPORT250"
+    thread = sw._SerialConnectThread(port, 115200)
+    said = []
+    thread.fail.connect(said.append)
+    thread.run()                                          # (inline: no thread needed)
+    assert said and "no such port" in said[0]
+    assert thread.fail_kind == "missing"
+    assert isinstance(thread.ports_now, list)             # the ports there are now
+
+
+def _close(widget):
+    from shellcentral.gui import qtutil
+    widget.close_session()
+    qtutil.wait_for_teardowns(5)
+    widget.deleteLater()
+
+
+def _failing(kind, ports=None, text=None):
+    """A local port open that fails as the engine says: *kind* "missing",
+    "busy" or "error"."""
+    from PySide6.QtCore import QObject, QTimer, Signal
+    words = text or {
+        "missing": "Could not open {dev} (no such port: unplugged, or another name?): "
+                   "could not open port '{dev}': FileNotFoundError(2, 'The system cannot "
+                   "find the file specified.', None, 2)",
+        "busy": "Could not open {dev} (in use by another program?): could not open port "
+                "'{dev}': PermissionError(13, 'Access is denied.', None, 5)",
+        "error": "Could not open {dev}: [Errno 13] Permission denied: '{dev}'"}[kind]
+
+    class Thread(QObject):
+        ok = Signal(object)
+        fail = Signal(str)
+
+        def __init__(self, device, baud):
+            super().__init__()
+            self.device, self.fail_kind, self.ports_now = device, kind, ports
+
+        def start(self):
+            QTimer.singleShot(0, lambda: self.fail.emit(words.format(dev=self.device)))
+
+        def isRunning(self):  # noqa: N802 - Qt API
+            return False
+
+        def wait(self, *_a):
+            return True
+    return Thread
+
+
+def _serial_tab(monkeypatch, thread):
+    from shellcentral.gui import session_widgets as sw
+    seen = {"asked": [], "found": [], "failed": [], "log": []}
+    monkeypatch.setattr(sw, "_SerialConnectThread", thread)
+    monkeypatch.setattr(port_holder, "find_holder",
+                        lambda port: seen["found"].append(port) or None)
+    monkeypatch.setattr(sw, "_ask_port_in_use",
+                        lambda parent, dev, found, why=None: seen["asked"].append(dev) or "cancel")
+    widget = sw.SerialSessionWidget({"name": "VCPU", "type": "serial", "device": "COM13",
+                                     "baud": 115200, "via_ssh": False}, "", "")
+    widget.failed.connect(seen["failed"].append)
+    widget.log.connect(seen["log"].append)
+    return widget, seen
+
+
+def test_a_missing_port_is_said_to_be_missing_with_the_ports_there_are(qapp, monkeypatch):
+    pytest.importorskip("pyte")
+    widget, seen = _serial_tab(monkeypatch, _failing("missing", ["COM3", "COM14"]))
+    try:
+        assert wait_until(lambda: seen["failed"], 10)
+        assert seen["asked"] == [] and seen["found"] == []     # not "in use"
+        assert "COM13 not found" in seen["failed"][0]
+        line = next(text for text in seen["log"] if "COM13 is not on this PC" in text)
+        assert "plug in the adapter" in line and "another number" in line
+        assert "serial ports here now: COM3, COM14" in line
+        assert "FileNotFoundError(2" in line                  # the OS's own words, logged
+        assert widget.status.text() == "COM13 not found"
+    finally:
+        _close(widget)
+
+
+def test_a_missing_port_with_no_ports_at_all_says_so(qapp, monkeypatch):
+    pytest.importorskip("pyte")
+    widget, seen = _serial_tab(monkeypatch, _failing("missing", []))
+    try:
+        assert wait_until(lambda: seen["failed"], 10)
+        assert any("serial ports here now: none" in text for text in seen["log"])
+    finally:
+        _close(widget)
+
+
+def test_a_port_in_use_still_asks_about_the_program(qapp, monkeypatch):
+    """By the engine's answer: words that say nothing still ask."""
+    pytest.importorskip("pyte")
+    widget, seen = _serial_tab(monkeypatch, _failing("busy", text="x"))
+    try:
+        assert wait_until(lambda: seen["asked"], 10)
+        assert seen["asked"] == ["COM13"] and seen["found"] == ["COM13"]
+    finally:
+        _close(widget)
+
+
+def test_another_open_error_is_shown_as_it_is(qapp, monkeypatch):
+    """Neither missing nor in use (a Linux port without the dialout group): the
+    error itself, not a question about a program that holds the port."""
+    pytest.importorskip("pyte")
+    widget, seen = _serial_tab(monkeypatch, _failing("error"))
+    try:
+        assert wait_until(lambda: seen["failed"], 10)
+        assert seen["asked"] == [] and seen["found"] == []
+        assert any("Permission denied" in text for text in seen["log"])
+    finally:
+        _close(widget)

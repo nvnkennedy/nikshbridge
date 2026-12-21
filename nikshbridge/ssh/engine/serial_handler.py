@@ -84,8 +84,12 @@ _CLOSE_WAIT = 2.0
 # trailing error number do not depend on the display language, so those come
 # first and the phrases are the fallback for messages without them. On Linux,
 # EACCES ("Permission denied": not in the dialout group) is not "busy": it
-# stays an "error", since closing other programs would not help.
-_BUSY_WINERRORS = frozenset({5, 32})                # access denied, sharing violation
+# stays an "error", since closing other programs would not help. Where Windows
+# says which error it was, its number decides alone: a hung adapter ("a device
+# attached to the system is not functioning", 31) is a PermissionError too, and
+# not a port in use.
+_BUSY_WINERRORS = frozenset({5, 32, 33, 170, 2404})   # access denied, sharing / lock
+#                                     violation, busy, in use (as core._ps_busy)
 _MISSING_WINERRORS = frozenset({2, 3, 433, 1167})   # file / path not found, no such
 #                                                     device, device not connected
 _BUSY_ERRNOS = frozenset({errno.EBUSY})
@@ -100,6 +104,14 @@ _MISSING_TEXT = ("filenotfounderror(", "the system cannot find the file specifie
 _WINERROR_IN_TEXT = re.compile(r",\s*None,\s*(\d+)\)")
 
 
+def _winerror_kind(winerror: int) -> str:
+    if winerror in _BUSY_WINERRORS:
+        return "busy"
+    if winerror in _MISSING_WINERRORS:
+        return "missing"
+    return "error"
+
+
 def _error_kind(exc: BaseException) -> str:
     """"busy", "missing" or "error" for an exception from opening a port: what
     the exception (or one it was raised from) is, its Windows error or errno,
@@ -109,24 +121,23 @@ def _error_kind(exc: BaseException) -> str:
         chain.append(seen)
         seen = seen.__cause__ or seen.__context__
     for e in chain:
+        winerror, code = getattr(e, "winerror", None), getattr(e, "errno", None)
+        if winerror is not None:
+            return _winerror_kind(winerror)
         # Windows: access denied is the port held by another program; on
         # Linux / macOS it is a permission (the dialout group), no "busy"
-        if isinstance(e, PermissionError) and (os.name == "nt" or
-                                               getattr(e, "winerror", None)):
+        if isinstance(e, PermissionError) and os.name == "nt":
             return "busy"
         if isinstance(e, FileNotFoundError):
             return "missing"
-        winerror, code = getattr(e, "winerror", None), getattr(e, "errno", None)
-        if winerror in _BUSY_WINERRORS or code in _BUSY_ERRNOS:
+        if code in _BUSY_ERRNOS:
             return "busy"
-        if winerror in _MISSING_WINERRORS or code in _MISSING_ERRNOS:
+        if code in _MISSING_ERRNOS:
             return "missing"
     text = " ".join(str(e) for e in chain)
-    for found in _WINERROR_IN_TEXT.findall(text):
-        if int(found) in _BUSY_WINERRORS:
-            return "busy"
-        if int(found) in _MISSING_WINERRORS:
-            return "missing"
+    numbers = _WINERROR_IN_TEXT.findall(text)
+    if numbers:
+        return _winerror_kind(int(numbers[0]))
     text = text.lower()
     if any(phrase in text for phrase in _BUSY_TEXT):
         return "busy"

@@ -53,9 +53,11 @@
   the device's terminal in the place of "Follow output"): at the bottom a view follows its newest line; scrolled up it stays
   where you read while lines keep coming, also while a full log drops its oldest lines, and "↓ Latest (+N)" brings it back; a
   terminal made taller that is back at its newest line follows again.
-- A serial port that is not there (an adapter unplugged, a board that is off, a new COM number) is said so: "[COM250 is not
-  there: unplugged, or another name?]". It was "in use by another program - NikShBridge cannot see which", with the question
-  about the program holding it: the open's own words ("could not open port") were taken for a port in use.
+- A serial port that is not there (an adapter unplugged, a board that is off, a new COM number) is said so: "COM13 is not on
+  this PC: plug in the adapter (or switch on the board), or it has another number now - serial ports here now: COM3, COM14;
+  then open the session again". It was "in use by another program - NikShBridge cannot see which", with the question about
+  the program holding it: the open's own words ("could not open port") were taken for a port in use. The engine's own answer
+  decides now (in use, missing, or another error, shown as it is), also by Windows' error number. As Shell Central 1.7.0.
 
 ## 1.2.1 (21.12.2026)
 

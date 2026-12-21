@@ -257,10 +257,8 @@ def test_end_refuses_a_program_whose_start_is_not_known():
         child.wait(10)
 
 
-# ---- a port that is not there (the user, 21.12., asked through Shell Central's finding: an unplugged adapter, a board that is
-# off, a new COM number was said as "in use by another program - NikShBridge cannot see which") ----
-_MISSING = ("Could not open COM250 (no such port: unplugged, or another name?): could not open port 'COM250': "
-            "FileNotFoundError(2, 'The system cannot find the file specified.', None, 2)")
+# ---- a port in use is still asked about (a port that is not there: Shell Central's tests in tests/shellcentral/tests/
+# test_port_in_use.py, taken over with its fix) ----
 
 
 def _refused_with(message):
@@ -282,31 +280,6 @@ def _refused_with(message):
         def wait(self, *_a):
             return True
     return Thread
-
-
-def test_a_port_that_is_not_there_is_said_so_and_no_program_is_looked_for(app, monkeypatch):
-    pytest.importorskip("pyte")
-    from nikshbridge.gui import qtutil
-    from nikshbridge.ssh.gui import session_widgets as sw
-    asked, looked, failed = [], [], []
-    monkeypatch.setattr(sw, "_SerialConnectThread", _refused_with(_MISSING))
-    monkeypatch.setattr(port_holder, "find_holder", lambda port: looked.append(port))
-    monkeypatch.setattr(sw, "_ask_port_in_use", lambda *a, **k: asked.append(a) or "cancel")
-    widget = sw.SerialSessionWidget({"name": "Board", "type": "serial", "device": "COM250", "baud": 115200, "via_ssh": False},
-                                    "", "")
-    widget.failed.connect(failed.append)
-    try:
-        assert wait_until(lambda: failed, 10)
-        assert asked == [] and looked == []
-        assert failed == ["Board: COM250 is not there (unplugged, or another name?)"]
-        screen = widget.term.screen
-        shown = "\n".join(screen.row_text(i) for i in range(len(screen.history.top) + screen.lines))
-        assert "[COM250 is not there: unplugged, or another name?]" in shown and "in use" not in shown
-        assert widget.status.text() == "COM250 is not there"
-    finally:
-        widget.close_session()
-        qtutil.wait_for_teardowns(5)
-        widget.deleteLater()
 
 
 def test_a_port_in_use_is_still_asked_about(app, monkeypatch):

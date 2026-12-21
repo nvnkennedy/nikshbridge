@@ -506,6 +506,22 @@ WIN = "could not open port 'COM9': "
                                   "None, 1167)"), "missing"),
     (serial.SerialException("device not connected"), "missing"),
     (FileNotFoundError(2, "No such file or directory"), "missing"),
+    # held, as some USB-serial drivers word it (the same codes as core._ps_busy)
+    (serial.SerialException(WIN + "PermissionError(13, 'The process cannot access the file "
+                                  "because another process has locked a portion of the "
+                                  "file.', None, 33)"), "busy"),
+    (serial.SerialException(WIN + "OSError(22, 'The requested resource is in use.', None, "
+                                  "170)"), "busy"),
+    (serial.SerialException(WIN + "OSError(22, 'The device is in use by an active process "
+                                  "and cannot be disconnected.', None, 2404)"), "busy"),
+    # Windows says which error it was: a hung adapter, a device not ready, a timeout
+    # are not a port in use (their PermissionError(...) wording made them "busy")
+    (serial.SerialException(WIN + "PermissionError(13, 'A device attached to the system is "
+                                  "not functioning.', None, 31)"), "error"),
+    (serial.SerialException(WIN + "PermissionError(13, 'The device is not ready.', None, "
+                                  "21)"), "error"),
+    (serial.SerialException(WIN + "OSError(22, 'The semaphore timeout period has expired.', "
+                                  "None, 121)"), "error"),
     (serial.SerialException(WIN.rstrip(": ")), "error"),
     (ValueError("Invalid baud rate: -1"), "error"),
     # Linux "Permission denied" (not in the dialout group): closing others won't help
