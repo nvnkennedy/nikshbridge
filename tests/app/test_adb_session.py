@@ -303,7 +303,7 @@ def test_a_second_terminal_is_a_page_of_its_own(qapp, opened, device):
     assert tab.page.term_page.at_prompt()
 
 
-def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, opened, monkeypatch):
+def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, opened, device, monkeypatch):
     """ADB Central's row over a device's terminal had Follow output, Copy and Restart ADB; here it had a one-shot Latest, and Restart
     ADB only in More (the audit of 20.12.). Follow output on: the view stays at the latest output as it comes, and a click that turns it
     on goes to the end (Latest's job). Off: the view stays where it is while a command runs, to read back. Copy: the selection.
@@ -325,7 +325,17 @@ def test_the_terminals_row_follows_the_output_copies_and_restarts_adb(qapp, open
     shown = top_line()
     tab.type("flood 100\r")
     tab.type("echo read-back\r")
-    tab.says("\nread-back")
+    try:
+        tab.says("\nread-back")
+    except AssertionError:
+        # (CI's Linux and Mac, 21.12., not every time: nothing after the prompt - not even the echo of what was typed. Which side
+        #  it is: what the device read, what still waits to be sent, and the session's log)
+        writer = page.writer
+        raise AssertionError(f"device read {device.lines()[-6:]!r}; pending {page._pending!r}; writer "
+                             f"{type(writer).__name__ if writer else None} alive "
+                             f"{getattr(getattr(writer, '_thread', None), 'is_alive', lambda: '?')()}; shell "
+                             f"{page.shell is not None and page.shell.wait(0)!r}; log {tab.lines[-8:]!r}; "
+                             f"screen end {tab.all_text()[-120:]!r}") from None
     assert term._view_offset >= 100 and top_line() == shown, (term._view_offset, top_line(), shown)
     follow.click()                                              # on: at the end at once
     assert follow.isChecked() and term._view_offset == 0
