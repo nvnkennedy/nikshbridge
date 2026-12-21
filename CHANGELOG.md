@@ -1,6 +1,6 @@
 # Changes
 
-## 1.2.0 (not released yet)
+## 1.2.0 (21.12.2026)
 
 What ADB Central and Shell Central had and 1.0.0 and 1.1.0 did not, and what was found in 1.1.0.
 
