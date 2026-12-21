@@ -24,6 +24,21 @@
   says "This build does not allow adb root (ro.debuggable is not 1)". adb root and unroot say "[WARNING] … adbd did not come
   back as root within 20 s" where they said OK while adbd had not come back as asked, and a device over Wi-Fi is connected
   again every 2 s while they wait.
+- The App store tile (it was "Play Store") opens the Play Store, else an app that opens market:// links, else one whose package
+  says it is an app store ("App Manager": appmanager, app_manager, appstore, appmarket, appcenter, …), and never a web page:
+  on a head unit without the Play Store it started any app whose name held "play" (a display or a media player screen).
+  Browser, YouTube, Spotify and Maps open their own app, else the web in the device's browser, named by its package (never a
+  link any app could take). A device with nothing for a tile is asked about once ("Choose the app store on <model>"); the
+  answer is kept per device model, and a right-click on the tile changes or forgets it.
+- Shortcuts of your own in Apps & web: Add, then Edit… and Remove by right-click; each opens an app (picked from the device's
+  apps, or a package or package/activity) or a web address, on every device.
+- Quick settings: Wi-Fi's Connect joins a known network with one click (Add a network… keeps its name in the settings and its
+  password in the Windows Credential Manager, "NikShBridge/Wi-Fi/<name>"; the password reaches the device on adb's input,
+  never on a command line or in the log). Bluetooth's Connect switches it on and opens its page, the paired devices named. The
+  hotspot is the device's own, as set up on it: a made-up network with its password on the command line is gone.
+- "↓ Latest" in the log, the Logs tab, Logcat and the device's terminal (in the terminal in the place of "Follow output"): at
+  the bottom a view follows its newest line; scrolled up it stays where you read while lines keep coming, and "↓ Latest (+N)"
+  brings it back.
 
 ## 1.2.1 (21.12.2026)
 

@@ -1179,8 +1179,9 @@ nikshbridge adb -s SERIAL airplane on
 ```
 
 ### `nikshbridge adb hotspot`
-Turn the mobile hotspot `on` or `off`. Best effort: when adb isn't allowed to
-toggle it, NikShBridge opens the tethering settings instead.
+Turn the device's own hotspot `on` or `off`, as it is set up on the device (no
+network or password is made up). When adb isn't allowed to switch it,
+NikShBridge opens the tethering settings instead and says so.
 ```bash
 nikshbridge adb -s SERIAL hotspot on
 ```
@@ -1203,7 +1204,9 @@ nikshbridge adb -s SERIAL settings
 
 ### `nikshbridge adb open`
 Open a URL or link with the app that handles it (a VIEW intent). The shortcuts
-`browser`, `youtube`, `maps`, `spotify` and `play-store` open those sites.
+`browser`, `youtube`, `maps` and `spotify` open those sites; `app-store` (or
+`play-store`) opens the device's app store, never a web page, and says so when
+the device has none.
 ```bash
 nikshbridge adb -s SERIAL open https://maps.google.com
 nikshbridge adb -s SERIAL open youtube

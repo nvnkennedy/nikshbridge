@@ -2233,6 +2233,9 @@ class Device:
 
         details = self._details = dict(details)
         self._automotive = bool(details.get("automotive"))
+        controls = getattr(self, "controls", None)
+        if controls is not None and details.get("model"):
+            controls.set_device_model(details.get("model"))
         self._apply_phone_page()
         self._note_sdk(details.get("sdk"))
         kind_label = details.get("kind_label") or ("Automotive" if self._automotive else "")

@@ -722,7 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- open apps and the web ---
     device_cmd("settings", "open the Settings app")
     p_open = device_cmd(
-        "open", "open a URL (VIEW intent) or a shortcut: browser, youtube, maps, spotify, play-store"
+        "open", "open a URL (VIEW intent) or a shortcut: browser, youtube, maps, spotify, app-store"
     )
     p_open.add_argument("url")
     p_search = device_cmd("search", "web-search in the browser")

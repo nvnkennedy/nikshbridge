@@ -860,6 +860,13 @@ class ForwardHandle:
 # --------------------------------------------------------------------------- #
 # The handler
 # --------------------------------------------------------------------------- #
+class NeedsChoice(str):
+    """:meth:`ADBHandler.open_shortcut`'s answer when the device has nothing
+    for an app tile (or the app chosen for it is gone): the caller asks once
+    which app it is on this device, from :meth:`ADBHandler.launchable_apps`.
+    The text says why."""
+
+
 class NotBack(str):
     """What adb root / unroot says when adbd did not come back as asked in time: a warning, not an OK (a bench test, 21.12.:
     "[OK] adb root" was said while adbd had not come back as root)."""
@@ -2827,6 +2834,117 @@ class ADBHandler:
             safe=safe,
         )
 
+    WIFI_WAIT_S = 30.0  # how long connect_wifi waits for Android to say it is connected
+    _WIFI_REFUSALS = ("unknown command", "usage:", "error", "exception", "permission",
+                      "denied", "invalid", "failed", "not allowed")
+
+    def connect_wifi(self, ssid: str, password: str = "", *, wait: Optional[float] = None,
+                     safe: Optional[bool] = None):
+        """Connect the device to the Wi-Fi network *ssid*: WPA2 with *password*,
+        an open network without one.  Wi-Fi goes on, ``cmd wifi
+        connect-network`` asks for the network, and ``cmd wifi status`` (else
+        ``dumpsys wifi``) is read until Android says it is connected, for
+        *wait* seconds (:attr:`WIFI_WAIT_S`).
+
+        The password reaches the device on adb shell's input, never on a
+        command line of this PC, and no log line, result or error shows it.
+        Returns ``"connected to <ssid>"``; raises ADBCommandError when the
+        device refused, ADBTimeoutError when it did not connect in time."""
+        limit = self.WIFI_WAIT_S if wait is None else float(wait)
+
+        def _do():
+            name = str(ssid or "").strip()
+            if not name:
+                raise ValueError("no Wi-Fi network name")
+            self.set_wifi(True, safe=False)  # (a build that refuses it may have it on)
+            security = ["wpa2", str(password)] if password else ["open"]
+            line = "cmd wifi connect-network " + " ".join(shlex.quote(w) for w in [name, *security])
+            shown = (f"cmd wifi connect-network {shlex.quote(name)} "
+                     + ("wpa2 ***" if password else "open"))
+            self._emit(logging.DEBUG, f"$ adb shell {shown}")
+            try:
+                done = adbproc.run(self._base() + ["shell", "sh"],
+                                   input=(line + "\nexit\n").encode("utf-8"), timeout=30)
+            except adbproc.AdbPaused as exc:
+                raise ADBError(str(exc)) from exc
+            except OSError as exc:
+                raise ADBError(f"adb executable not runnable: {exc}") from exc
+            said = adbproc.decode(done.stdout + done.stderr).strip()
+            if password:
+                said = said.replace(str(password), "***")
+            if done.ended:
+                raise ADBTimeoutError(f"adb shell {shown} timed out after 30s")
+            if done.returncode != 0 or any(m in said.lower() for m in self._WIFI_REFUSALS):
+                raise ADBCommandError(f"shell {shown}", CommandResult(
+                    f"shell {shown}", done.returncode, "", said or f"exit {done.returncode}", 0.0,
+                    device=self._serial))
+            deadline = time.monotonic() + limit
+            while True:
+                if self._wifi_connected_to(name):
+                    self._emit(logging.INFO, f"Wi-Fi: connected to {name}")
+                    return f"connected to {name}"
+                if time.monotonic() >= deadline:
+                    raise ADBTimeoutError(
+                        f"the device did not say it is connected to {name} within {limit:g} s")
+                time.sleep(min(2.0, max(0.05, deadline - time.monotonic())))
+
+        return self._guard("connect_wifi", _do, safe=safe)
+
+    def _wifi_connected_to(self, name: str) -> bool:
+        """Whether Android says Wi-Fi is connected to *name*."""
+        res = self._run(self._shell_args("cmd", "wifi", "status"), timeout=10, check=False)
+        text = res.text or ""
+        if res.ok and "unknown command" not in text.lower() and "connected to" in text.lower():
+            return re.search(r'connected to "?' + re.escape(name) + r'"?(?:\s|$)', text, re.I) is not None
+        if res.ok and "wifi is" in text.lower():
+            return False  # (cmd wifi status answered: not connected yet)
+        dump = self._run(["shell", "dumpsys wifi | grep -m 3 'mWifiInfo'"], timeout=15, check=False).text
+        return (f'SSID: "{name}"' in (dump or "") or f"SSID: {name}," in (dump or "")) \
+            and "COMPLETED" in (dump or "")
+
+    def paired_bluetooth(self, *, safe: Optional[bool] = None):
+        """The names of the Bluetooth devices this device is paired with
+        (``dumpsys bluetooth_manager``'s bonded devices; an address where a
+        device has no name)."""
+
+        def _do():
+            text = self._run(["shell", "dumpsys bluetooth_manager"], timeout=20, check=False).text
+            names, inside = [], False
+            for line in (text or "").splitlines():
+                if line.strip().lower().startswith("bonded devices:"):
+                    inside = True
+                    continue
+                if not inside:
+                    continue
+                row = re.match(r"^\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s*(?:\[[^\]]*\])?\s*(.*)$",
+                               line)
+                if row is None:
+                    break
+                names.append(row.group(2).strip() or row.group(1))
+            return names
+
+        return self._guard("paired_bluetooth", _do, safe=safe)
+
+    def bluetooth_connect_page(self, *, safe: Optional[bool] = None):
+        """Bluetooth on, and its page open, where a paired device connects
+        with one tap: adb has no command that connects one.  Returns what the
+        user is to do, with the paired devices' names."""
+
+        def _do():
+            self.set_bluetooth(True, safe=False)
+            try:
+                paired = self.paired_bluetooth(safe=False)
+            except ADBError:
+                paired = []
+            res = self._logged_run("open the Bluetooth page", self._shell_args(
+                "am", "start", "-a", "android.settings.BLUETOOTH_SETTINGS"), timeout=15)
+            if self._output_failed(res):
+                return "Bluetooth is on, but its page can't be opened on this device"
+            known = f" (paired: {', '.join(paired)})" if paired else " (nothing paired yet)"
+            return f"Bluetooth is on: tap a device on its page to connect{known}"
+
+        return self._guard("bluetooth_connect_page", _do, safe=safe)
+
     def set_mobile_data(self, on: bool, *, safe: Optional[bool] = None):
         """Toggle Cellular / Mobile Data via `svc data`."""
         st = "enable" if on else "disable"
@@ -2917,27 +3035,14 @@ class ADBHandler:
         return False
 
     def set_hotspot(self, on: bool, *, safe: Optional[bool] = None):
-        """Toggle the Wi-Fi hotspot. No single adb command works across every
-        Android version / OEM / automotive build, so we try the modern
-        ``cmd wifi`` soft-AP commands and, if they aren't supported, fall back to
-        opening the Hotspot/Tethering settings screen so it can still be toggled
-        — making the button do something useful on every device."""
+        """Switch the device's own Wi-Fi hotspot, as it is set up on the device
+        (its name and password stay the device's: none is made up, so none
+        is on a command line or in a log).  Where adb may not switch it, the
+        Hotspot/Tethering settings page opens and the result says so."""
 
         def _do():
             if on:
-                # random per-invocation password instead of a hardcoded one
-                import secrets
-
-                pw = "tb-" + secrets.token_hex(4)
                 attempts = [
-                    (
-                        ["cmd", "wifi", "start-softap", "NikShBridge", "wpa2", pw],
-                        f"ok — SSID 'NikShBridge', password: {pw}",
-                    ),
-                    (
-                        ["cmd", "wifi", "start-softap", "NikShBridge", "open"],
-                        "ok — SSID 'NikShBridge' (open network)",
-                    ),
                     (["cmd", "connectivity", "start-tethering", "wifi"], "ok"),
                     (["cmd", "tethering", "start", "wifi"], "ok"),
                 ]
@@ -3132,6 +3237,16 @@ class ADBHandler:
         "maps": "https://maps.google.com",
         "play-store": "https://play.google.com/store/apps",
     }
+    # The app tiles of open_shortcut ("play-store" is the app store's older name).
+    SHORTCUTS = ("browser", "youtube", "spotify", "maps", "app-store")
+    PLAY_STORE = "com.android.vending"
+    # After Play and the apps that answer market:// links, an app store is a
+    # launchable app whose package says so: one of its words ("appmanager"),
+    # or two of them together ("app.manager", "app_manager").
+    _STORE_WORDS = frozenset(("appmanager", "appstore", "appmarket", "appcenter",
+                              "appgallery", "appshop", "store", "market"))
+    # The choice that opens the system's list of apps (open_shortcut)
+    SETTINGS_APPS = "settings:apps"
 
     # URI schemes whose "scheme:rest" form must never get an https:// prefix,
     # even when "rest" is all digits (tel:12345 is not host:port).
@@ -3166,6 +3281,13 @@ class ADBHandler:
         every link otherwise."""
 
         def _do():
+            if str(url).strip().lower() in ("play-store", "app-store"):
+                # (the store: its own app or none, never a page in the browser)
+                opened = self.open_shortcut("app-store", safe=False)
+                if isinstance(opened, NeedsChoice):
+                    self._emit(logging.WARNING, f"app store: {opened} - nothing opened")
+                    return False
+                return bool(opened)
             target = self._normalise_url(self.WEB_SHORTCUTS.get(str(url).strip().lower(), url))
             hint = next((hint for hint in self._URL_APPS if hint in target.lower()), None)
             # (where YouTube is open, for its media keys: another link opens over it)
@@ -3230,8 +3352,13 @@ class ADBHandler:
         known = [package for package in self._URL_APPS[hint]
                  if package in own or package in {name for name, _activity in launchers}]
         word = hint.split(".")[0].rstrip(":")
+        # An installed web app with only an icon of its own is found by its
+        # name: YouTube's alone.  For the others the word was too loose
+        # ("play" started Display or a media player, "maps" another maker's
+        # navigation, "google" any Google app).
         named = [f"{package}/{activity}" for package, activity in launchers
-                 if word in f"{package}/{activity}".lower() and package not in known]
+                 if word == "youtube" and word in f"{package}/{activity}".lower()
+                 and package not in known]
         for package in list(dict.fromkeys(known + own)):
             if package in own:
                 res = self._logged_run(
@@ -3260,6 +3387,179 @@ class ADBHandler:
         if word == "youtube":  # (its media keys: YouTube's own keys in those, see mediakeys)
             self._youtube_pages = frozenset(any_link)
         return False
+
+    def open_shortcut(self, name: str, choice: str = "", *, safe: Optional[bool] = None):
+        """Open a Device controls app tile: ``browser``, ``youtube``,
+        ``spotify``, ``maps`` or ``app-store``.
+
+        *choice*, what the user chose for this tile on this device model, goes
+        first: a package, ``package/activity``, ``"web"`` (the tile's web
+        address in the browser) or :attr:`SETTINGS_APPS`.  Without one, the app
+        store is Play, else an app that answers ``market://`` links, else one
+        whose package says it is an app store (``…appmanager``), and never a web
+        page; the others open their own app, else their web app, else the
+        browser (see :meth:`open_url`).
+
+        Returns ``"→ <what opened>"`` or True; a :class:`NeedsChoice` when the
+        device has nothing for the tile, or the chosen app did not open (the
+        caller asks which app, once)."""
+
+        def _do():
+            key = str(name).strip().lower()
+            key = "app-store" if key == "play-store" else key
+            if key not in self.SHORTCUTS:
+                raise ValueError(f"no such app tile: {name!r} (one of {', '.join(self.SHORTCUTS)})")
+            if choice:
+                return self._open_choice(key, str(choice).strip())
+            if key == "app-store":
+                return self._open_app_store()
+            return self._open_tile_link(key)
+
+        return self._guard("open_shortcut", _do, safe=safe)
+
+    # The app tiles' sites: the hint of _URL_APPS for each
+    _TILE_HINTS = {"youtube": "youtube", "spotify": "spotify", "maps": "maps.google"}
+
+    def _open_tile_link(self, key: str):
+        """YouTube, Spotify, Maps: their own app, else their web app, else
+        their web address in the browser, which is named (``-p``): a VIEW
+        that names no app went to whatever took links.  The browser tile:
+        the browser."""
+        target = self.WEB_SHORTCUTS[key]
+        hint = self._TILE_HINTS.get(key)
+        self._youtube_pages = frozenset()
+        if hint is not None and self._open_in_its_own(target, hint):
+            return True
+        browser = self._browser()
+        if browser:
+            res = self._logged_run(
+                f"open {target} in {browser}",
+                self._shell_args("am", "start", "-a", "android.intent.action.VIEW",
+                                 "-d", target, "-p", browser), timeout=20)
+            if not self._output_failed(res):
+                if key == "youtube":  # (its media keys: YouTube's own keys, see mediakeys)
+                    self._youtube_pages = frozenset({browser})
+                return True
+        what = "a browser" if key == "browser" else f"{key.capitalize()} or a browser"
+        return NeedsChoice(f"this device has no {what}")
+
+    def browser_package(self, *, safe: Optional[bool] = None):
+        """The device's browser (see :meth:`_browser`); "" when it has none."""
+        return self._guard("browser_package", self._browser, safe=safe)
+
+    def _browser(self) -> str:
+        """The device's browser: the holder of the browser role when it opens
+        web links, else the first app that opens any web link; "" for none."""
+        script = ("cmd role get-role-holders android.app.role.BROWSER; echo @@R; "
+                  "cmd package query-activities --brief -a android.intent.action.VIEW "
+                  "-d https://example.com/; echo @@E")
+        said = self._run(["shell", script], timeout=20, check=False).stdout or ""
+        if "@@E" not in said:
+            return ""
+        role_text, _r, links_text = said.partition("@@R")
+        links = list(dict.fromkeys(p for p, _a in self._COMPONENT_RE.findall(links_text)))
+        role = [word for word in role_text.split() if word in links]
+        return role[0] if role else (links[0] if links else "")
+
+    def _open_choice(self, key: str, choice: str):
+        """Open what the user chose for the tile *key* (see open_shortcut)."""
+        if choice == "web":
+            target = self.WEB_SHORTCUTS["play-store" if key == "app-store" else key]
+            browser = self._browser()
+            res = self._logged_run(
+                f"open {target}" + (f" in {browser}" if browser else ""),
+                self._shell_args("am", "start", "-a", "android.intent.action.VIEW", "-d", target,
+                                 *(("-p", browser) if browser else ())),
+                timeout=20)
+            if not self._output_failed(res):
+                return True
+            return NeedsChoice(f"the web was chosen for {key}, but no browser opened {target}")
+        if choice == self.SETTINGS_APPS:
+            if self._open_app_list():
+                return "→ Settings › Apps"
+            return NeedsChoice("Settings › Apps did not open on this device")
+        if "/" in choice:
+            res = self._logged_run(f"start {choice}", self._shell_args("am", "start", "-n", choice),
+                                   timeout=20)
+            if not self._output_failed(res):
+                return f"→ {choice}"
+        elif self._launch_package(choice):
+            return f"→ {choice}"
+        self._emit(logging.WARNING, f"{choice}, chosen for {key} on this device, did not open")
+        return NeedsChoice(f"{choice}, chosen for {key} on this device, did not open")
+
+    def _open_app_list(self) -> bool:
+        """The system's list of installed apps (Settings › Apps)."""
+        for action in ("android.settings.MANAGE_APPLICATIONS_SETTINGS",
+                       "android.settings.APPLICATION_SETTINGS"):
+            res = self._logged_run("open the list of apps",
+                                   self._shell_args("am", "start", "-a", action), timeout=15)
+            if not self._output_failed(res):
+                return True
+        return False
+
+    @classmethod
+    def _store_named(cls, component: str) -> bool:
+        """Whether *component*'s package says it is an app store."""
+        words = [w for w in re.split(r"[._]", component.split("/")[0].lower()) if w]
+        pairs = [a + b for a, b in zip(words, words[1:])]
+        return any(w in cls._STORE_WORDS for w in words[1:] + pairs)
+
+    def _open_app_store(self):
+        """Play, else an app that answers market:// links, else an app whose
+        package says it is a store; a NeedsChoice when the device has none."""
+        script = ("cmd package query-activities --brief -a android.intent.action.VIEW "
+                  "-d 'market://details?id=com.android.vending'; echo @@M; "
+                  "cmd package query-activities --brief -a android.intent.action.MAIN "
+                  "-c android.intent.category.LAUNCHER; echo @@E")
+        said = self._run(["shell", script], timeout=20, check=False).stdout or ""
+        if "@@E" in said:
+            market_text, _m, launch_text = said.partition("@@M")
+            market = [f"{p}/{a}" for p, a in self._COMPONENT_RE.findall(market_text)]
+            launchers = [f"{p}/{a}" for p, a in self._COMPONENT_RE.findall(launch_text)]
+        else:  # (an Android without that command: Play alone can be told)
+            try:
+                installed = set(self.list_packages(safe=False))
+            except Exception:
+                installed = set()
+            if self.PLAY_STORE in installed and self._launch_package(self.PLAY_STORE):
+                return f"→ {self.PLAY_STORE}"
+            return NeedsChoice("this device has no Play Store, and could not say which "
+                               "other app store it has")
+
+        def start(package):
+            own = [c for c in launchers if c.split("/")[0] == package]
+            if own:
+                res = self._logged_run(f"start {own[0]}",
+                                       self._shell_args("am", "start", "-n", own[0]), timeout=20)
+                if not self._output_failed(res):
+                    return f"→ {own[0]}"
+                return None
+            return f"→ {package}" if self._launch_package(package) else None
+
+        packages = [c.split("/")[0] for c in market]
+        if self.PLAY_STORE in packages or any(c.startswith(self.PLAY_STORE + "/") for c in launchers):
+            packages.insert(0, self.PLAY_STORE)
+        packages += [c.split("/")[0] for c in launchers if self._store_named(c)]
+        for package in dict.fromkeys(packages):
+            opened = start(package)
+            if opened:
+                return opened
+        return NeedsChoice("this device has no app store that NikShBridge knows")
+
+    def launchable_apps(self, *, safe: Optional[bool] = None):
+        """The device's launchable apps as ``package/activity``, sorted: what an
+        app tile can be set to (see :meth:`open_shortcut`)."""
+
+        def _do():
+            res = self._run(self._shell_args(
+                "cmd", "package", "query-activities", "--brief", "-a",
+                "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"),
+                timeout=20, check=False)
+            found = {f"{p}/{a}" for p, a in self._COMPONENT_RE.findall(res.stdout or "")}
+            return sorted(found)
+
+        return self._guard("launchable_apps", _do, safe=safe)
 
     def web_search(self, query: str, *, safe: Optional[bool] = None):
         """Open a web search for *query* in the browser."""
@@ -4355,6 +4655,18 @@ class ADBHandler:
             "telephony": telephony,
             "display_size": size,
         }
+
+    def _is_car(self) -> bool:
+        """Whether this is an Android Automotive head unit, asked once (the
+        media keys go another way there, see mediakeys)."""
+        known = getattr(self, "_car_known", None)
+        if known is None:
+            try:
+                known = bool(self.is_automotive(safe=False))
+            except ADBError:
+                return False  # (asked again next time)
+            self._car_known = known
+        return known
 
     def is_automotive(self, *, safe: Optional[bool] = None):
         """True if the target is Android Automotive OS (has the automotive

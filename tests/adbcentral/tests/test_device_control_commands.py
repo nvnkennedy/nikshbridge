@@ -97,7 +97,10 @@ def test_a_slow_launch_does_not_hold_up_a_key(qapp):
     keys = []
 
     class Handler:
-        def open_url(self, url, safe=None):
+        def getprop(self, name, safe=None):
+            return "Car HU 9"
+
+        def open_shortcut(self, key, choice="", safe=None):
             release.wait(10)  # an app missing on a head unit: many seconds
             return True
 

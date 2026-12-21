@@ -136,7 +136,9 @@ def test_control_buttons_have_icons_tooltips_and_keep_their_actions(qapp):
             ("media", ("play-pause",), {"safe": True}),
             ("keyevent", ("vol_up",), {"safe": True}),
             ("open_settings", (), {"safe": True}),
-            ("open_url", ("https://www.youtube.com",), {"safe": True}),
+            # (an app tile: the model, for what was chosen for it there; 1.8.0)
+            ("getprop", ("ro.product.model",), {"safe": False}),
+            ("open_shortcut", ("youtube", ""), {"safe": True}),
         ]
         assert reboots == [True]  # the device tab's reboot workflow, not a raw call
         assert logs[0] == "[OK] Back"

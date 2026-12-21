@@ -20,11 +20,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea,
                                QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
+from ..core import NeedsChoice
 from ..results import CommandResult, OperationResult
-from . import theme
+from . import app_tiles, theme
 from .device_commands import DeviceCommandDispatcher
 from .icons import icon
 from .qtutil import elided
@@ -180,6 +181,15 @@ class _QuickTile(QWidget):
         self.btn_off = self._segment(off_label, None, f"Turn {name} off")
         lay.addWidget(self.btn_on)
         lay.addWidget(self.btn_off)
+        self._extra = 0  # the width of the segments after On | Off
+
+    def add_segment(self, text, tip, width=_SEG_W + 24):
+        """One more button after On | Off (Connect)."""
+        b = self._segment(text, None, tip)
+        b.setFixedSize(width, _SEG_H)
+        self.layout().addWidget(b)
+        self._extra += width + self.layout().spacing()
+        return b
 
     @staticmethod
     def _segment(text, tone, tip):
@@ -197,7 +207,8 @@ class _QuickTile(QWidget):
     def minimumSizeHint(self):
         # badge + a short name + the pair; longer names elide instead of
         # forcing the side panel to scroll sideways
-        return QSize(self._PAD * 2 + self._BADGE + 10 + 64 + 4 + 2 * _SEG_W, _TILE_H)
+        return QSize(self._PAD * 2 + self._BADGE + 10 + 64 + 4 + 2 * _SEG_W + self._extra,
+                     _TILE_H)
 
     def sizeHint(self):
         return QSize(max(self.minimumSizeHint().width(), 280), _TILE_H)
@@ -270,6 +281,8 @@ class ControlsPanel(QWidget):
         self._strip = False  # True: laid out as a wide strip under the screen
         self._ready = False          # guard: resizeEvent fires during construction
         self.quick_tiles = {}
+        self.app_tiles = {}  # tile key -> button (Browser, YouTube, …, App store)
+        self._model = None  # the device's model: what was chosen for a tile is kept per model
         # Button geometry (#ctlNav, #ctlTile, …) and the section-title padding
         # are rules in theme.stylesheet(); a panel-wide stylesheet here made
         # every live theme switch re-resolve the whole panel separately.
@@ -766,7 +779,67 @@ class ControlsPanel(QWidget):
         for key, name, caption, icon_name, tone, setter in tiles:
             stack.addWidget(self._quick_tile(key, name, caption, icon_name, tone, setter))
         v.addLayout(stack)
+        # one click: a known Wi-Fi network; Bluetooth on with its page open
+        wifi = self.quick_tiles["wifi"].add_segment(
+            "Connect", "Connect to a known Wi-Fi network (or add one)")
+        wifi.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(wifi)
+        menu.aboutToShow.connect(lambda m=menu: self._fill_wifi_menu(m))
+        wifi.setMenu(menu)
+        self.btn_wifi_connect = wifi
+        bluetooth = self.quick_tiles["bluetooth"].add_segment(
+            "Connect", "Switch Bluetooth on and open its page: tap a paired device there to "
+                       "connect (adb has no command that connects one)")
+        bluetooth.clicked.connect(lambda _=False: self._run(
+            "Bluetooth connect", lambda h: h.bluetooth_connect_page(safe=True), slow=True,
+            refused=_NOT_ACCEPTED))
+        self.btn_bluetooth_connect = bluetooth
         return g
+
+    def _fill_wifi_menu(self, menu):
+        from . import wifi_networks
+
+        menu.clear()
+        names = wifi_networks.known()
+        for name in names:
+            menu.addAction(name, lambda n=name: self._connect_wifi(n))
+        if names:
+            menu.addSeparator()
+        menu.addAction("Add a network…", self._add_wifi)
+        if names:
+            forget = menu.addMenu("Forget a network")
+            for name in names:
+                forget.addAction(name, lambda n=name: self._forget_wifi(n))
+
+    def _connect_wifi(self, name):
+        from . import wifi_networks
+
+        # (the password is read on the worker, from the vault, and goes to the
+        # device on adb's input: never into a log line)
+        self._run(f"Wi-Fi connect {name}",
+                  lambda h: h.connect_wifi(name, wifi_networks.password(name), safe=True),
+                  slow=True)
+
+    def _add_wifi(self):
+        from . import wifi_networks
+
+        made = wifi_networks.ask_network(self.window())
+        if not made:
+            return
+        name, secret = made
+        try:
+            wifi_networks.add(name, secret)
+        except Exception as exc:
+            self.log.emit(f"[ERROR] Wi-Fi network {name}: {exc}")
+            return
+        self.log.emit(f"[OK] Wi-Fi network {name} kept: Connect joins it with one click")
+        self._connect_wifi(name)
+
+    def _forget_wifi(self, name):
+        from . import wifi_networks
+
+        wifi_networks.forget(name)
+        self.log.emit(f"[OK] Wi-Fi network {name} forgotten (and its password)")
 
     def _power_group(self):
         g, v = self._card("Screen & power", "power")
@@ -793,28 +866,232 @@ class ControlsPanel(QWidget):
             self._local_btn("Open URL", "external", self._open_url, "blue"),
             self._local_btn("Web search", "search", self._search),
         ], (2, 1)))
-        items = [
-            ("Browser", "globe", "blue",
-             lambda h: h.open_url("https://www.google.com", safe=True)),
-            ("YouTube", "youtube", "red",
-             lambda h: h.open_url("https://www.youtube.com", safe=True)),
-            ("Spotify", "music", "green",
-             lambda h: h.open_url("https://open.spotify.com", safe=True)),
-            ("Maps", "map", "teal",
-             lambda h: h.open_url("https://maps.google.com", safe=True)),
-            ("Play Store", "store", "orange",
-             lambda h: h.open_url("https://play.google.com/store/apps", safe=True)),
-            ("Gallery", "image", "pink", lambda h: h.open_gallery(safe=True)),
-            ("Calculator", "calculator", "amber", lambda h: h.open_calculator(safe=True)),
-            ("Camera", "camera", "purple", lambda h: h.open_camera(safe=True)),
-        ]
-        # compact coloured launchers: 2x4 in the side pane, one row of 4 when wide
-        v.addWidget(_TileGrid(
-            [self._btn(text, name, fn, tone, height=_BTN_H + 2, icon_size=20,
-                       tip=f"Open {text}", slow=True)
-             for text, name, tone, fn in items],
-            (4, 2)))
+        self._apps_layout = v
+        self._apps_grid = None
+        self._rebuild_app_grid()
         return g
+
+    # The app tiles: (text, icon, tone, key of ADBHandler.open_shortcut)
+    APP_TILES = (
+        ("Browser", "globe", "blue", "browser"),
+        ("YouTube", "youtube", "red", "youtube"),
+        ("Spotify", "music", "green", "spotify"),
+        ("Maps", "map", "teal", "maps"),
+        ("App store", "store", "orange", "app-store"),
+    )
+    _TILE_TIPS = {
+        "browser": "Open the device's browser",
+        "app-store": "Open the device's app store: Play Store, else another app store, "
+                     "else the app you choose for this device model",
+    }
+
+    def _rebuild_app_grid(self):
+        """The launchers: the app tiles, Gallery, Calculator and Camera, the
+        user's own shortcuts and "Add"; made again when the own ones change."""
+        buttons = [self._app_tile(text, name, tone, key) for text, name, tone, key in self.APP_TILES]
+        buttons += [
+            self._btn(text, name, fn, tone, height=_BTN_H + 2, icon_size=20,
+                      tip=f"Open {text}", slow=True)
+            for text, name, tone, fn in (
+                ("Gallery", "image", "pink", lambda h: h.open_gallery(safe=True)),
+                ("Calculator", "calculator", "amber", lambda h: h.open_calculator(safe=True)),
+                ("Camera", "camera", "purple", lambda h: h.open_camera(safe=True)),
+            )]
+        self.own_tiles = [self._own_tile(row) for row in app_tiles.own_shortcuts()]
+        buttons += self.own_tiles
+        add = self._callback_btn("Add", "plus", self._add_shortcut, "accent",
+                                 height=_BTN_H + 2, icon_size=20,
+                                 tip="Add a shortcut of your own: an app of the device or a "
+                                     "web address")
+        add.setAccessibleName("Add a shortcut")
+        self.btn_add_shortcut = add
+        buttons.append(add)
+        # compact coloured launchers: 2 a row in the side pane, 4 when wide
+        grid = _TileGrid(buttons, (4, 2))
+        old, self._apps_grid = self._apps_grid, grid
+        if old is None:
+            self._apps_layout.addWidget(grid)
+        else:
+            self._apps_layout.replaceWidget(old, grid)
+            old.hide()
+            old.deleteLater()
+            grid.updateGeometry()
+
+    # ---- the app tiles ----
+    def set_device_model(self, model: str) -> None:
+        """The device's model, from the tab's probe (else read on first use)."""
+        model = str(model or "").strip()
+        if model:
+            self._model = model
+
+    def _device_model(self, handler) -> str:
+        """(worker) The device's model, read once."""
+        model = self._model
+        if not model:
+            try:
+                model = str(handler.getprop("ro.product.model", safe=False) or "").strip()
+            except Exception:
+                model = ""
+            model = model or "this device"
+            self._model = model
+        return model
+
+    def _app_tile(self, text, icon_name, tone, key):
+        b = self._button(text, icon_name, tone, height=_BTN_H + 2, icon_size=20,
+                         tip=(self._TILE_TIPS.get(key, f"Open {text}")
+                              + " (right-click: choose the app)"))
+        b.clicked.connect(lambda _=False: self._open_tile(key, text))
+        b.setContextMenuPolicy(Qt.CustomContextMenu)
+        b.customContextMenuRequested.connect(
+            lambda pos, b=b: self._tile_menu(b, key, text).exec(b.mapToGlobal(pos)))
+        self.app_tiles[key] = b
+        return b
+
+    def _open_tile(self, key, text):
+        """An app tile: what was chosen for it on this device model, else the
+        device's own app for it; asked once when the device has none."""
+
+        def work(h):
+            model = self._device_model(h)
+            choice = app_tiles.tile_choice(model, key)
+            return model, choice, h.open_shortcut(key, choice, safe=True)
+
+        def done(result):
+            model, choice, opened = result
+            if isinstance(opened, OperationResult) and opened.success:
+                opened = opened.value
+            if isinstance(opened, NeedsChoice):
+                self._choose_tile_app(key, text, why=str(opened), model=model, current=choice)
+                return
+            self.log.emit(self._result_msg(text, opened))
+
+        self._slow_queue().submit(lambda: work(self.handler), on_done=done,
+                                  on_fail=lambda message: self.log.emit(f"[ERROR] {text}: {message}"))
+
+    def _tile_menu(self, button, key, text):
+        menu = QMenu(button)
+        menu.setToolTipsVisible(True)
+        current = app_tiles.tile_choice(self._model, key) if self._model else ""
+        if current:
+            now = menu.addAction(f"Opens {app_tiles.describe(current)} on {self._model}")
+            now.setEnabled(False)
+        menu.addAction("Choose app…", lambda: self._choose_tile_app(key, text))
+        forget = menu.addAction("Forget the choice", lambda: self._forget_tile_app(key, text))
+        forget.setEnabled(bool(current))
+        forget.setToolTip(f"Open the device's own app for {text} again")
+        return menu
+
+    _CHOOSE_TITLES = {"browser": "Choose the browser", "app-store": "Choose the app store"}
+
+    def _choose_tile_app(self, key, text, *, why="", model=None, current=None):
+        """Ask which app *key* opens on this device model, keep it, open it."""
+        if why:
+            self.log.emit(f"[INFO] {text}: {why} - choose which app it is")
+
+        def work(h):
+            found = self._device_model(h) if model is None else model
+            apps = h.launchable_apps(safe=False)
+            browser = "" if key in ("app-store", "browser") else h.browser_package(safe=False)
+            return found, apps, browser
+
+        def done(result):
+            found, apps, browser = result
+            chosen_now = app_tiles.tile_choice(found, key) if current is None else current
+            extras = []
+            if key == "app-store":
+                extras.append((app_tiles.SETTINGS_APPS, "Settings › Apps (the installed apps)"))
+            elif browser:
+                extras.append((app_tiles.WEB, f"The web, in {browser}"))
+            title = f"{self._CHOOSE_TITLES.get(key, f'Choose the app for {text}')} on {found}"
+            lead = (f"{why[:1].upper()}{why[1:]}. " if why else "")
+            words = (lead + f"Pick what the {text} tile opens on {found}. NikShBridge keeps it "
+                     "for this model; right-click the tile to change it.")
+            chosen = app_tiles.choose_app(self.window(), title, words, apps, extras, chosen_now)
+            if not chosen:
+                self.log.emit(f"[INFO] {text}: nothing chosen, nothing opened")
+                return
+            app_tiles.set_tile_choice(found, key, chosen)
+            self.log.emit(f"[OK] {text} opens {app_tiles.describe(chosen, browser)} on {found} "
+                          "from now on (right-click the tile to change it)")
+            self._open_tile(key, text)
+
+        self._slow_queue().submit(lambda: work(self.handler), on_done=done,
+                                  on_fail=lambda message: self.log.emit(f"[ERROR] {text}: {message}"))
+
+    def _forget_tile_app(self, key, text):
+        if self._model:
+            app_tiles.set_tile_choice(self._model, key, "")
+            self.log.emit(f"[OK] {text} opens the device's own app for it again on {self._model}")
+
+    # ---- the user's own shortcuts ----
+    def _own_tile(self, row):
+        name = row["name"]
+        target = row.get("app") or row.get("url")
+        b = self._button(name, "external" if row.get("url") else "apps", "accent",
+                         height=_BTN_H + 2, icon_size=20,
+                         tip=f"Open {target} (right-click: edit or remove)")
+        b.clicked.connect(lambda _=False: self._open_own(row))
+        b.setContextMenuPolicy(Qt.CustomContextMenu)
+        b.customContextMenuRequested.connect(
+            lambda pos, b=b: self._own_menu(b, row).exec(b.mapToGlobal(pos)))
+        return b
+
+    def _open_own(self, row):
+        name, app, url = row["name"], row.get("app", ""), row.get("url", "")
+        if url:
+            self._run(name, lambda h: h.open_url(url, safe=True), slow=True)
+        elif "/" in app:
+            def start(h):
+                started = h.start_activity(app, safe=True)
+                if isinstance(started, OperationResult) and not started.success:
+                    return started
+                return f"→ {app}"
+
+            self._run(name, start, slow=True)
+        else:
+            self._run(name, lambda h: h.start_app(app, safe=True), slow=True)
+
+    def _own_menu(self, button, row):
+        menu = QMenu(button)
+        menu.addAction("Edit…", lambda: self._edit_shortcut(row))
+        menu.addAction("Remove", lambda: self._remove_shortcut(row))
+        return menu
+
+    def _with_apps(self, then):
+        """Call *then(apps)* with the device's launchable apps ([] without a device)."""
+        if self.handler is None:
+            then([])
+            return
+        self._slow_queue().submit(
+            lambda: self.handler.launchable_apps(safe=False),
+            on_done=lambda apps: then(list(apps or [])),
+            on_fail=lambda _message: then([]))
+
+    def _add_shortcut(self):
+        def ask(apps):
+            made = app_tiles.edit_shortcut(self.window(), None, apps)
+            if made:
+                app_tiles.save_own_shortcuts(app_tiles.own_shortcuts() + [made])
+                self.log.emit(f"[OK] Shortcut {made['name']} added")
+                self._rebuild_app_grid()
+
+        self._with_apps(ask)
+
+    def _edit_shortcut(self, row):
+        def ask(apps):
+            made = app_tiles.edit_shortcut(self.window(), row, apps)
+            if made:
+                rows = [made if old == row else old for old in app_tiles.own_shortcuts()]
+                app_tiles.save_own_shortcuts(rows)
+                self.log.emit(f"[OK] Shortcut {made['name']} changed")
+                self._rebuild_app_grid()
+
+        self._with_apps(ask)
+
+    def _remove_shortcut(self, row):
+        app_tiles.save_own_shortcuts([old for old in app_tiles.own_shortcuts() if old != row])
+        self.log.emit(f"[OK] Shortcut {row['name']} removed")
+        self._rebuild_app_grid()
 
     def _open_url(self):
         u = self.url.text().strip()

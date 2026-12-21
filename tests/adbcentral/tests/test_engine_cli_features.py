@@ -48,8 +48,9 @@ def change_words(fake_adb, index=-1):
 def test_open_url_accepts_shortcut_names(fake_adb):
     assert handler().open_url(" YouTube ") is True
     assert any("https://www.youtube.com" in arg for arg in fake_adb.argv_after_adb())
-    handler().open_url("play-store")
-    assert any("https://play.google.com/store/apps" in arg for arg in fake_adb.argv_after_adb())
+    # the app store: its app or none, never its web page (1.8.0)
+    assert handler().open_url("play-store") is False
+    assert not any("play.google.com" in " ".join(call) for call in fake_adb.calls)
 
 
 def test_battery_status_parses_numbers_and_booleans(fake_adb):
