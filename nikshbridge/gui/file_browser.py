@@ -39,10 +39,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox,
                                QPushButton, QSplitter, QStyle, QToolButton, QVBoxLayout,
                                QWidget)
 from PySide6.QtGui import QShortcut
+import shiboken6
 
 from . import glyphs
 from .file_icons import PlainIcons
 from .qtutil import close_jobs, run_job
+from .shell_icons import OWN_ICON_TYPES, SHORTCUT_TYPES
 from .sftp_browser import (_FILL_CHUNK, DIR_SIZE, PARENT_KEYS, REMOTE_MIME, REMOTE_SOURCE_MIME,
                            ListTree, SftpBrowser, _Entry, _row_specs, _sorted_rows,
                            _Spec, listing_summary, make_row, parent_icon,
@@ -676,6 +678,26 @@ def _note_hung(info) -> None:
         del _HUNG[next(iter(_HUNG))]
 
 
+def _reads_the_file(info) -> bool:
+    """Does the shell open *info* for its picture (PlainIcons asks by path)?"""
+    if info.isDir():
+        return True
+    ext = os.path.splitext(info.fileName())[1].lower()
+    return ext in OWN_ICON_TYPES and ext not in SHORTCUT_TYPES
+
+
+_OWN_ICONS = None
+
+
+def _own_icons():
+    """The ShellIcons of the local panes' own pictures (apart from the remote's)."""
+    global _OWN_ICONS
+    if _OWN_ICONS is None or not shiboken6.isValid(_OWN_ICONS) or _OWN_ICONS.stopped:
+        from .shell_icons import ShellIcons
+        _OWN_ICONS = ShellIcons(QGuiApplication.instance())
+    return _OWN_ICONS
+
+
 class _LocalIcons:
     """Row icons. On Windows the system's own, as Qt's file model showed them
     (Desktop and Downloads have their own, programs and shortcuts theirs) for
@@ -688,11 +710,14 @@ class _LocalIcons:
     icon files (16 ms a row; seconds for an icon on a share), and through
     Python an icon waits on the GIL. The row shows the style's icon, and its
     picture is fetched once, when the row is in view (:meth:`picture`), kept,
-    and set as a plain pixmap."""
+    and set as a plain pixmap. Pictures the shell reads out of the file itself
+    are looked up on a thread (:attr:`own`): an antivirus holds the first open
+    of a program just written until it has scanned it (485 MB: 9 s)."""
 
     def __init__(self, style):
         self.native = _WINDOWS and (QGuiApplication.platformName() or "") == "windows"
         self._provider = PlainIcons() if self.native else None
+        self.own = _own_icons() if self.native else None
         self._style = {(True, False): style.standardIcon(QStyle.SP_DirIcon),
                        (True, True): style.standardIcon(QStyle.SP_DirLinkIcon),
                        (False, False): style.standardIcon(QStyle.SP_FileIcon),
@@ -716,10 +741,17 @@ class _LocalIcons:
 
     def picture(self, info, stamp, side):
         """The system's picture of *info* (null if the shell gave none), from
-        the shell the first time, then kept."""
+        the shell the first time, then kept. None while :attr:`own` is still
+        looking it up (ask again after its ``changed``)."""
         picture = self.kept(info, stamp, side)
         if picture is None:
-            picture = self._provider.icon(info).pixmap(side, side)
+            if self.own is not None and _reads_the_file(info):
+                icon = self.own.own_icon(QDir.toNativeSeparators(info.absoluteFilePath()), stamp)
+                if icon is None:
+                    return None
+            else:
+                icon = self._provider.icon(info)
+            picture = icon.pixmap(side, side)
             _SHELL_PICTURES[(info.absoluteFilePath(), stamp, side)] = picture
             while len(_SHELL_PICTURES) > _SHELL_PICTURES_MAX:
                 _SHELL_PICTURES.popitem(last=False)
@@ -888,6 +920,8 @@ class LocalPane(QWidget):
         self._pictures.setSingleShot(True)
         self._pictures.setInterval(0)
         self._pictures.timeout.connect(self._fetch_pictures)
+        if self._icons.own is not None:  # pictures looked up on the shell's thread came in
+            self._icons.own.changed.connect(self._pictures.start)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1229,8 +1263,11 @@ class LocalPane(QWidget):
                     self._pictures.start(min(60000, int((self._shell_time - _PICTURE_BUDGET)
                                                         / rate * 1000) + 1))
                     return
-                item.setData(0, _LATER, None)
                 picture = self._icons.picture(later[0], later[1], side)
+                if picture is None:              # on the shell's thread: when it is in
+                    item = view.itemBelow(item)
+                    continue
+                item.setData(0, _LATER, None)
                 if not picture.isNull():
                     item.setIcon(0, QIcon(picture))
                 took = time.perf_counter() - now

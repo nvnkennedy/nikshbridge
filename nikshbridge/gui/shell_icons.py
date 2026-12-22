@@ -268,6 +268,16 @@ class ShellIcons(QObject):
         return self._icon(("type", ext), "x" + ext, _FILE_ATTRIBUTE_NORMAL,
                           _SHGFI_USEFILEATTRIBUTES, ask)
 
+    def own_icon(self, path: str, stamp, ask: bool = True) -> Optional[QIcon]:
+        """The icon of *path* itself (a program's, a folder's) at *stamp*: the
+        shell opens the file, which an antivirus holds while it scans a program
+        just written. Handed over once (the caller keeps it)."""
+        key = ("own", path, stamp)
+        icon = self._icons.pop(key, None)
+        if icon is None and ask:
+            self._ask(key, path, 0, 0)
+        return icon
+
     def new_batch(self) -> None:
         """Lookups asked for from now on go before those still waiting (the
         folder just opened, before the one left)."""

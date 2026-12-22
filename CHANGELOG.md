@@ -1,5 +1,13 @@
 # Changes
 
+## 1.3.1 (22.12.2026)
+
+- The window keeps answering when a copy ends with a program: after a 485 MB setup `.exe` was downloaded from a head unit, the
+  window stood still for 9 s ("not responding") until the copy was done. The local pane asked Windows for the new file's own
+  icon on the window's thread, and Windows opens the file for it - which Windows Defender holds until it has scanned a program
+  just written. Those pictures (programs, icons, folders) are now looked up on the shell's thread, as the remote pane's are;
+  the row shows the plain icon until its own is in.
+
 ## 1.3.0 (21.12.2026)
 
 - After a device came back, its terminal shows "connection lost" and "reconnected" right above the new prompt again, as ADB

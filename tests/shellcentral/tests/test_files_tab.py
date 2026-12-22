@@ -1031,6 +1031,46 @@ def test_a_hidden_pane_asks_for_no_pictures(browser, monkeypatch):
     assert wait_until(lambda: len(provider.asked) == 3)
 
 
+def test_a_program_being_scanned_never_holds_the_window(browser, monkeypatch):
+    """A program just downloaded: an antivirus holds the first open of it until it
+    has scanned all of it (485 MB: 9 s on a bench PC, the window "not responding"
+    until the download's end). Its picture is looked up on the shell's thread;
+    the window's thread never waits, and the row gets it when it is in."""
+    import threading
+    from shellcentral.gui import shell_icons
+    gate, asked = threading.Event(), []
+
+    def lookup(path, attributes, flags):
+        asked.append(os.path.basename(path))
+        if path.endswith("setup.exe"):
+            gate.wait(10)                                 # the scan
+        image = QImage(16, 16, QImage.Format_ARGB32)
+        image.fill(QColor("#336699"))
+        return [image]
+    (browser.local_dir / "setup.exe").write_bytes(b"MZ" + b"x" * 3000)
+    provider = CountingProvider()
+    pane, lib = native_pane(browser, monkeypatch, provider)
+    own = shell_icons.ShellIcons(lookup=lookup)
+    pane._icons.own = own
+    own.changed.connect(pane._pictures.start)
+    try:
+        pane.refresh()
+        assert wait_until(lambda: not pane._loading and "setup.exe" in asked)
+        began = time.perf_counter()
+        pane._fetch_pictures()                            # (the scan still runs)
+        assert time.perf_counter() - began < 0.5
+        assert "setup.exe" in waiting(pane, lib)
+        assert sorted(provider.asked) == ["big.bin", "note.txt"], "a folder or program asked on the window's thread"
+        gate.set()
+        assert wait_until(lambda: not waiting(pane, lib))
+        row = next(pane.view.topLevelItem(i) for i in range(pane.view.topLevelItemCount())
+                   if pane.view.topLevelItem(i).text(0) == "setup.exe")
+        assert row.icon(0).pixmap(16, 16).toImage().pixelColor(8, 8) == QColor("#336699")
+    finally:
+        gate.set()
+        own.stop()
+
+
 def test_a_picture_that_hangs_leaves_the_rest_of_the_listing_alone(browser, monkeypatch):
     class Hung(CountingProvider):
         def icon(self, info):
