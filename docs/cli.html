@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="white">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NikShBridge: CLI reference</title>
+<meta name="description" content="Every nikshbridge command: the adb commands for phones and head units, and the ssh commands for SSH, files and serial ports, with their options.">
+<link rel="icon" href="favicon.ico">
+<script>
+  (function () {
+    var d = document.documentElement, t = null;
+    try { t = localStorage.getItem("nikb-theme"); } catch (e) {}
+    if (t !== "black" && t !== "white") {
+      t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "black" : "white";
+    }
+    d.setAttribute("data-theme", t);
+    d.className = "js";
+  })();
+</script>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="icon.png" alt="" width="32" height="32"><span>NikShBridge</span>
+    </a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="features.html">Features</a>
+      <a href="install.html">Install</a>
+      <a href="guide.html">Guide</a>
+      <a href="cli.html">CLI</a>
+      <a href="releases.html">Releases</a>
+      <a href="https://github.com/nvnkennedy/nikshbridge">GitHub</a>
+    </nav>
+    <button class="theme-btn" type="button" id="theme-toggle" aria-label="Switch theme">
+      <svg class="ic-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="ic-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="guide-hero">
+    <div class="wrap">
+      <h1>Command line</h1>
+      <p>Everything is also there as commands. <code>nikshbridge adb</code> has the commands for
+      phones and head units, <code>nikshbridge ssh</code> those for SSH, files and serial.
+      <code>nikshbridge adb -h</code> lists the commands and
+      <code>nikshbridge adb &lt;command&gt; -h</code> shows one command's options, straight from the
+      installed version. This page is made from the two references of the repository, which a
+      test compares with the real parser.</p>
+      <div class="fams" role="group" aria-label="Which commands to show">
+        <button type="button" class="fam" value="all" aria-pressed="true"><i data-ic="cli"></i><b>nikshbridge</b><small>all 125 commands</small></button>
+        <button type="button" class="fam" value="adb" aria-pressed="false"><i data-ic="adb"></i><b>nikshbridge adb</b><small>phones and head units, 100 commands</small></button>
+        <button type="button" class="fam" value="ssh" aria-pressed="false"><i data-ic="ssh"></i><b>nikshbridge ssh</b><small>SSH, files, serial, 25 commands</small></button>
+      </div>
+      <input id="cli-search" class="cli-search" type="search"
+        placeholder="Find a command, for example logcat, serial or push" aria-label="Find a command">
+      <p class="cli-count" id="cli-count"></p>
+      <p class="cli-hint">Three runs that need no device:
+        <button type="button" class="runbtn" data-run="version">nikshbridge --version</button>
+        <button type="button" class="runbtn" data-run="help">nikshbridge --help</button>
+        <button type="button" class="runbtn" data-run="nocommand">nikshbridge devices</button></p>
+      <div class="guide-toc">
+        <a href="#start">Getting started</a><a href="#adb-options">adb options</a><a href="#ssh-options">ssh options</a><a href="#credentials">Credentials</a><a href="#output">Output</a><a href="#env">Environment</a><a href="#adb-setup-and-tools">adb: Setup and tools</a><a href="#adb-devices-and-connection">adb: Devices and connection</a><a href="#adb-shell-logs-and-reports">adb: Shell, logs and reports</a><a href="#adb-files">adb: Files</a><a href="#adb-apps">adb: Apps</a><a href="#adb-screen-capture-and-mirroring">adb: Screen, capture and mirroring</a><a href="#adb-keys-and-input">adb: Keys and input</a><a href="#adb-connectivity">adb: Connectivity</a><a href="#adb-open-apps-and-the-web">adb: Open apps and the web</a><a href="#adb-device-status">adb: Device status</a><a href="#adb-phone-and-messages">adb: Phone and messages</a><a href="#adb-root-and-system">adb: Root and system</a><a href="#adb-port-forwarding">adb: Port forwarding</a><a href="#adb-sharing-devices-with-other-pcs">adb: Sharing devices with other PCs</a><a href="#ssh-remote-commands">ssh: Remote commands</a><a href="#ssh-serial">ssh: Serial</a><a href="#ssh-setup">ssh: Setup</a><a href="#ssh-keys-and-credentials">ssh: Keys and credentials</a><a href="#ssh-the-app">ssh: The app</a><a href="#more">Other scripts</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="padding-top:30px">
+    <div class="wrap">
+      <article class="feature doc-md" id="start">
+        <h3>Getting started</h3>
+<div class="code"><pre><code>pip install "nikshbridge[adb]"
+nikshbridge adb doctor                                   # are adb and scrcpy available?
+nikshbridge adb tools status                             # which adb / scrcpy run, and are they the newest?
+nikshbridge adb devices                                  # what's attached
+nikshbridge adb -s R5CT30ABCDE info                  # talk to one device by serial
+nikshbridge adb -s 192.168.1.50:5555 screenshot shot.png # …or a network device
+nikshbridge adb --adb-host lab-pc-01 -s DEVICE info      # …or a device on another PC
+nikshbridge adb targets add bench network 192.168.1.50   # save a target once…
+nikshbridge adb -s @bench info                           # …and use it by name</code></pre></div>
+<p><code>adb</code> and <code>scrcpy</code> download themselves into <code>~/.nikshbridge/tools</code> on first use, so they don't need to be on your PATH: adb on Windows, macOS and x86-64 Linux, scrcpy on Windows. Elsewhere NikShBridge uses the ones it finds on PATH. Once a day NikShBridge brings them to the newest release by itself (see <a href="#adb-update"><code>update</code></a>), and the newest copy it has is the one it runs. Neither is ever taken from the current folder: name one you keep there with its folder (<code>--adb-path .\adb.exe</code>).</p>
+<blockquote><p><b>Git Bash on Windows</b> rewrites arguments that look like Unix paths, so <code>nikshbridge adb ls /sdcard</code> reaches the device as <code>/C:/Program Files/Git/sdcard</code>. Run <code>export MSYS_NO_PATHCONV=1</code> first (or write <code>//sdcard</code>). PowerShell and Command Prompt are not affected.</p></blockquote>
+<div class="code"><pre><code>nikshbridge ssh &lt;command&gt; [options]        # or: python -m nikshbridge ssh &lt;command&gt; [options]
+nikshbridge ssh --help                     # the command list
+nikshbridge ssh &lt;command&gt; --help           # one command's options
+nikshbridge ssh --version                  # or -V</code></pre></div>
+      </article>
+      <article class="feature doc-md" id="adb-options">
+        <h3>nikshbridge adb: global options</h3>
+<p>These work on every device command, <b>before or after</b> the command name (<code>nikshbridge adb -s SERIAL info</code> and <code>nikshbridge adb info -s SERIAL</code> are the same) — but before the words of <code>shell</code>, <code>adb</code>, <code>text</code>, <code>search</code> and <code>send-sms</code>, which take everything after their first word as it is. <code>text</code>, <code>search</code> and <code>send-sms</code> refuse an option found among their words (it would be typed on the device); put <code>--</code> before the words to send them exactly as written.</p>
+<div class="table-wrap"><table class="cmds"><thead><tr><th>Option</th><th>Meaning</th></tr></thead><tbody><tr><td><code>-s</code>, <code>--serial SERIAL</code></td><td>The device: a USB serial, or <code>host:port</code> for a network device. Omit it when only one device is attached. <code>-s @NAME</code> uses a saved target (see <a href="#adb-targets"><code>targets</code></a>).</td></tr><tr><td><code>--adb-host HOST</code></td><td>Use the adb server on another machine, to drive a device plugged into that PC (it must share its server — see <a href="#adb-serve"><code>serve</code></a>).</td></tr><tr><td><code>--adb-port PORT</code></td><td>adb server port (default <code>5037</code>).</td></tr><tr><td><code>--adb-path PATH</code></td><td>Use this adb executable (or the folder that holds it). A path with no adb is an error (exit <code>3</code>); NikShBridge never falls back to another adb or downloads one instead.</td></tr><tr><td><code>--scrcpy-path PATH</code></td><td>Use this scrcpy executable.</td></tr><tr><td><code>--timeout SECONDS</code></td><td>Timeout for each command (default 60 s) and for <code>bugreport</code> (default 15 minutes). A push or pull fails only when nothing has moved for this long (default 600 s), however long it takes in all. <code>install</code>, <code>cp</code> and <code>rm</code> have longer limits of their own (5 minutes for an install or a delete, 10 for a split install or a copy, and more for a large APK): a longer <code>--timeout</code> extends them, a shorter one never cuts them. <code>0</code> means no limit. <code>shell -- COMMAND</code> and <code>adb -- ARGS</code> run as long as they take unless <code>--timeout</code> is given.</td></tr><tr><td><code>--json</code></td><td>Machine-readable output (see below).</td></tr><tr><td><code>-V</code>, <code>--version</code></td><td>Print the NikShBridge version.</td></tr></tbody></table></div>
+<p><code>doctor</code>, <code>fetch-tools</code>, <code>upgrade-tools</code>, <code>update</code>, <code>version</code>, <code>tools</code> and <code>deploy-serve</code> don't talk to a device, so of these options they take only <code>--json</code> (before or after the command name, like everything else).</p>
+      </article>
+      <article class="feature doc-md" id="ssh-options">
+        <h3>nikshbridge ssh: connection options</h3>
+<p>Every command that connects to a host accepts these:</p>
+<div class="table-wrap"><table class="cmds"><thead><tr><th>Option</th><th>Meaning</th></tr></thead><tbody><tr><td><code>-s NAME</code>, <code>--session NAME</code></td><td>use a session saved in the GUI</td></tr><tr><td><code>--host HOST</code></td><td>host name or address (required unless <code>--session</code> is given)</td></tr><tr><td><code>--port PORT</code></td><td>SSH port, default 22</td></tr><tr><td><code>--user USER</code></td><td>login user</td></tr><tr><td><code>--domain DOMAIN</code></td><td>Windows domain, for <code>DOMAIN\user</code> logins</td></tr><tr><td><code>--key FILE</code></td><td>private key file</td></tr><tr><td><code>--password</code></td><td>prompt for the password</td></tr><tr><td><code>--password-stdin</code></td><td>read the password from standard input</td></tr><tr><td><code>--use-stored</code></td><td>read the password from the OS credential vault</td></tr><tr><td><code>--service NAME</code></td><td>credential-vault namespace, default <code>nikshbridge ssh</code></td></tr><tr><td><code>--passwordless</code></td><td>keys / agent only; never send a password</td></tr><tr><td><code>--jump-host HOST</code></td><td>connect through this jump host (bastion)</td></tr><tr><td><code>--jump-user USER</code></td><td>user on the jump host</td></tr><tr><td><code>--jump-port PORT</code></td><td>SSH port of the jump host, default 22</td></tr><tr><td><code>--host-key-policy POLICY</code></td><td><code>auto</code> (default: accept new keys, reject changed ones), <code>reject</code> (known hosts only), <code>warn</code>, or <code>ignore</code> (lab devices that get re-imaged)</td></tr><tr><td><code>--legacy</code></td><td>also offer old key-exchange and cipher algorithms (old ECUs)</td></tr><tr><td><code>--timeout SECONDS</code></td><td>how long a remote command may run</td></tr><tr><td><code>--no-fast-auth</code></td><td>probe keys and the agent even when a password is given</td></tr><tr><td><code>--json</code></td><td>machine-readable output</td></tr></tbody></table></div>
+      </article>
+      <article class="feature doc-md" id="credentials">
+        <h3>nikshbridge ssh: credentials and saved sessions</h3>
+<h4>Credentials</h4>
+<p>A password is never taken from the command line (it would show up in the process list and the shell history). It comes from, in this order:</p>
+<ol><li><code>--use-stored</code>: the OS credential vault (see <a href="#ssh-store-credential">store-credential</a>);</li><li><code>--password</code>: a hidden prompt;</li><li><code>--password-stdin</code>: one line read from standard input, for scripts;</li><li>the <code>NIKSHBRIDGE_PASSWORD</code> environment variable (Shell Central's <code>SHELLCENTRAL_PASSWORD</code> when it is not set);</li><li>the password stored with a saved session, when <code>--session</code> is used.</li></ol>
+<p>With none of these, NikShBridge logs in with your SSH key (<code>--key</code>, the SSH agent, or the default keys in <code>~/.ssh</code>) and, failing that, tries a blank password, which is what many lab targets use. <code>--passwordless</code> restricts it to keys.</p>
+<p>A jump host's password comes from <code>NIKSHBRIDGE_JUMP_PASSWORD</code> (or Shell Central's <code>SHELLCENTRAL_JUMP_PASSWORD</code>) or, with <code>--session</code>, the session's own jump password, else the shared one from the GUI's Settings (also when <code>--jump-host</code> adds a jump host to a session saved without one).</p>
+<div class="code"><pre><code>echo "$PW" | nikshbridge ssh run --host 10.0.0.5 --user root --password-stdin uname -a
+NIKSHBRIDGE_PASSWORD=secret nikshbridge ssh run --host 10.0.0.5 --user root uname -a</code></pre></div>
+<h4>Saved sessions</h4>
+<p><code>--session NAME</code> (or <code>-s NAME</code>) uses a session saved in the GUI: its host, port, user, key file, jump host, host-key setting and stored passwords. Any connection flag given as well overrides that one value. <a href="#ssh-sessions"><code>nikshbridge ssh sessions</code></a> lists the names.</p>
+<div class="code"><pre><code>nikshbridge ssh run -s lab-qnx slog2info
+nikshbridge ssh pull -s lab-qnx /var/log/messages ./messages.txt</code></pre></div>
+<h4>State folder</h4>
+<p>Saved sessions and settings live in <code>~/.nikshbridge</code>. Set <code>NIKSHBRIDGE_HOME</code> to use another folder. Shell Central's <code>SHELLCENTRAL_HOME</code> does not move it; it says where Shell Central's sessions are taken over from.</p>
+      </article>
+      <article class="feature doc-md" id="output">
+        <h3>Output and exit codes</h3>
+<h4>nikshbridge adb</h4>
+<p>With <code>--json</code>, every command prints <b>one</b> JSON document on stdout and nothing else; progress and warnings go to stderr, so <code>nikshbridge adb … --json | jq</code> always works. Three commands follow something that goes on, and print one JSON object per line (JSON Lines) instead: <a href="#adb-audio"><code>audio</code></a> (one event a line; on stderr when <code>--pcm-out -</code> puts the samples on stdout), <a href="#adb-update"><code>update</code></a> (progress, a result per tool, done) and <a href="#adb-scrcpy"><code>scrcpy</code></a> (<code>started</code> or <code>failed</code>, then with <code>--wait</code> <code>ended</code>).</p>
+<p>Commands that return data print it as JSON (<code>devices</code>, <code>info</code>, <code>shell</code>, <code>adb</code>, <code>push</code>, <code>pull</code>, <code>ls</code>, <code>stat</code>, <code>packages</code>, <code>displays</code>, <code>getprop</code>, <code>battery</code>, <code>health</code>, <code>build-info</code>, <code>call-log</code>, <code>sms</code>, <code>phone-support</code>, <code>targets list</code>, <code>forward --list</code>, <code>doctor</code>, <code>fetch-tools</code>, <code>upgrade-tools</code>, <code>update</code>, <code>version</code>, <code>tools status</code> …). Actions print <code>{"ok": true, "message": "…"}</code> (so do the <code>targets</code> actions, and <code>forward</code> / <code>reverse</code> once Ctrl+C has removed the rule); commands that return a value (<code>pair</code>, <code>disconnect</code>, <code>restart-server</code>, <code>connect</code> …) print <code>{"ok": true, "result": …}</code>; commands that save a file print <code>{"ok": true, "path": "…"}</code>. <code>health --full</code> and <code>build-info --full</code> print <code>{"ok": true, "report": "…"}</code> unless <code>-o FILE</code> is given, <code>record</code> prints <code>{"ok": true, "paths": [...]}</code> (every part of a <code>--continuous</code> recording), <code>serve</code> prints <code>{"ok": …, "port": N, "messages": [...]}</code> (plus <code>"errors"</code> when a step failed), and <code>logcat</code> streams plain lines.</p>
+<div class="table-wrap"><table class="cmds"><thead><tr><th>Exit code</th><th>Meaning</th></tr></thead><tbody><tr><td><code>0</code></td><td>Success.</td></tr><tr><td><code>1</code></td><td>The action failed or the device refused it, an adb error, or invalid input (the reason is printed as one <code>ERROR:</code> line).</td></tr><tr><td><code>2</code></td><td>Wrong command-line usage (for example a missing argument).</td></tr><tr><td><code>3</code></td><td>adb could not be found — run <code>nikshbridge adb fetch-tools</code> or set <code>NIKSHBRIDGE_ADB</code> — or <code>--adb-path</code> / <code>NIKSHBRIDGE_ADB</code> names no adb (correct it). The same for scrcpy (<code>scrcpy</code>, <code>audio</code>).</td></tr><tr><td><code>4</code></td><td><code>scrcpy</code> / <code>audio</code>: the device gives no audio of that source (car playback needs Android 13), or capturing it failed: scrcpy's own words are printed.</td></tr><tr><td><code>124</code></td><td><code>scrcpy</code> / <code>audio</code>: scrcpy did not reach the device within <code>--start-timeout</code>.</td></tr><tr><td><code>130</code></td><td>Stopped with Ctrl+C.</td></tr></tbody></table></div>
+<p><code>shell</code> and <code>adb</code> exit with the device command's own exit code.</p>
+<h4>nikshbridge ssh: JSON output</h4>
+<p>Commands that print data take <code>--json</code> and then print one JSON document on standard output; progress and messages always go to standard error, so the output can be piped.</p>
+<h4>nikshbridge ssh: Exit codes</h4>
+<div class="table-wrap"><table class="cmds"><thead><tr><th>Code</th><th>Meaning</th></tr></thead><tbody><tr><td>0</td><td>success</td></tr><tr><td>1</td><td>the operation failed (cannot connect, wrong password, transfer error, …)</td></tr><tr><td>2</td><td>bad usage or a missing prerequisite (no target, unknown session)</td></tr><tr><td>130</td><td>interrupted with Ctrl+C</td></tr><tr><td>other</td><td><code>run</code> and <code>sudo</code> return the remote command's own exit code</td></tr></tbody></table></div>
+<p>Expected failures print <code>ERROR: …</code> on standard error; they do not end in a traceback.</p>
+<h4>nikshbridge ssh: Output encoding</h4>
+<p>Output that is redirected to a file or piped is written in the system's code page (cp1252 on most Windows PCs), so a program reading it decodes it as usual. A character that code page cannot hold, such as the <code>●</code> of <code>systemctl status</code> or the <code>�</code> a serial port shows for a garbled byte, is written as <code>?</code>; it never stops the command. Set <code>PYTHONUTF8=1</code> (or <code>PYTHONIOENCODING=utf-8</code>) to get UTF-8 with every character instead.</p>
+      </article>
+      <article class="feature doc-md" id="env">
+        <h3>Environment variables</h3>
+<div class="table-wrap"><table class="cmds"><thead><tr><th>Variable</th><th>Effect</th></tr></thead><tbody><tr><td><code>NIKSHBRIDGE_ADB</code></td><td>Path to the adb executable to use. A path that names no adb is an error (exit 3), never a reason to use or download another one.</td></tr><tr><td><code>NIKSHBRIDGE_SCRCPY</code></td><td>Path to the scrcpy executable to use (the same rule).</td></tr><tr><td><code>NIKSHBRIDGE_AUTO_FETCH=0</code></td><td>Never install or update adb / scrcpy automatically (offline, CI or locked-down machines); <code>nikshbridge adb update</code> still works.</td></tr><tr><td><code>NIKSHBRIDGE_SYSTEM_FETCH=0</code></td><td>On Windows, never read Google's or GitHub's pages through the Windows network settings (Windows PowerShell with the system proxy, also one from a configuration script, and this account's sign-in to it); only Python's own client.</td></tr><tr><td><code>NIKSHBRIDGE_KEEP_ADB_SERVER</code></td><td><code>1</code>: the window leaves the adb server it started running when it closes; <code>0</code>: it stops it. Unset: Settings › Startup decides (stop, since 1.7.0). For a program that holds NikShBridge and goes on using adb: the setting is the user's own.</td></tr><tr><td><code>NIKSHBRIDGE_AUDIO_PIPE=0</code></td><td><code>nikshbridge adb audio</code>: scrcpy records to a file NikShBridge reads as it grows, not into a pipe.</td></tr><tr><td><code>ANDROID_ADB_SERVER_PORT</code></td><td>adb's own variable: moves the local adb server off port 5037. NikShBridge follows it everywhere the default port applies (its server checks, the device list and <code>--adb-port 5037</code>).</td></tr><tr><td><code>VISUAL</code>, <code>EDITOR</code></td><td>The editor <code>nikshbridge adb edit</code> opens.</td></tr></tbody></table></div>
+      </article>
+      <h2 class="cli-fam" id="adb" data-fam="adb">nikshbridge adb <small>phones and head units</small></h2>
+      <article class="feature cli-group" id="adb-setup-and-tools" data-fam="adb">
+        <h3>Setup and tools</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb doctor" id="adb-doctor"><td><code>adb doctor</code></td><td>Report whether adb and scrcpy were found, and where; the running adb server (its port, adb release, protocol and executable — asked without starting one), with a warning when it is another adb's that NikShBridge's adb would keep restarting; and which NikShBridge runs, with a warning when this Python has a different copy installed (the one the shortcuts use). When <code>NIKSHBRIDGE_ADB</code> or <code>NIKSHBRIDGE_SCRCPY</code> names no executable it says so instead of pointing to a download. With <code>--json</code> it prints the whole diagnosis as one object (<code>adb_server</code> and <code>nikshbridge adb</code> hold the new parts; <code>adb_error</code> and <code>scrcpy_error</code> say why such a path is not used).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-doctor">Reference</a></td></tr>
+            <tr data-cmd="adb fetch-tools" id="adb-fetch-tools"><td><code>adb fetch-tools</code></td><td>Install adb and scrcpy: through winget on Windows, else into <code>~/.nikshbridge/tools</code>. <code>--adb-only</code> and <code>--scrcpy-only</code> are mutually exclusive — asking for both leaves nothing to download. adb is downloaded where Google builds it for the machine (Windows, macOS, Linux on x86-64) and scrcpy on Windows; a downloaded adb that does not run on the machine is not installed, and the adb in use stays as it is.</td><td><code>--adb-only</code> <code>--scrcpy-only</code> <code>--force</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-fetch-tools">Reference</a></td></tr>
+            <tr data-cmd="adb upgrade-tools" id="adb-upgrade-tools"><td><code>adb upgrade-tools</code></td><td>Update adb and scrcpy, downloading only when a newer version exists: the same update as <a href="#adb-update"><code>update all</code></a>, with the older output.</td><td><code>--check</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-upgrade-tools">Reference</a></td></tr>
+            <tr data-cmd="adb update" id="adb-update"><td><code>adb update</code></td><td>Bring NikShBridge's own adb and/or scrcpy to the newest release: Google's platform-tools (checked against Google's manifest) and scrcpy's latest GitHub release (checked against its <code>SHA256SUMS</code>), into <code>~/.nikshbridge/tools</code>, the place NikShBridge can always write to (also when it runs inside another program, whose own folder may be read-only). The new copy is swapped in while the adb server keeps running, so no device is dropped: the server runs the new adb from its next start, every new adb command and every new scrcpy at once. The newest copy is the one that runs: of NikShBridge's own (its tools folder's, winget's) and the one a path in Settings › ADB names, the newest release, so an update takes over from an older copy chosen in Settings (and a newer one chosen there runs instead of NikShBridge's). Settings › ADB › "Use exactly this copy" keeps the Settings one whatever else is newer. A release older than the one installed is never installed.</td><td><code>TOOL</code> <code>--check</code> <code>--force</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-update">Reference</a></td></tr>
+            <tr data-cmd="adb version" id="adb-version"><td><code>adb version</code></td><td>The release of NikShBridge, and of the adb and scrcpy it runs, read from the executables themselves (<code>adb version</code>, <code>scrcpy --version</code>), with where each one is and where it came from.</td><td><code>TOOL</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-version">Reference</a></td></tr>
+            <tr data-cmd="adb tools" id="adb-tools"><td><code>adb tools</code></td><td><code>nikshbridge adb tools status</code>: for adb and scrcpy the copy NikShBridge runs (its path, the release it reports, where it came from), the newest release and whether it is that, every other copy found on the PC with its release (older ones are never used), the running adb server (asked without starting one) and the automatic update (on or off, the last check, the next).</td><td><code>status --check</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-tools">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-devices-and-connection" data-fam="adb">
+        <h3>Devices and connection</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb devices" id="adb-devices"><td><code>adb devices</code></td><td>List the devices on the local adb server, or on another PC's with <code>--adb-host</code> (or <code>-s @NAME</code> for a saved remote target — the list comes from <em>that</em> server). "No devices found" means the server answered with none: a missing adb exits <code>3</code>, and an adb server that cannot be started (or reached) exits <code>1</code> with the reason.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-devices">Reference</a></td></tr>
+            <tr data-cmd="adb info" id="adb-info"><td><code>adb info</code></td><td>Connect and print the device's identity and build, one <code>key: value</code> line each: manufacturer, model, Android version, SDK, CPU, device type (<code>kind</code>: phone, tablet, tv, watch, automotive, headunit), telephony and display size.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-info">Reference</a></td></tr>
+            <tr data-cmd="adb connect" id="adb-connect"><td><code>adb connect</code></td><td><code>adb connect</code> to a network device.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-connect">Reference</a></td></tr>
+            <tr data-cmd="adb disconnect" id="adb-disconnect"><td><code>adb disconnect</code></td><td><code>adb disconnect</code> one network device, or all of them when no address is given.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-disconnect">Reference</a></td></tr>
+            <tr data-cmd="adb pair" id="adb-pair"><td><code>adb pair</code></td><td>Pair with an Android 11+ device using Wireless debugging.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-pair">Reference</a></td></tr>
+            <tr data-cmd="adb tcpip" id="adb-tcpip"><td><code>adb tcpip</code></td><td>Restart adbd on a USB device in TCP mode.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-tcpip">Reference</a></td></tr>
+            <tr data-cmd="adb wireless" id="adb-wireless"><td><code>adb wireless</code></td><td>Switch a USB device to Wi-Fi adb in one step: read its IP address, run <code>adb tcpip</code>, then connect. Afterwards the cable can be unplugged.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-wireless">Reference</a></td></tr>
+            <tr data-cmd="adb discover" id="adb-discover"><td><code>adb discover</code></td><td>Find Android 11+ devices with Wireless debugging on the network (adb mDNS). The adb server does the discovery, so with <code>--adb-host</code> (or <code>-s @NAME</code> for a saved remote target) it lists the devices on <em>that</em> PC's network — the server <code>--connect</code> then connects them through.</td><td><code>--connect</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-discover">Reference</a></td></tr>
+            <tr data-cmd="adb stop-server" id="adb-stop-server"><td><code>adb stop-server</code></td><td>Stop the adb server, leaving no adb daemon running (every shell and stream on it ends). The GUI does the same when it closes, unless you turn that off in <b>Settings → Startup</b>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-stop-server">Reference</a></td></tr>
+            <tr data-cmd="adb restart-server" id="adb-restart-server"><td><code>adb restart-server</code></td><td>Kill and start the adb server. Fixes devices that don't show up after an adb version mismatch. It restarts this PC's server only: with <code>--adb-host</code> it refuses, because adb cannot start a server on another machine (restart it there, for example with <code>nikshbridge adb serve</code>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-restart-server">Reference</a></td></tr>
+            <tr data-cmd="adb wait" id="adb-wait"><td><code>adb wait</code></td><td>Wait until the device is online (<code>adb wait-for-device</code>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-wait">Reference</a></td></tr>
+            <tr data-cmd="adb state" id="adb-state"><td><code>adb state</code></td><td>The device's adb state: <code>device</code>, <code>offline</code>, <code>unauthorized</code>, <code>recovery</code>, <code>bootloader</code>, <code>sideload</code> or <code>unknown</code>. Works while the device is offline or rebooting.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-state">Reference</a></td></tr>
+            <tr data-cmd="adb serialno" id="adb-serialno"><td><code>adb serialno</code></td><td>The device's serial number (<code>adb get-serialno</code>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-serialno">Reference</a></td></tr>
+            <tr data-cmd="adb ip" id="adb-ip"><td><code>adb ip</code></td><td>The device's Wi-Fi or Ethernet IP address.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-ip">Reference</a></td></tr>
+            <tr data-cmd="adb targets" id="adb-targets"><td><code>adb targets</code></td><td>Saved device targets — the same list as the GUI's session tree. Use one anywhere with <code>-s @NAME</code>.</td><td><code>list</code> <code>add NAME usb [SERIAL]</code> <code>add NAME network HOST[:PORT]</code> <code>add NAME remote ADBHOST[:PORT] [SERIAL]</code> <code>remove NAME</code> <code>export FILE</code> <code>import FILE</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-targets">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-shell-logs-and-reports" data-fam="adb">
+        <h3>Shell, logs and reports</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb shell" id="adb-shell"><td><code>adb shell</code></td><td>Run a command on the device. Put <code>--</code> before the command so its own options aren't read as NikShBridge options. With no command, it opens an interactive shell.</td><td><code>--su</code> <code>--all</code> <code>--batch FILE</code> <code>--keep-going</code> <code>COMMAND…</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-shell">Reference</a></td></tr>
+            <tr data-cmd="adb adb" id="adb-adb"><td><code>adb adb</code></td><td>Run any adb command for the selected device, with <code>-s</code> and <code>--adb-host</code> added for you. Everything after <code>--</code> goes to adb, which runs attached to your console as it does on its own: output streams (<code>logcat</code>, a long <code>install</code>, <code>wait-for-device</code>), <code>exec-out</code> output redirected to a file stays byte-exact, and <code>adb -- shell</code> is interactive. <code>--timeout</code> ends it after that many seconds; without it there is no limit. With <code>--json</code> the output is collected into one document instead; one that runs out of time keeps what it printed until then, with <code>"timed_out": true</code> and the error, and exits <code>1</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-adb">Reference</a></td></tr>
+            <tr data-cmd="adb logcat" id="adb-logcat"><td><code>adb logcat</code></td><td>Stream logcat live, with filters, and save it to a file.</td><td><code>--tag TAG</code> <code>--priority P</code> <code>--filter TAG:LEVEL</code> <code>--buffer NAME</code> <code>--crashes</code> <code>--pid PID</code> <code>--package NAME</code> <code>--format FORMAT</code> <code>--grep REGEX</code> <code>--match REGEX</code> and 5 more. <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-logcat">Reference</a></td></tr>
+            <tr data-cmd="adb logcat-clear" id="adb-logcat-clear"><td><code>adb logcat-clear</code></td><td>Clear the logcat buffers (<code>logcat -c</code>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-logcat-clear">Reference</a></td></tr>
+            <tr data-cmd="adb bugreport" id="adb-bugreport"><td><code>adb bugreport</code></td><td>Capture a full <code>adb bugreport</code>. It is slow — a few minutes is normal. <code>--timeout</code> sets how long it may take (default 15 minutes; <code>0</code> for no limit).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-bugreport">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-files" data-fam="adb">
+        <h3>Files</h3>
+<p>Device paths are checked before anything changes: a missing path, or a folder without <code>-r</code>, is an error and nothing is touched.</p>
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb push" id="adb-push"><td><code>adb push</code></td><td>Upload a file or folder to the device, with progress.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-push">Reference</a></td></tr>
+            <tr data-cmd="adb pull" id="adb-pull"><td><code>adb pull</code></td><td>Download a file or folder from the device, with progress. The result counts what this pull copied, not what its folder held before. On Windows a name with a character Windows forbids (a <code>:</code>, say) is saved under a valid one, and a warning says which.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-pull">Reference</a></td></tr>
+            <tr data-cmd="adb ls" id="adb-ls"><td><code>adb ls</code></td><td>List a device folder, folders first: permissions, owner, size, date and name.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-ls">Reference</a></td></tr>
+            <tr data-cmd="adb mkdir" id="adb-mkdir"><td><code>adb mkdir</code></td><td>Create one or more device folders, with any missing parents.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-mkdir">Reference</a></td></tr>
+            <tr data-cmd="adb touch" id="adb-touch"><td><code>adb touch</code></td><td>Create empty device files.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-touch">Reference</a></td></tr>
+            <tr data-cmd="adb rm" id="adb-rm"><td><code>adb rm</code></td><td>Delete device files. <code>/</code> is always refused.</td><td><code>PATH…</code> <code>-r</code>, <code>--recursive</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-rm">Reference</a></td></tr>
+            <tr data-cmd="adb mv" id="adb-mv"><td><code>adb mv</code></td><td>Move or rename a device file or folder. When the destination is an existing folder, the item moves into it. A folder given its own name in other letters (<code>Docs</code> to <code>docs</code> on <code>/sdcard</code>, which ignores case) is renamed.</td><td><code>-f</code>, <code>--force</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-mv">Reference</a></td></tr>
+            <tr data-cmd="adb cp" id="adb-cp"><td><code>adb cp</code></td><td>Copy a device file or folder. When the destination is an existing folder, the item is copied into it: a folder of the same name there is merged into, and a file of the same name is replaced. A folder is never copied into itself (not through a symlinked path either). A symbolic link is copied as a link, not what it points to, and never over an item that is already there. An item of another kind is never overwritten: a file is not copied over a folder, nor a folder over a file.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-cp">Reference</a></td></tr>
+            <tr data-cmd="adb stat" id="adb-stat"><td><code>adb stat</code></td><td>The path, real path (symlinks followed), type, size and octal mode of a device file.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-stat">Reference</a></td></tr>
+            <tr data-cmd="adb edit" id="adb-edit"><td><code>adb edit</code></td><td>Edit a device text file in a local editor. NikShBridge pulls it, opens the editor, and pushes it back only if it was changed, keeping its permissions. Needs write access to the file (for system files: <code>root</code> and <code>remount</code> first).</td><td><code>--editor COMMAND</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-edit">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-apps" data-fam="adb">
+        <h3>Apps</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb packages" id="adb-packages"><td><code>adb packages</code></td><td>List installed packages.</td><td><code>--third-party</code> <code>--system</code> <code>--enabled</code> <code>--disabled</code> <code>--path</code> <code>FILTER</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-packages">Reference</a></td></tr>
+            <tr data-cmd="adb install" id="adb-install"><td><code>adb install</code></td><td>Install one APK, or several APKs as one split install.</td><td><code>APK…</code> <code>--grant</code> <code>--downgrade</code> <code>--no-replace</code> <code>--test</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-install">Reference</a></td></tr>
+            <tr data-cmd="adb uninstall" id="adb-uninstall"><td><code>adb uninstall</code></td><td>Uninstall a package.</td><td><code>PACKAGE</code> <code>--keep-data</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-uninstall">Reference</a></td></tr>
+            <tr data-cmd="adb clear" id="adb-clear"><td><code>adb clear</code></td><td>Clear an app's data (<code>pm clear</code>). On a device with several users (Android Automotive, where the driver is not user 0) it clears the foreground user's copy of the app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-clear">Reference</a></td></tr>
+            <tr data-cmd="adb start" id="adb-start"><td><code>adb start</code></td><td>Launch an app by package name. It resolves the launcher activity, so it also works on head units where <code>monkey</code> is blocked.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-start">Reference</a></td></tr>
+            <tr data-cmd="adb start-activity" id="adb-start-activity"><td><code>adb start-activity</code></td><td>Start a specific activity (<code>am start -n</code>), with an optional intent action, data and extras.</td><td><code>COMPONENT</code> <code>--action ACTION</code> <code>--data URI</code> <code>--es KEY VALUE</code> <code>--ei KEY VALUE</code> <code>--ez KEY VALUE</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-start-activity">Reference</a></td></tr>
+            <tr data-cmd="adb activity" id="adb-activity"><td><code>adb activity</code></td><td>The activity in the foreground — handy on head units to see which app is showing.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-activity">Reference</a></td></tr>
+            <tr data-cmd="adb stop" id="adb-stop"><td><code>adb stop</code></td><td>Force-stop an app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-stop">Reference</a></td></tr>
+            <tr data-cmd="adb grant" id="adb-grant"><td><code>adb grant</code></td><td>Grant a runtime permission (<code>pm grant</code>), to the foreground user's copy of the app on a device with several users (see <a href="#adb-clear"><code>clear</code></a>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-grant">Reference</a></td></tr>
+            <tr data-cmd="adb revoke" id="adb-revoke"><td><code>adb revoke</code></td><td>Revoke a runtime permission (<code>pm revoke</code>), for the foreground user's copy of the app on a device with several users.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-revoke">Reference</a></td></tr>
+            <tr data-cmd="adb close-apps" id="adb-close-apps"><td><code>adb close-apps</code></td><td>Close background apps.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-close-apps">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-screen-capture-and-mirroring" data-fam="adb">
+        <h3>Screen, capture and mirroring</h3>
+<p>Commands with <code>--display N</code> work on one display of a multi-display device (an IVI cluster, centre stack or passenger screen). <code>nikshbridge adb displays</code> lists the ids.</p>
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb displays" id="adb-displays"><td><code>adb displays</code></td><td>List the device's displays: id, size and name.</td><td><code>--method METHOD</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-displays">Reference</a></td></tr>
+            <tr data-cmd="adb screenshot" id="adb-screenshot"><td><code>adb screenshot</code></td><td>Save a PNG screenshot of the device screen.</td><td><code>--display N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-screenshot">Reference</a></td></tr>
+            <tr data-cmd="adb record" id="adb-record"><td><code>adb record</code></td><td>Record the screen on the device (<code>screenrecord</code>) and pull the video. It needs no video tunnel, so it works over Remote Desktop. Ctrl+C stops early and still saves the file.</td><td><code>PATH</code> <code>--time-limit SECONDS</code> <code>--size WxH</code> <code>--bit-rate RATE</code> <code>--display N</code> <code>--continuous</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-record">Reference</a></td></tr>
+            <tr data-cmd="adb scrcpy" id="adb-scrcpy"><td><code>adb scrcpy</code></td><td>Mirror and control the screen with scrcpy. It says it started only once scrcpy has reached the device and is still running a moment later; when scrcpy fails it prints scrcpy's own error line and output and exits <code>1</code> (<code>4</code> when it is the audio, <code>124</code> when scrcpy did not reach the device in time). The scrcpy and adb that run are named first, with their releases, then the command line.</td><td><code>--display-id N</code> <code>--compat</code> <code>--max-size PX</code> <code>--bit-rate RATE</code> <code>--max-fps N</code> <code>--video-codec CODEC</code> <code>--crop W:H:X:Y</code> <code>--render-driver NAME</code> <code>--keyboard MODE</code> <code>--force-adb-forward</code> and 28 more. <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-scrcpy">Reference</a></td></tr>
+            <tr data-cmd="adb audio" id="adb-audio"><td><code>adb audio</code></td><td>Record the device's playback audio with scrcpy, with no window and no video: the head units' configuration <code>--audio-source=playback --audio-dup --require-audio</code> (the car keeps playing), plus scrcpy's --no-video, --no-window and --no-control, its --no-audio-playback (unless <code>--play</code>), and the file. It runs until <code>--duration</code>, Ctrl+C, a line <code>stop</code> on stdin, or the end of stdin when that is a pipe (the program that started it closed it or ended); the file is always finished. scrcpy runs in NikShBridge's kill-on-close job, so it ends with this command whatever ends it.</td><td><code>--out FILE</code> <code>--pcm-out TARGET</code> <code>--rate HZ</code> <code>--channels N</code> <code>--format FORMAT</code> <code>--duration SECONDS</code> <code>--play</code> <code>--levels MS</code> <code>--pcm-port PORT</code> <code>--start-timeout SECONDS</code> and 2 more. <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-audio">Reference</a></td></tr>
+            <tr data-cmd="adb screen" id="adb-screen"><td><code>adb screen</code></td><td>Turn the device screen on or off.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-screen">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-keys-and-input" data-fam="adb">
+        <h3>Keys and input</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb key" id="adb-key"><td><code>adb key</code></td><td>Send keys by name or Android keycode number. Several keys are sent in order.</td><td><code>KEY…</code> <code>--longpress</code> <code>--display N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-key">Reference</a></td></tr>
+            <tr data-cmd="adb text" id="adb-text"><td><code>adb text</code></td><td>Type text into the focused field. Options go before the text: an option among the words (<code>text hello --display 2</code>) is refused rather than typed, and <code>--</code> before the text types it exactly as written.</td><td><code>--display N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-text">Reference</a></td></tr>
+            <tr data-cmd="adb tap" id="adb-tap"><td><code>adb tap</code></td><td>Tap a point, or the centre of the screen when no point is given.</td><td><code>X Y</code> <code>--display N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-tap">Reference</a></td></tr>
+            <tr data-cmd="adb tap-burst" id="adb-tap-burst"><td><code>adb tap-burst</code></td><td>Tap one point over and over — a soak or stress test. The whole burst runs as one loop <b>on the device</b>, so no tap waits for the PC.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-tap-burst">Reference</a></td></tr>
+            <tr data-cmd="adb touch-device" id="adb-touch-device"><td><code>adb touch-device</code></td><td>The touchscreen <code>tap-burst</code> can write to: its input node, size in event units, protocol, and whether the adb shell may send events to it. It exits <code>1</code> when no touchscreen is found, with <code>--json</code> too (which then prints <code>null</code>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-touch-device">Reference</a></td></tr>
+            <tr data-cmd="adb swipe" id="adb-swipe"><td><code>adb swipe</code></td><td>Swipe from one point to another.</td><td><code>X1 Y1 X2 Y2</code> <code>--ms MS</code> <code>--display N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-swipe">Reference</a></td></tr>
+            <tr data-cmd="adb scroll" id="adb-scroll"><td><code>adb scroll</code></td><td>Scroll the screen with a swipe: <code>up</code>, <code>down</code>, <code>left</code> or <code>right</code>.</td><td><code>--display N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-scroll">Reference</a></td></tr>
+            <tr data-cmd="adb media" id="adb-media"><td><code>adb media</code></td><td>Control media playback through the active media session (falls back to media keys): <code>play-pause</code>, <code>play</code>, <code>pause</code>, <code>next</code>, <code>previous</code>, <code>stop</code>, <code>fast-forward</code>, <code>rewind</code> or <code>mute</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-media">Reference</a></td></tr>
+            <tr data-cmd="adb brightness" id="adb-brightness"><td><code>adb brightness</code></td><td>Set the screen brightness live from <code>0.0</code> to <code>1.0</code>, or read and step the brightness setting (0–255).</td><td><code>FRACTION</code> <code>--get</code> <code>--level N</code> <code>--step N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-brightness">Reference</a></td></tr>
+            <tr data-cmd="adb notifications" id="adb-notifications"><td><code>adb notifications</code></td><td>Pull the notification shade down (<code>expand</code>) or close it (<code>collapse</code>).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-notifications">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-connectivity" data-fam="adb">
+        <h3>Connectivity</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb wifi" id="adb-wifi"><td><code>adb wifi</code></td><td>Turn Wi-Fi <code>on</code> or <code>off</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-wifi">Reference</a></td></tr>
+            <tr data-cmd="adb bluetooth" id="adb-bluetooth"><td><code>adb bluetooth</code></td><td>Turn Bluetooth <code>on</code> or <code>off</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-bluetooth">Reference</a></td></tr>
+            <tr data-cmd="adb airplane" id="adb-airplane"><td><code>adb airplane</code></td><td>Turn airplane mode <code>on</code> or <code>off</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-airplane">Reference</a></td></tr>
+            <tr data-cmd="adb hotspot" id="adb-hotspot"><td><code>adb hotspot</code></td><td>Turn the device's own hotspot <code>on</code> or <code>off</code>, as it is set up on the device (no network or password is made up). When adb isn't allowed to switch it, NikShBridge opens the tethering settings instead and says so.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-hotspot">Reference</a></td></tr>
+            <tr data-cmd="adb mobile-data" id="adb-mobile-data"><td><code>adb mobile-data</code></td><td>Turn mobile data <code>on</code> or <code>off</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-mobile-data">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-open-apps-and-the-web" data-fam="adb">
+        <h3>Open apps and the web</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb settings" id="adb-settings"><td><code>adb settings</code></td><td>Open the Settings app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-settings">Reference</a></td></tr>
+            <tr data-cmd="adb open" id="adb-open"><td><code>adb open</code></td><td>Open a URL or link with the app that handles it (a VIEW intent). The shortcuts <code>browser</code>, <code>youtube</code>, <code>maps</code> and <code>spotify</code> open those sites; <code>app-store</code> (or <code>play-store</code>) opens the device's app store, never a web page, and says so when the device has none.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-open">Reference</a></td></tr>
+            <tr data-cmd="adb search" id="adb-search"><td><code>adb search</code></td><td>Search the web in the browser. As for <a href="#adb-text"><code>text</code></a>, options go before the query, and <code>--</code> sends it exactly as written.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-search">Reference</a></td></tr>
+            <tr data-cmd="adb camera" id="adb-camera"><td><code>adb camera</code></td><td>Open the camera app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-camera">Reference</a></td></tr>
+            <tr data-cmd="adb gallery" id="adb-gallery"><td><code>adb gallery</code></td><td>Open the gallery / photos app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-gallery">Reference</a></td></tr>
+            <tr data-cmd="adb calculator" id="adb-calculator"><td><code>adb calculator</code></td><td>Open the calculator app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-calculator">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-device-status" data-fam="adb">
+        <h3>Device status</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb battery" id="adb-battery"><td><code>adb battery</code></td><td>Battery details (<code>dumpsys battery</code>). With <code>--json</code>: level, temperature, status and the other fields as numbers and booleans.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-battery">Reference</a></td></tr>
+            <tr data-cmd="adb health" id="adb-health"><td><code>adb health</code></td><td>A one-shot health snapshot: battery, temperature, memory, CPU and uptime.</td><td><code>--full</code> <code>-o</code>, <code>--output FILE</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-health">Reference</a></td></tr>
+            <tr data-cmd="adb build-info" id="adb-build-info"><td><code>adb build-info</code></td><td>Build and version properties.</td><td><code>--full</code> <code>-o</code>, <code>--output FILE</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-build-info">Reference</a></td></tr>
+            <tr data-cmd="adb getprop" id="adb-getprop"><td><code>adb getprop</code></td><td>One Android property, or all of them.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-getprop">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-phone-and-messages" data-fam="adb">
+        <h3>Phone and messages</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb dial" id="adb-dial"><td><code>adb dial</code></td><td>Open the dialler with a number filled in (it does not call).</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-dial">Reference</a></td></tr>
+            <tr data-cmd="adb call" id="adb-call"><td><code>adb call</code></td><td>Place a call.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-call">Reference</a></td></tr>
+            <tr data-cmd="adb answer" id="adb-answer"><td><code>adb answer</code></td><td>Answer a ringing call.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-answer">Reference</a></td></tr>
+            <tr data-cmd="adb end-call" id="adb-end-call"><td><code>adb end-call</code></td><td>Hang up or reject the current call.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-end-call">Reference</a></td></tr>
+            <tr data-cmd="adb call-state" id="adb-call-state"><td><code>adb call-state</code></td><td>The call state: <code>idle</code>, <code>ringing</code> or <code>in call</code> (every SIM counts), or <code>unknown</code> when the device answers without one (it has no telephony). A device that could not be asked is an error (exit <code>1</code>), not <code>unknown</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-call-state">Reference</a></td></tr>
+            <tr data-cmd="adb call-log" id="adb-call-log"><td><code>adb call-log</code></td><td>Recent calls.</td><td><code>--limit N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-call-log">Reference</a></td></tr>
+            <tr data-cmd="adb sms" id="adb-sms"><td><code>adb sms</code></td><td>Recent SMS messages.</td><td><code>--limit N</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-sms">Reference</a></td></tr>
+            <tr data-cmd="adb send-sms" id="adb-send-sms"><td><code>adb send-sms</code></td><td>Open the Messages app with a draft to a number; you press Send on the device. As for <a href="#adb-text"><code>text</code></a>, options go before the message, and <code>--</code> sends it exactly as written.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-send-sms">Reference</a></td></tr>
+            <tr data-cmd="adb phone-support" id="adb-phone-support"><td><code>adb phone-support</code></td><td>What the device has for calls and messages, found without calling anyone: telephony, the app handling the dialler, calls and SMS (<code>none</code> when no app does), and any phone-like apps such as a customised head unit's own Bluetooth phone app.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-phone-support">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-root-and-system" data-fam="adb">
+        <h3>Root and system</h3>
+<p>For rooted and engineering builds.</p>
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb root" id="adb-root"><td><code>adb root</code></td><td>Restart adbd as root.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-root">Reference</a></td></tr>
+            <tr data-cmd="adb unroot" id="adb-unroot"><td><code>adb unroot</code></td><td>Restart adbd without root.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-unroot">Reference</a></td></tr>
+            <tr data-cmd="adb remount" id="adb-remount"><td><code>adb remount</code></td><td><code>adb remount</code> the system partitions read-write.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-remount">Reference</a></td></tr>
+            <tr data-cmd="adb access" id="adb-access"><td><code>adb access</code></td><td>Show what decides whether protected files can be changed: whether adbd runs as root, whether the build allows <code>adb root</code> (debuggable, build type), the dm-verity mode and the bootloader lock state.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-access">Reference</a></td></tr>
+            <tr data-cmd="adb make-writable" id="adb-make-writable"><td><code>adb make-writable</code></td><td>Prepare the device so files under <code>/system</code>, <code>/vendor</code> and the other system partitions can be changed: <code>adb root</code>, optionally <code>adb disable-verity</code>, then <code>adb remount</code>. It reboots when a step needs it (disable-verity always does; remount does on Android 10 and later when it first sets up overlayfs), waits for the boot and runs root and remount again.</td><td><code>--no-root</code> <code>--disable-verity</code> <code>--no-remount</code> <code>--no-reboot</code> <code>--boot-timeout</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-make-writable">Reference</a></td></tr>
+            <tr data-cmd="adb mount-rw" id="adb-mount-rw"><td><code>adb mount-rw</code></td><td>Remount a partition read-write (<code>mount -o remount,rw</code>), <code>/</code> by default. Pass <code>/system</code> or <code>/vendor</code> on devices that need it.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-mount-rw">Reference</a></td></tr>
+            <tr data-cmd="adb disable-verity" id="adb-disable-verity"><td><code>adb disable-verity</code></td><td><code>adb disable-verity</code>. It takes effect after a reboot.</td><td><code>--reboot</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-disable-verity">Reference</a></td></tr>
+            <tr data-cmd="adb enable-verity" id="adb-enable-verity"><td><code>adb enable-verity</code></td><td><code>adb enable-verity</code>. It takes effect after a reboot.</td><td><code>--reboot</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-enable-verity">Reference</a></td></tr>
+            <tr data-cmd="adb reboot" id="adb-reboot"><td><code>adb reboot</code></td><td>Reboot the device, optionally into <code>recovery</code>, <code>bootloader</code>, <code>fastboot</code> or <code>sideload</code>. Many head units have no on-screen recovery UI, so use those modes with care.</td><td><code>--wait</code> <code>--wait-timeout SECONDS</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-reboot">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-port-forwarding" data-fam="adb">
+        <h3>Port forwarding</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb forward" id="adb-forward"><td><code>adb forward</code></td><td><code>adb forward LOCAL REMOTE</code>. It stays active until you press Ctrl+C, which removes it; <code>--no-wait</code> leaves it in place and exits. With <code>--json</code> the "active" notice goes to stderr and the one document is printed once the rule is removed.</td><td><code>LOCAL REMOTE</code> <code>--no-wait</code> <code>--list</code> <code>--remove SPEC</code> <code>--remove-all</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-forward">Reference</a></td></tr>
+            <tr data-cmd="adb reverse" id="adb-reverse"><td><code>adb reverse</code></td><td><code>adb reverse REMOTE LOCAL</code>. It stays active until you press Ctrl+C, which removes it; <code>--no-wait</code> leaves it in place and exits. <code>--json</code> works as for <code>forward</code>.</td><td><code>REMOTE LOCAL</code> <code>--no-wait</code> <code>--list</code> <code>--remove SPEC</code> <code>--remove-all</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-reverse">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="adb-sharing-devices-with-other-pcs" data-fam="adb">
+        <h3>Sharing devices with other PCs</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="adb serve" id="adb-serve"><td><code>adb serve</code></td><td>Share this PC's adb server on the network so other machines can drive its devices (<code>--adb-host</code> on their side). Opens the firewall ports, which needs Administrator; what it could not do is reported on stderr and exits <code>1</code>. The adb server has no password, so the firewall rules cover Domain and Private networks only.</td><td><code>--port PORT</code> <code>--startup-task</code> <code>--install-startup</code> <code>--uninstall-startup</code> <code>--status</code> <code>--stop</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-serve">Reference</a></td></tr>
+            <tr data-cmd="adb deploy-serve" id="adb-deploy-serve"><td><code>adb deploy-serve</code></td><td>Set up <code>nikshbridge adb serve</code> on remote Windows PCs from your machine, over WinRM (NTLM). Needs <code>pip install "nikshbridge[adb]"</code>; each target needs WinRM enabled (<code>Enable-PSRemoting -Force</code>), Python installed for all users and an admin account. A target that cannot download NikShBridge gets the copy of your PC over the same connection. A target without adb gets it downloaded first, and what <code>serve</code> warns about there is passed on. A target whose WinRM port does not answer is reported after five seconds.</td><td><code>HOST…</code> <code>-u</code>, <code>--user USER</code> <code>--password-stdin</code> <code>-p</code>, <code>--password PASSWORD</code> <code>--port PORT</code> <code>--ssl</code> <code>--winrm-port PORT</code> <code>--no-update</code> <code>--test</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md#nikshbridge-adb-deploy-serve">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <h2 class="cli-fam" id="ssh" data-fam="ssh">nikshbridge ssh <small>SSH, files, serial</small></h2>
+      <article class="feature cli-group" id="ssh-remote-commands" data-fam="ssh">
+        <h3>Remote commands</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="ssh run" id="ssh-run"><td><code>ssh run</code></td><td>Run a command on the remote host. Its output is printed as it was produced (stdout to stdout, stderr to stderr) and its exit code becomes the exit code.</td><td><a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-run">Reference</a></td></tr>
+            <tr data-cmd="ssh sudo" id="ssh-sudo"><td><code>ssh sudo</code></td><td>Run a command through <code>sudo</code>. The connection's password is sent to sudo only if sudo asks for one, so it never appears in the output. The exit code is the command's.</td><td><code>--pty</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-sudo">Reference</a></td></tr>
+            <tr data-cmd="ssh stream" id="ssh-stream"><td><code>ssh stream</code></td><td>Run a command that keeps printing (<code>tail -f</code>, <code>journalctl -f</code>, <code>slog2info -w</code>) and show its lines live until it ends or you press Ctrl+C.</td><td><code>--match REGEX</code> <code>--save FILE</code> <code>--stop-on-match</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-stream">Reference</a></td></tr>
+            <tr data-cmd="ssh info" id="ssh-info"><td><code>ssh info</code></td><td>Connect and report what kind of system the host is (<code>linux</code> or <code>windows</code>).</td><td><a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-info">Reference</a></td></tr>
+            <tr data-cmd="ssh ls" id="ssh-ls"><td><code>ssh ls</code></td><td>List a remote folder over SFTP: permissions, size, modification time, name, folders first. The path defaults to the login folder.</td><td><a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-ls">Reference</a></td></tr>
+            <tr data-cmd="ssh push" id="ssh-push"><td><code>ssh push</code></td><td>Upload a file, or a folder with <code>--recursive</code>, over SFTP. Missing remote folders are created.</td><td><code>--recursive</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-push">Reference</a></td></tr>
+            <tr data-cmd="ssh pull" id="ssh-pull"><td><code>ssh pull</code></td><td>Download a file, or a folder with <code>--recursive</code>, over SFTP. A download that fails part-way does not leave a partial file behind.</td><td><code>--recursive</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-pull">Reference</a></td></tr>
+            <tr data-cmd="ssh forward" id="ssh-forward"><td><code>ssh forward</code></td><td>Open a local port that leads, through the SSH connection, to a host and port reachable from the remote side (<code>ssh -L</code>). It runs until Ctrl+C or until the connection drops.</td><td><code>--local-port PORT</code> <code>--to-host HOST</code> <code>--to-port PORT</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-forward">Reference</a></td></tr>
+            <tr data-cmd="ssh copy-id" id="ssh-copy-id"><td><code>ssh copy-id</code></td><td>Add a public key to the remote account's <code>~/.ssh/authorized_keys</code>, so later logins need no password (<code>ssh-copy-id</code>). For Linux / QNX hosts.</td><td><code>--public-key FILE</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-copy-id">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="ssh-serial" data-fam="ssh">
+        <h3>Serial</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="ssh list-serial" id="ssh-list-serial"><td><code>ssh list-serial</code></td><td>List the serial / COM ports on this machine.</td><td><code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-list-serial">Reference</a></td></tr>
+            <tr data-cmd="ssh serial-monitor" id="ssh-serial-monitor"><td><code>ssh serial-monitor</code></td><td>Show what arrives on a local serial port, live, until Ctrl+C.</td><td><code>--port PORT</code> <code>--baud RATE</code> <code>--match REGEX</code> <code>--save FILE</code> <code>--stop-on-match</code> <code>--timeout SECONDS</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-serial-monitor">Reference</a></td></tr>
+            <tr data-cmd="ssh serial-ssh" id="ssh-serial-ssh"><td><code>ssh serial-ssh</code></td><td>Monitor a serial port that is plugged into the <em>remote</em> machine, over SSH. The command's own reader on that machine is stopped when it ends. A port that another program — or an NikShBridge session in the GUI — holds is not taken: the command says it cannot open it. <code>--force</code> first stops a stale NikShBridge reader of the port (one an earlier run left behind on Windows), never another program.</td><td><code>--device PORT</code> <code>--baud RATE</code> <code>--match REGEX</code> <code>--save FILE</code> <code>--stop-on-match</code> <code>--send TEXT</code> <code>--force</code> <a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-serial-ssh">Reference</a></td></tr>
+            <tr data-cmd="ssh scan-ports" id="ssh-scan-ports"><td><code>ssh scan-ports</code></td><td>List the serial ports on the remote machine (COM ports with their friendly names on Windows, device nodes on Linux / QNX).</td><td><a href="#ssh-options">connection options</a> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-scan-ports">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="ssh-setup" data-fam="ssh">
+        <h3>Setup</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="ssh setup-server" id="ssh-setup-server"><td><code>ssh setup-server</code></td><td>Install and start OpenSSH Server on <em>this</em> Windows machine and open the firewall. The first time NikShBridge fetches it from Microsoft's release on GitHub and checks it. Windows asks for Administrator rights.</td><td><code>--port PORT</code> <code>--install-pip</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-setup-server">Reference</a></td></tr>
+            <tr data-cmd="ssh install-ssh-remote" id="ssh-install-ssh-remote"><td><code>ssh install-ssh-remote</code></td><td>Install OpenSSH Server on <em>another</em> Windows machine over WinRM, uploading the copy NikShBridge has fetched. The account must be a local administrator there, and WinRM must be reachable. The password comes from <code>--use-stored</code>, <code>--password</code> or <code>--password-stdin</code> (see <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#credentials">Credentials</a>); without one of them it is asked for with a hidden prompt. <code>NIKSHBRIDGE_PASSWORD</code> is used only when there is no terminal to ask on (a script, CI): it is usually set for the SSH targets, and a wrong password sent to a domain account counts toward locking it. With no password and no terminal the command stops with exit code 2. Where the password came from is printed on standard error.</td><td><code>--host HOST</code> <code>--user USER</code> <code>--domain DOMAIN</code> <code>--ssh-port PORT</code> <code>--winrm-port PORT</code> <code>--password</code> <code>--password-stdin</code> <code>--use-stored</code> <code>--service NAME</code> <code>--timeout SECONDS</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-install-ssh-remote">Reference</a></td></tr>
+            <tr data-cmd="ssh diagnose" id="ssh-diagnose"><td><code>ssh diagnose</code></td><td>Check whether a host's SSH port can be reached, without logging in. Exit code 0 if it can, 1 if not; the message says whether the host looks up but has no SSH server.</td><td><code>--host HOST</code> <code>--port PORT</code> <code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-diagnose">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="ssh-keys-and-credentials" data-fam="ssh">
+        <h3>Keys and credentials</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="ssh store-credential" id="ssh-store-credential"><td><code>ssh store-credential</code></td><td>Save a password in the OS credential vault (Windows Credential Manager, macOS Keychain, Secret Service) for <code>--use-stored</code>. The password is asked for with a hidden prompt.</td><td><code>--user USER</code> <code>--domain DOMAIN</code> <code>--host HOST</code> <code>--service NAME</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-store-credential">Reference</a></td></tr>
+            <tr data-cmd="ssh keygen" id="ssh-keygen"><td><code>ssh keygen</code></td><td>Generate an RSA key pair: the private key at the given path and the public key next to it as <code>&lt;path&gt;.pub</code>. The public key line is printed.</td><td><code>--bits N</code> <code>--comment TEXT</code> <code>--passphrase-stdin</code> <code>--force</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-keygen">Reference</a></td></tr>
+            <tr data-cmd="ssh sessions" id="ssh-sessions"><td><code>ssh sessions</code></td><td>List the sessions saved in the GUI. Their names work with <code>--session</code>.</td><td><code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-sessions">Reference</a></td></tr>
+            <tr data-cmd="ssh settings" id="ssh-settings"><td><code>ssh settings</code></td><td>List, read or change the GUI's settings. The GUI need not run, and no PySide6 is needed; one that runs takes a change in when it next reads its settings.</td><td><code>--json</code> <code>--password-stdin</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-settings">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature cli-group" id="ssh-the-app" data-fam="ssh">
+        <h3>The app</h3>
+
+        <div class="table-wrap"><table class="cmds">
+          <thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead>
+          <tbody>
+            <tr data-cmd="ssh gui" id="ssh-gui"><td><code>ssh gui</code></td><td>Open the graphical app. Same as <code>nikshbridge-gui</code>; <code>NikShBridge.exe</code>, the app without Python, takes the same options.</td><td><code>--embed WINDOW</code> <code>--control stdio</code> <code>--hide PARTS</code> <code>--theme NAME</code> <code>--hosting child|owned</code> <code>--frameless</code> <code>--layout standard|compact</code> <code>--font-family NAME</code>, <code>--font-size POINTS</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-gui">Reference</a></td></tr>
+            <tr data-cmd="ssh docs" id="ssh-docs"><td><code>ssh docs</code></td><td>Open the documentation in a browser. Same as <code>nikshbridge ssh docs</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-docs">Reference</a></td></tr>
+            <tr data-cmd="ssh shortcut" id="ssh-shortcut"><td><code>ssh shortcut</code></td><td>Create the Desktop and Start-Menu shortcuts (Windows). Same as <code>nikshbridge ssh shortcut</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-shortcut">Reference</a></td></tr>
+            <tr data-cmd="ssh check-update" id="ssh-check-update"><td><code>ssh check-update</code></td><td>Compare the installed version with the latest release on PyPI. Exit code 1 if PyPI could not be reached.</td><td><code>--json</code> <a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-check-update">Reference</a></td></tr>
+            <tr data-cmd="ssh version" id="ssh-version"><td><code>ssh version</code></td><td>Print the version. Same as <code>nikshbridge ssh --version</code>.</td><td><a class="ref" href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md#nikshbridge-ssh-version">Reference</a></td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="feature doc-md" id="more">
+        <h3>Other console scripts</h3>
+<div class="table-wrap"><table class="cmds"><thead><tr><th>Script</th><th>What it does</th></tr></thead><tbody><tr><td><code>nikshbridge-gui</code></td><td>Start the window, without a console behind it.</td></tr></tbody></table></div>
+<h4>Shell tab completion</h4>
+<p>Optional: <code>pip install argcomplete</code>, then in bash or zsh:</p>
+<div class="code"><pre><code>eval "$(register-python-argcomplete nikshbridge)"</code></pre></div>
+      </article>
+      <p class="no-match" id="no-match">No command matches. The full references are on GitHub:
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md">ADB</a>,
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md">SSH and serial</a>.</p>
+    </div>
+  </section>
+
+  <section class="band closing">
+    <div class="wrap center">
+      <h2>Prefer the window?</h2>
+      <div class="cta">
+        <a class="btn btn-solid" data-rel="zip" href="https://github.com/nvnkennedy/nikshbridge/releases/latest">Download for Windows <small data-rel="size">53 MB</small></a>
+        <a class="btn btn-line" href="guide.html">Guide</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <span>NikShBridge is written by Naveen Daniel Kennedy and released under GPL v3.
+      <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/nikshbridge/licenses/THIRD-PARTY-NOTICES.md">Third-party notices</a></span>
+    <nav aria-label="Project">
+      <a href="https://github.com/nvnkennedy/nikshbridge">GitHub</a>
+      <a href="https://pypi.org/project/nikshbridge/">PyPI</a>
+      <a href="https://nvnkennedy.github.io/adbcentral/">ADB Central</a>
+      <a href="https://nvnkennedy.github.io/shellcentral/">Shell Central</a>
+      <a href="https://github.com/nvnkennedy/nikshbridge/issues">Report a bug</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="site.js"></script>
+<script src="runs.js"></script>
+<script src="cli-help.js"></script>
+<script src="rich.js"></script>
+</body>
+</html>

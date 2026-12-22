@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="white">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NikShBridge: CLI reference</title>
+<meta name="description" content="Every nikshbridge command: the adb commands for phones and head units, and the ssh commands for SSH, files and serial ports, with their options.">
+<link rel="icon" href="favicon.ico">
+@@HEAD@@
+</head>
+<body>
+
+@@NAV@@
+
+<main>
+  <section class="guide-hero">
+    <div class="wrap">
+      <h1>Command line</h1>
+      <p>Everything is also there as commands. <code>nikshbridge adb</code> has the commands for
+      phones and head units, <code>nikshbridge ssh</code> those for SSH, files and serial.
+      <code>nikshbridge adb -h</code> lists the commands and
+      <code>nikshbridge adb &lt;command&gt; -h</code> shows one command's options, straight from the
+      installed version. This page is made from the two references of the repository, which a
+      test compares with the real parser.</p>
+      <div class="fams" role="group" aria-label="Which commands to show">
+        <button type="button" class="fam" value="all" aria-pressed="true"><i data-ic="cli"></i><b>nikshbridge</b><small>all @@N_ALL@@ commands</small></button>
+        <button type="button" class="fam" value="adb" aria-pressed="false"><i data-ic="adb"></i><b>nikshbridge adb</b><small>phones and head units, @@N_ADB@@ commands</small></button>
+        <button type="button" class="fam" value="ssh" aria-pressed="false"><i data-ic="ssh"></i><b>nikshbridge ssh</b><small>SSH, files, serial, @@N_SSH@@ commands</small></button>
+      </div>
+      <input id="cli-search" class="cli-search" type="search"
+        placeholder="Find a command, for example logcat, serial or push" aria-label="Find a command">
+      <p class="cli-count" id="cli-count"></p>
+      <p class="cli-hint">Three runs that need no device:
+        <button type="button" class="runbtn" data-run="version">nikshbridge --version</button>
+        <button type="button" class="runbtn" data-run="help">nikshbridge --help</button>
+        <button type="button" class="runbtn" data-run="nocommand">nikshbridge devices</button></p>
+      <div class="guide-toc">
+@@TOC@@
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="padding-top:30px">
+    <div class="wrap">
+@@BODY@@
+      <p class="no-match" id="no-match">No command matches. The full references are on GitHub:
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_ADB.md">ADB</a>,
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/COMMANDS_SSH.md">SSH and serial</a>.</p>
+    </div>
+  </section>
+
+  <section class="band closing">
+    <div class="wrap center">
+      <h2>Prefer the window?</h2>
+      <div class="cta">
+        <a class="btn btn-solid" data-rel="zip" href="https://github.com/nvnkennedy/nikshbridge/releases/latest">Download for Windows <small data-rel="size">53 MB</small></a>
+        <a class="btn btn-line" href="guide.html">Guide</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+@@FOOT@@
+
+<script src="site.js"></script>
+<script src="runs.js"></script>
+<script src="cli-help.js"></script>
+<script src="rich.js"></script>
+</body>
+</html>

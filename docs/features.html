@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="white">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NikShBridge: features</title>
+<meta name="description" content="Everything NikShBridge does, one feature at a time: the four kinds of session, the list of sessions, pages side by side, keys, connection states, commands, the Python library and running inside another program.">
+<link rel="icon" href="favicon.ico">
+<script>
+  (function () {
+    var d = document.documentElement, t = null;
+    try { t = localStorage.getItem("nikb-theme"); } catch (e) {}
+    if (t !== "black" && t !== "white") {
+      t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "black" : "white";
+    }
+    d.setAttribute("data-theme", t);
+    d.className = "js";
+  })();
+</script>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="icon.png" alt="" width="32" height="32"><span>NikShBridge</span>
+    </a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="features.html">Features</a>
+      <a href="install.html">Install</a>
+      <a href="guide.html">Guide</a>
+      <a href="cli.html">CLI</a>
+      <a href="releases.html">Releases</a>
+      <a href="https://github.com/nvnkennedy/nikshbridge">GitHub</a>
+    </nav>
+    <button class="theme-btn" type="button" id="theme-toggle" aria-label="Switch theme">
+      <svg class="ic-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="ic-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="guide-hero">
+    <div class="wrap">
+      <h1>Everything it does</h1>
+      <p>One feature at a time: what it is, where it is in the window, and the same thing as a
+      command and in Python where there is one. The dark panels marked as sketches are there
+      to try; their names and addresses are made up.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap doc">
+      <nav class="doc-toc" aria-label="Features">
+        <h2>Sessions</h2>
+        <a href="#sessions">Four kinds of session</a>
+        <a href="#console">Console</a>
+        <a href="#adb">ADB</a>
+        <a href="#ssh">SSH</a>
+        <a href="#serial">Serial</a>
+        <h2>The window</h2>
+        <a href="#list">One list of sessions</a>
+        <a href="#side">Pages side by side</a>
+        <a href="#keys">Keys</a>
+        <a href="#connections">Connection states</a>
+        <a href="#themes">Black and White</a>
+        <h2>Beyond the window</h2>
+        <a href="#commands">Commands and Python</a>
+        <a href="#embed">Inside your own program</a>
+        <a href="#data">Your data</a>
+        <a href="#takeover">From ADB Central or Shell Central</a>
+      </nav>
+      <div class="doc-body">
+
+      <article class="feature fx" id="sessions">
+        <h3>Four kinds of session</h3>
+        <p class="desc">Console, ADB, SSH and Serial. Open what you need with <b>New session</b>.
+          Every session is a tab with the same kind of terminal.</p>
+        <div class="try">
+          <div class="win" data-win data-keys></div>
+          <p class="try-note">A sketch you can try: open sessions from the tiles or from the pinned ones,
+            switch their pages, put two side by side, and use the keys under the window. What the Console
+            prints is recorded from the program.</p>
+        </div>
+        <ul class="points">
+          <li>Saved and pinned sessions of all four kinds are in one list.</li>
+          <li>What is typed while a session opens goes to it in order, and Ctrl+C drops it.</li>
+          <li>A terminal opens with three lines: NikShBridge and its version, the session, and where it is.</li>
+          <li><b>↓ Latest</b> in every log and terminal: at the bottom a view follows its newest line, and scrolled up it stays where you read while lines keep coming.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">File › New session</p></div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge                 # open the window</code></pre></div></div>
+        <p class="desc more"><a href="guide.html#open">Step by step in the guide</a></p>
+      </article>
+
+      <article class="feature fx" id="console">
+        <h3>Console</h3>
+        <p class="desc">PowerShell or cmd on Windows, your shell on Linux and macOS.</p>
+        <ul class="points">
+          <li>The shell runs in a pseudo console, so it sees a real console: size, Tab, colours and Ctrl+C are its own.</li>
+          <li>In a terminal, plain Ctrl keys belong to the shell. Add Shift there: Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Shift+B.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">New session › Console</p></div>
+      </article>
+
+      <article class="feature fx" id="adb">
+        <h3>ADB: phones and head units</h3>
+        <p class="desc">Terminal, Logs (logcat), Files, Remote (the device's screen with scrcpy, keys
+          and controls), Apps, and Phone or Displays, as the device has them.</p>
+        <figure class="shot">
+          <div class="sketch">
+          <div class="displays" id="displays">
+            <div class="disp" data-disp="centre">
+              <div class="disp-head">Centre stack <span><button type="button" class="rec">Record</button><button type="button" class="go">Start</button></span></div>
+              <div class="recline"><i></i><span class="rectime">00:00</span><span>centre.mp4</span><button type="button" class="recstop">Stop and save</button></div>
+              <div class="screen">
+                <span class="off">not started</span>
+                <svg viewBox="0 0 200 125" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <rect width="200" height="125" fill="#0e1218"/>
+                  <path d="M0 30 H200 M0 78 H200 M52 0 V125 M128 0 V125" stroke="#232a34" stroke-width="7"/>
+                  <path d="M0 54 L80 54 L104 100 L200 100" stroke="#1b2029" stroke-width="5" fill="none"/>
+                  <path class="route" d="M22 112 V78 H128 V30 H178" stroke="#7ba2ff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="22" cy="112" r="5" fill="#fff"/>
+                  <circle cx="178" cy="30" r="6" fill="#ffb000"/>
+                </svg>
+              </div>
+            </div>
+            <div class="disp" data-disp="cluster">
+              <div class="disp-head">Cluster <span><button type="button" class="go">Start</button></span></div>
+              <div class="screen">
+                <span class="off">not started</span>
+                <svg viewBox="0 0 200 125" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                  <path d="M40 96 A60 60 0 0 1 160 96" fill="none" stroke="#2a303a" stroke-width="9" stroke-linecap="round"/>
+                  <path d="M40 96 A60 60 0 0 1 100 36" fill="none" stroke="#3ddc84" stroke-width="9" stroke-linecap="round"/>
+                  <line class="needle" x1="100" y1="96" x2="100" y2="44" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                  <circle cx="100" cy="96" r="6" fill="#fff"/>
+                  <text x="100" y="118" text-anchor="middle" fill="#919cab" font-size="9">km/h</text>
+                </svg>
+              </div>
+            </div>
+            <div class="disp" data-disp="passenger">
+              <div class="disp-head">Passenger <span><button type="button" class="go">Start</button></span></div>
+              <div class="screen">
+                <span class="off">not started</span>
+                <svg viewBox="0 0 200 125" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                  <rect x="24" y="22" width="52" height="52" rx="6" fill="#8457e8"/>
+                  <g class="eq" fill="#fff"><rect x="36" y="38" width="5" height="22"/><rect x="44" y="38" width="5" height="22"/><rect x="52" y="38" width="5" height="22"/><rect x="60" y="38" width="5" height="22"/></g>
+                  <rect x="90" y="30" width="78" height="8" rx="4" fill="#f2f5f8"/>
+                  <rect x="90" y="46" width="52" height="6" rx="3" fill="#515b69"/>
+                  <rect x="24" y="92" width="150" height="5" rx="2.5" fill="#2a303a"/>
+                  <rect class="prog" x="24" y="92" width="40" height="5" rx="2.5" fill="#3ddc84"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+          </div>
+          <figcaption>The displays of a head unit, as a sketch you can try, not a screenshot. Press Start, then Record.</figcaption>
+        </figure>
+        <ul class="points">
+          <li>A phone on a cable and on wireless debugging at once is one entry.</li>
+          <li>In a device's terminal, <code>ps -A | findstr word</code> works as it does after <code>adb shell</code> in PowerShell.</li>
+          <li>An ADB session waits for its device for as long as it is open.</li>
+          <li>A device command may be typed as <code>adb root</code> or <code>root</code>, <code>adb shell cmd wifi status</code> or <code>cmd wifi status</code>.</li>
+          <li>Commands with <code>--display N</code> work on one display of a multi-display device: an IVI cluster, centre stack or passenger screen.</li>
+          <li><code>adb</code> and, on Windows, <code>scrcpy</code> are fetched from Google and GitHub when they are first needed. On Linux and macOS, install scrcpy yourself.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">New session › ADB</p></div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge adb devices
+nikshbridge adb -s SERIAL shell getprop ro.product.model
+nikshbridge adb -s SERIAL screenshot screen.png</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.adb import ADBConfig, ADBHandler
+
+with ADBHandler(ADBConfig(serial="SERIAL")) as device:
+    print(device.shell("getprop ro.product.model").stdout)</code></pre></div></div>
+        <p class="desc more"><a href="cli.html#adb">Every ADB command</a></p>
+      </article>
+
+      <article class="feature fx" id="ssh">
+        <h3>SSH: Linux and QNX boards</h3>
+        <p class="desc">Terminal, Files (SFTP), Logs of the target; jump hosts, keys, old ciphers.</p>
+        <ul class="points">
+          <li>Each SSH connection runs in a process of its own. When one crashes or hangs, the window and the other sessions go on.</li>
+          <li>A quiet SSH link is found when typing gets no answer.</li>
+          <li>Files over SSH: an upload the target refuses is explained (a read-only mount, no room, no rights) without writing anything there, and an upload never replaces a file that came to its name meanwhile.</li>
+          <li>A password is never taken from the command line. It comes from the OS credential vault, a hidden prompt, standard input or the <code>NIKSHBRIDGE_PASSWORD</code> environment variable.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">New session › SSH</p></div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh run --host 10.0.0.5 --user root --password uname -a
+nikshbridge ssh pull --host 10.0.0.5 --user root /var/log/messages .</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.ssh.engine import SSHConfig, SSHHandler
+
+with SSHHandler(SSHConfig(host="10.0.0.5", username="root", password="…")) as board:
+    print(board.run("uname -a").stdout)</code></pre></div></div>
+        <p class="desc more"><a href="cli.html#ssh">Every SSH and serial command</a></p>
+      </article>
+
+      <article class="feature fx" id="serial">
+        <h3>Serial ports</h3>
+        <p class="desc">A COM port of this PC, or one of another machine over SSH.</p>
+        <div class="where" id="where" data-where="here">
+          <div class="seg" role="group" aria-label="Where the port is" data-sets="#where" data-as="data-where">
+            <button type="button" value="here" aria-pressed="true">A port of this PC</button>
+            <button type="button" value="ssh" aria-pressed="false">A port of another machine, over SSH</button>
+          </div>
+          <figure class="shot" data-for="here">
+            <div class="lab near" aria-label="The board's serial port is plugged into this PC">
+              <div class="box"><b>This PC</b><small>NikShBridge, or a script</small><ul><li>COM5</li></ul></div>
+              <div class="wire"><i></i><i></i><span>serial</span></div>
+              <div class="box"><b>Board</b><small>its console</small></div>
+            </div>
+          </figure>
+          <figure class="shot" data-for="ssh">
+            <div class="lab" aria-label="This PC reaches another machine over SSH; the board's serial port is plugged into that machine">
+              <div class="box"><b>This PC</b><small>NikShBridge, or a script</small></div>
+              <div class="wire"><i></i><i></i><span>SSH</span></div>
+              <div class="box"><b>lab-pc-01</b><small>the port is plugged in here</small>
+                <ul><li>COM4</li><li>board</li></ul>
+              </div>
+            </div>
+          </figure>
+          <ul class="points">
+            <li>A COM port that another program holds: that program is named, and it is asked to close only when you click.</li>
+            <li>A serial port that is not there (an adapter unplugged, a board that is off, a new COM number) is said so, with the serial ports that are there now.</li>
+            <li>Each serial connection runs in a process of its own.</li>
+          </ul>
+          <div class="mode"><span class="tag gui">GUI</span>
+            <p class="step">New session › Serial</p></div>
+          <div class="mode" data-for="here"><span class="tag cli">CLI</span>
+            <div class="code"><pre><code>nikshbridge ssh list-serial
+nikshbridge ssh serial-monitor --port COM5 --baud 115200</code></pre></div></div>
+          <div class="mode" data-for="ssh"><span class="tag cli">CLI</span>
+            <div class="code"><pre><code>nikshbridge ssh scan-ports --host lab-pc-01 --user me --password
+nikshbridge ssh serial-ssh --host lab-pc-01 --user me --password --device COM4 --baud 115200</code></pre></div></div>
+          <div class="mode" data-for="here"><span class="tag py">Python</span>
+            <div class="code"><pre><code>from nikshbridge.ssh.engine import SerialHandler
+
+with SerialHandler("COM5", baudrate=115200) as port:
+    port.write_line("help")
+    port.stream(match="login:", stop_on_match=True,
+                save_to="console.log", on_line=print)</code></pre></div></div>
+        </div>
+        <p class="desc more"><a href="cli.html#ssh-serial">The serial commands</a></p>
+      </article>
+
+      <article class="feature fx" id="list">
+        <h3>One list of sessions</h3>
+        <p class="desc">Saved and pinned sessions of all four kinds are in one list, in folders if you
+          like (right-click › Move to folder, or drag).</p>
+        <div class="try">
+          <div class="slist" id="slist">
+            <input class="slist-find" type="search" placeholder="Device, user@host, COM5" aria-label="Find a session">
+            <div class="slist-rows"></div>
+          </div>
+          <p class="try-note">A sketch you can try: pin a session, move one to a folder, type in the search box.</p>
+        </div>
+        <ul class="points">
+          <li>A phone on a cable and on wireless debugging at once is one entry.</li>
+          <li>Folders have one level. A folder can be renamed, and its sessions go along.</li>
+          <li>In a narrow window the list of sessions lies over the page.</li>
+          <li>Tools has <b>Export saved sessions…</b> and <b>Import saved sessions…</b>.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">Right-click a session › Move to folder</p></div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh sessions                   # the sessions saved in the window
+nikshbridge ssh run -s lab-qnx slog2info   # use one by its name
+nikshbridge adb targets list               # the saved device targets
+nikshbridge adb -s @bench info             # use one by its name</code></pre></div></div>
+      </article>
+
+      <article class="feature fx" id="side">
+        <h3>Pages side by side</h3>
+        <p class="desc">Any pages can stand side by side.</p>
+        <figure class="shot">
+          <button type="button" class="zoom" data-full="shots/side-by-side.png" aria-label="Show the picture in full size">
+            <img src="shots/side-by-side.png" width="1600" height="1000" loading="lazy" alt="NikShBridge with two terminals next to each other: two PowerShell consoles of this PC">
+          </button>
+          <figcaption>Two consoles of this PC side by side.</figcaption>
+        </figure>
+        <div class="try">
+          <div class="tiles" id="tiles" data-n="2">
+            <div class="con-bar"><label>Sessions side by side</label>
+              <button type="button" data-n="1" aria-pressed="false">1</button>
+              <button type="button" data-n="2" aria-pressed="true">2</button>
+              <button type="button" data-n="4" aria-pressed="false">4</button>
+            </div>
+            <div class="tiles-grid">
+              <div class="tile"><b>QNX board</b><small>Terminal</small><i></i><i></i><i></i><i></i></div>
+              <div class="tile"><b>Head unit</b><small>Terminal</small><i></i><i></i><i></i></div>
+              <div class="tile"><b>Boot console</b><small>Serial</small><i></i><i></i><i></i><i></i></div>
+              <div class="tile"><b>PowerShell</b><small>Console</small><i></i><i></i></div>
+            </div>
+          </div>
+          <p class="try-note">A sketch you can try: one, two or four sessions.</p>
+        </div>
+        <ul class="points">
+          <li>A pinned session stands side by side with the others when there is room.</li>
+          <li>A pinned session that is opened again goes back to its place.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">View › Split / unsplit</p></div>
+      </article>
+
+      <article class="feature fx" id="keys">
+        <h3>Keys</h3>
+        <p class="desc">In a terminal, plain Ctrl keys belong to the shell. Add Shift there:
+          Ctrl+Shift+T, Ctrl+Shift+W, Ctrl+Shift+B.</p>
+        <div class="table-wrap">
+          <table class="cmds">
+            <tr><th>Keys</th><th>Do</th></tr>
+            <tr><td><kbd>Ctrl+T</kbd></td><td>new session</td></tr>
+            <tr><td><kbd>Ctrl+Tab</kbd>, <kbd>Ctrl+Shift+Tab</kbd></td><td>next tab, tab before</td></tr>
+            <tr><td><kbd>Ctrl+B</kbd></td><td>show or hide the list of sessions</td></tr>
+            <tr><td><kbd>F11</kbd></td><td>work area only</td></tr>
+            <tr><td><kbd>Ctrl+Shift+C</kbd>, <kbd>Ctrl+Shift+V</kbd></td><td>copy, paste</td></tr>
+            <tr><td><kbd>Ctrl+Plus</kbd>, <kbd>Ctrl+Minus</kbd>, <kbd>Ctrl+0</kbd></td><td>text size</td></tr>
+            <tr><td><kbd>Shift+R</kbd></td><td>connect again, once a session has ended</td></tr>
+          </table>
+        </div>
+        <p class="desc">Four of them work on the <a href="#sessions">sketch of the window</a> above.</p>
+      </article>
+
+      <article class="feature fx" id="connections">
+        <h3>Connections tell their state</h3>
+        <p class="desc">One line per state with its time: lost, reconnected and how long it was away, closed.</p>
+        <div class="try">
+          <div class="con link" tabindex="0" aria-label="A sketch of an SSH session that loses its connection">
+            <div class="con-bar">
+              <label>QNX board · Terminal</label>
+              <button type="button" class="act push" id="link-power">Switch the board off</button>
+              <button type="button" class="act" id="link-type">Type a command</button>
+              <button type="button" class="act" id="link-again">Shift+R</button>
+            </div>
+            <pre class="con-out" id="link-out"></pre>
+          </div>
+          <p class="try-note">A sketch you can try: switch the board off and on again, type while it is off,
+            and press Shift+R once the session is closed. The lines are the program's. The program
+            tries for 30 s before it closes the session; the sketch gives up after 10.</p>
+        </div>
+        <ul class="points">
+          <li>Nothing typed while a connection is lost is sent later.</li>
+          <li><b>Shift+R</b> connects again, once a session has ended.</li>
+          <li>When the process of a connection crashes, the session shows "stopped" with its text kept, and Shift+R opens it again.</li>
+        </ul>
+      </article>
+
+      <article class="feature fx" id="themes">
+        <h3>Black and White</h3>
+        <p class="desc">Two themes, Black and White.</p>
+        <div class="try">
+          <div class="swatches">
+            <button type="button" class="swatch sw-white" data-theme-set="white"><b>White</b><span>dark text on white</span><i></i><i></i><i></i></button>
+            <button type="button" class="swatch sw-black" data-theme-set="black"><b>Black</b><span>white text on black</span><i></i><i></i><i></i></button>
+          </div>
+          <p class="try-note">This site has the same two. Pick one.</p>
+        </div>
+        <ul class="points">
+          <li>A title bar turns dark or light with the theme, at once.</li>
+          <li>The taskbar icon follows Windows' light or dark taskbar.</li>
+        </ul>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">View › Switch Black / White</p></div>
+      </article>
+
+      <article class="feature fx" id="commands">
+        <h3>Commands and a Python library</h3>
+        <p class="desc">Everything is also there as commands and as a Python library.</p>
+        <ul class="points">
+          <li><code>nikshbridge adb</code> has the commands for phones and head units, <code>nikshbridge ssh</code> those for SSH, files and serial.</li>
+          <li>Commands that print data take <code>--json</code> and then print one JSON document on standard output. Progress and messages go to standard error, so the output can be piped.</li>
+          <li>A test compares the two references with the real parser, so every command and every option in them exists.</li>
+        </ul>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge adb devices
+nikshbridge adb -s SERIAL shell getprop ro.product.model
+nikshbridge adb -s SERIAL screenshot screen.png
+
+nikshbridge ssh run --host 10.0.0.5 --user root --password uname -a
+nikshbridge ssh pull --host 10.0.0.5 --user root /var/log/messages .
+nikshbridge ssh serial-monitor --port COM5 --baud 115200</code></pre></div></div>
+        <div class="mode"><span class="tag py">Python</span>
+          <div class="code"><pre><code>from nikshbridge.adb import ADBConfig, ADBHandler
+
+with ADBHandler(ADBConfig(serial="SERIAL")) as device:
+    print(device.shell("getprop ro.product.model").stdout)
+
+from nikshbridge.ssh.engine import SSHConfig, SSHHandler
+
+with SSHHandler(SSHConfig(host="10.0.0.5", username="root", password="…")) as board:
+    print(board.run("uname -a").stdout)</code></pre></div></div>
+        <p class="desc more"><a href="cli.html">Every command</a>, and more Python in the
+          <a href="https://github.com/nvnkennedy/nikshbridge/tree/main/examples">examples</a> on GitHub.</p>
+      </article>
+
+      <article class="feature fx" id="embed">
+        <h3>Inside your own program</h3>
+        <p class="desc">The whole window can live inside another application: a ready widget for Qt
+          programs in Python, or lines of JSON for everything else (C#, C++, Electron, Java …).</p>
+        <ul class="points">
+          <li>NikShBridge runs as a process of its own: a crash there leaves your program running.</li>
+          <li>The host can pause the ADB part: adb and scrcpy are let go and taken back.</li>
+          <li>It can tell a target's SSH sessions to connect again for a while after it powered the target off and on.</li>
+          <li>It is asked before a session is closed, and hears what still runs in each.</li>
+          <li><a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/HOSTS.md">HOSTS.md</a> has every request and event, and examples for each kind of host.</li>
+        </ul>
+        <div class="mode"><span class="tag py">Qt for Python</span>
+          <div class="code"><pre><code>from nikshbridge.embed_qt import NikShBridgeHost
+
+view = NikShBridgeHost(hide=("log_dock",))            # any layout, tab or dock
+view.started.connect(lambda: view.client.connect_ssh("10.0.0.5", username="root"))
+view.event_received.connect(lambda e: print(e["event"], e))
+tabs.addTab(view, "SSH")</code></pre></div></div>
+        <div class="mode"><span class="tag cli">Any language</span>
+          <div class="code"><pre><code>nikshbridge-gui --embed 0x1A2B3C --control stdio --hide log_dock</code></pre></div></div>
+      </article>
+
+      <article class="feature fx" id="data">
+        <h3>Your data</h3>
+        <p class="desc">Sessions and settings are in <code>~/.nikshbridge</code>. The variable
+          <code>NIKSHBRIDGE_HOME</code> names another folder.</p>
+        <ul class="points">
+          <li>Passwords are kept only in the password store of your system, for example the Windows Credential Manager.</li>
+          <li>Scripts written for Shell Central keep working: <code>SHELLCENTRAL_PASSWORD</code> and <code>SHELLCENTRAL_JUMP_PASSWORD</code> count where NikShBridge's name is not set.</li>
+        </ul>
+      </article>
+
+      <article class="feature fx" id="takeover">
+        <h3>Coming from ADB Central or Shell Central</h3>
+        <p class="desc">The first start offers to take over your saved sessions, quick commands and
+          settings. Saved passwords come along only if you tick that too. Both old tools stay as they are.</p>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">Tools › Take over from ADB Central / Shell Central…</p></div>
+        <p class="desc more">The two tools have sites of their own:
+          <a href="https://nvnkennedy.github.io/adbcentral/">ADB Central</a> and
+          <a href="https://nvnkennedy.github.io/shellcentral/">Shell Central</a>.
+          The <a href="install.html#first-start">install page</a> shows the first start.</p>
+      </article>
+
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <span>NikShBridge is written by Naveen Daniel Kennedy and released under GPL v3.
+      <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/nikshbridge/licenses/THIRD-PARTY-NOTICES.md">Third-party notices</a></span>
+    <nav aria-label="Project">
+      <a href="https://github.com/nvnkennedy/nikshbridge">GitHub</a>
+      <a href="https://pypi.org/project/nikshbridge/">PyPI</a>
+      <a href="https://nvnkennedy.github.io/adbcentral/">ADB Central</a>
+      <a href="https://nvnkennedy.github.io/shellcentral/">Shell Central</a>
+      <a href="https://github.com/nvnkennedy/nikshbridge/issues">Report a bug</a>
+    </nav>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-label="Picture in full size">
+  <img alt="">
+  <form method="dialog"><button aria-label="Close the picture">Close</button></form>
+</dialog>
+
+<script src="site.js"></script>
+<script src="runs.js"></script>
+<script src="rich.js"></script>
+</body>
+</html>

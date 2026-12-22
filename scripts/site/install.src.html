@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="white">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NikShBridge: install</title>
+<meta name="description" content="Install NikShBridge as a Windows app or with pip: the parts, what the first start asks, how adb and scrcpy are fetched, coming from ADB Central or Shell Central, updating and working on it.">
+<link rel="icon" href="favicon.ico">
+@@HEAD@@
+</head>
+<body>
+
+@@NAV@@
+
+<main>
+  <section class="guide-hero">
+    <div class="wrap">
+      <h1>Install</h1>
+      <p>Two ways: the Windows app, which needs no Python, or the pip package, which also
+      brings the commands and the Python library. The current version is
+      <b data-rel="ver">1.3.0</b><span data-rel="date"> from 21 December 2026</span>.</p>
+      <div class="guide-toc">
+        <a href="#windows">Windows app</a><a href="#pip">With pip</a><a href="#first-session">A first session</a>
+        <a href="#first-start">The first start</a><a href="#tools">adb and scrcpy</a>
+        <a href="#check">Check the setup</a><a href="#update">Update</a>
+        <a href="#source">Work on it</a><a href="#get">Where the files are</a>
+      </div>
+      <div class="ospick" id="ospick">
+        <span>Your system</span>
+        <div class="seg" role="group" aria-label="Your system">
+          <button type="button" data-os-set="windows">Windows</button>
+          <button type="button" data-os-set="linux">Linux</button>
+          <button type="button" data-os-set="macos">macOS</button>
+        </div>
+        <small id="os-note"></small>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+
+      <article class="feature" id="windows">
+        <h3>Windows app, no Python needed</h3>
+        <p class="desc" data-os="linux macos">The app download is for Windows. On Linux and
+        macOS, install <a href="#pip">with pip</a>. This is what Windows users get:</p>
+        <ol class="stepline">
+          <li><b>Download</b><span><code data-rel="zipname">NikShBridge-1.3.0-win64.zip</code></span></li>
+          <li><b>Unpack</b><span>the zip</span></li>
+          <li><b>Start</b><span><code>NikShBridge.exe</code></span></li>
+        </ol>
+        <p class="desc after">Take the zip from the releases, unpack it and start
+        <code>NikShBridge.exe</code>. The commands need the installation with pip.
+        NikShBridge is made for Windows 10 (1809) and 11.</p>
+        <p><a class="btn btn-solid" data-rel="zip" href="https://github.com/nvnkennedy/nikshbridge/releases/latest">
+          Download for Windows <small data-rel="size">53 MB</small></a></p>
+      </article>
+
+      <article class="feature" id="pip">
+        <h3>With pip: window, commands and Python library</h3>
+        <p class="desc">NikShBridge is on PyPI. It needs Python 3.10 or later.</p>
+        <div class="code"><button class="copy" type="button" data-copy='pip install "nikshbridge[all]"'>Copy</button>
+<pre><code>pip install "nikshbridge[all]"
+nikshbridge</code></pre></div>
+        <p class="desc">The parts are extras, so an installation can be smaller:</p>
+        <div class="table-wrap">
+          <table class="cmds">
+            <tr><th>Install</th><th>Brings</th></tr>
+            <tr><td><code>nikshbridge</code></td><td>the window and the console</td></tr>
+            <tr><td><code>nikshbridge[adb]</code></td><td>ADB</td></tr>
+            <tr><td><code>nikshbridge[ssh]</code></td><td>SSH and serial</td></tr>
+            <tr><td><code>nikshbridge[all]</code></td><td>everything</td></tr>
+          </table>
+        </div>
+        <p class="desc">Then use any of these:</p>
+        <div class="table-wrap">
+          <table class="cmds">
+            <tr><th>You type</th><th>You get</th></tr>
+            <tr><td><code>nikshbridge</code></td><td>The window.</td></tr>
+            <tr><td><code>nikshbridge-gui</code></td><td>The window, without a console behind it.</td></tr>
+            <tr><td><code>nikshbridge adb &lt;command&gt;</code></td><td>The commands for phones and head units. <a href="cli.html#adb">All of them</a>.</td></tr>
+            <tr><td><code>nikshbridge ssh &lt;command&gt;</code></td><td>The commands for SSH, files and serial. <a href="cli.html#ssh">All of them</a>.</td></tr>
+            <tr><td><code>from nikshbridge.adb import …</code></td><td>The Python library. <a href="guide.html#python">Examples</a>.</td></tr>
+          </table>
+        </div>
+        <p class="desc" data-os="linux macos"><b>On Linux and macOS</b> the same code runs, but it
+        has been tried far less than on Windows.</p>
+        <p><a class="btn btn-line" href="https://pypi.org/project/nikshbridge/">nikshbridge on PyPI</a></p>
+      </article>
+
+      <article class="feature" id="first-session">
+        <h3>A first session</h3>
+        <p class="desc">Recorded on Windows with NikShBridge <span data-rec="ver">1.3.0</span> from PyPI in a fresh Python
+        environment, with no device connected. The user folder is replaced, and of pip's output
+        only the last line is shown.</p>
+        <div class="con replay">
+          <div class="con-bar"><label>PowerShell</label><button type="button" class="push" id="replay-again">Replay</button></div>
+          <pre class="con-out" id="replay-out"></pre>
+        </div>
+        <p class="try-note">The last command opens the window.</p>
+      </article>
+
+      <article class="feature" id="first-start">
+        <h3>The first start</h3>
+        <p class="desc">NikShBridge asks which parts to show. <b>Settings › Parts</b> changes it later.</p>
+        <div class="firstrun" id="firststart">
+          <div class="fr-bar"><span>NikShBridge, the first start</span><button type="button" id="fs-again" hidden>Settings › Parts</button></div>
+          <div class="fs-body"></div>
+        </div>
+        <p class="try-note">A sketch you can try: choose the parts, and the start page offers their kinds of
+        session. The words are the program's.</p>
+        <p class="desc after"><b>Coming from ADB Central or Shell Central?</b> The first start offers
+        to take over your saved sessions, quick commands and settings. Saved passwords come along
+        only if you tick that too. Both old tools stay as they are. Later you find it under
+        <b>Tools › Take over from ADB Central / Shell Central…</b></p>
+      </article>
+
+      <article class="feature" id="tools">
+        <h3>adb and scrcpy</h3>
+        <p class="desc"><code>adb</code> and, on Windows, <code>scrcpy</code> are fetched from Google
+        and GitHub when they are first needed, into <code>~/.nikshbridge/tools</code>, so they don't
+        need to be on your PATH. On Linux and macOS, install scrcpy yourself.</p>
+        <div class="table-wrap">
+          <table class="cmds">
+            <tr><th>System</th><th>adb</th><th>scrcpy</th></tr>
+            <tr data-os-row="windows"><td>Windows</td><td>Downloads itself on first use.</td><td>The same.</td></tr>
+            <tr data-os-row="macos"><td>macOS</td><td>Downloads itself on first use.</td><td>Install it yourself. NikShBridge uses the one it finds on PATH.</td></tr>
+            <tr data-os-row="linux"><td>Linux, x86-64</td><td>Downloads itself on first use.</td><td>Install it yourself. NikShBridge uses the one it finds on PATH.</td></tr>
+            <tr><td>Other Linux</td><td>NikShBridge uses the one it finds on PATH.</td><td>The same.</td></tr>
+          </table>
+        </div>
+        <p class="desc">Once a day NikShBridge brings them to the newest release by itself, and
+        the newest copy it has is the one it runs. <code>NIKSHBRIDGE_AUTO_FETCH=0</code> means never
+        install or update adb or scrcpy automatically (offline, CI or locked-down machines).</p>
+      </article>
+
+      <article class="feature" id="check">
+        <h3>Check the setup</h3>
+        <div class="code"><pre><code>nikshbridge --version
+nikshbridge adb doctor          # are adb and scrcpy available?
+nikshbridge adb version         # the release of NikShBridge, and of the adb and scrcpy it runs
+nikshbridge adb tools status    # which adb / scrcpy run, and are they the newest?
+nikshbridge ssh check-update    # compare the installed version with the latest release on PyPI</code></pre></div>
+        <p class="desc">The <a href="cli.html">CLI page</a> plays a recorded run of the first three and of the last.</p>
+      </article>
+
+      <article class="feature" id="update">
+        <h3>Update</h3>
+        <div class="mode"><span class="tag gui">GUI</span>
+          <p class="step">At the start, at most once a day, NikShBridge asks PyPI in the background.
+          When a newer version is out, a note in the status bar says so, with <b>What's new</b>
+          and <b>Update…</b>, which does what <b>Help › Check for updates…</b> does. A copy
+          installed with pip closes, updates and reopens. The Windows app from the zip is not
+          managed by pip, so it cannot update itself: it names the releases page to download
+          the new version from. <b>Settings › Startup</b> turns the note off.</p>
+        </div>
+        <div class="mode"><span class="tag cli">CLI</span>
+          <div class="code"><pre><code>nikshbridge ssh check-update    # is a newer version on PyPI?
+pip install -U nikshbridge      # update NikShBridge
+nikshbridge adb update          # bring adb and scrcpy to the newest release</code></pre></div>
+        </div>
+        <p class="desc">What changed in each version is on the <a href="releases.html">releases page</a>,
+        which also has a sketch of the note.</p>
+      </article>
+
+      <article class="feature" id="source">
+        <h3>Work on it</h3>
+        <div class="code"><pre><code>git clone https://github.com/nvnkennedy/nikshbridge
+cd nikshbridge
+python -m pip install -e ".[all,test]"
+python tools/guard.py install
+python tools/run_tests.py</code></pre></div>
+        <p class="desc">The tests use a made-up adb and a made-up SSH server. They never touch your
+        settings, saved passwords or an attached phone. How it is built:
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/DESIGN.md">DESIGN.md</a>.
+        How changes of ADB Central and Shell Central get here:
+        <a href="https://github.com/nvnkennedy/nikshbridge/blob/main/docs/UPSTREAM.md">UPSTREAM.md</a>.</p>
+      </article>
+
+      <article class="feature" id="get">
+        <h3>Where the files are</h3>
+        <p class="desc">Every release is on GitHub with the Windows app as a zip. The wheel and
+        the source package are on PyPI.</p>
+        <div class="cta">
+          <a class="btn btn-solid" href="https://github.com/nvnkennedy/nikshbridge/releases">Releases on GitHub</a>
+          <a class="btn btn-line" href="https://pypi.org/project/nikshbridge/">nikshbridge on PyPI</a>
+          <a class="btn btn-line" href="releases.html">Release notes on this site</a>
+        </div>
+      </article>
+
+    </div>
+  </section>
+</main>
+
+@@FOOT@@
+
+<script src="site.js"></script>
+<script src="runs.js"></script>
+<script src="rich.js"></script>
+</body>
+</html>
