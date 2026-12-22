@@ -687,6 +687,7 @@ def _reads_the_file(info) -> bool:
 
 
 _OWN_ICONS = None
+_ASKED_MAX = 512               # own pictures still asked for that are kept in mind
 
 
 def _own_icons():
@@ -718,6 +719,7 @@ class _LocalIcons:
         self.native = _WINDOWS and (QGuiApplication.platformName() or "") == "windows"
         self._provider = PlainIcons() if self.native else None
         self.own = _own_icons() if self.native else None
+        self._asked = {}  # (path, stamp) -> when its own picture was asked of `own`
         self._style = {(True, False): style.standardIcon(QStyle.SP_DirIcon),
                        (True, True): style.standardIcon(QStyle.SP_DirLinkIcon),
                        (False, False): style.standardIcon(QStyle.SP_FileIcon),
@@ -739,6 +741,28 @@ class _LocalIcons:
             _SHELL_PICTURES.move_to_end(key)
         return picture
 
+    def _own_picture(self, info, stamp):
+        """*info*'s own icon from :attr:`own`, None while it is looked up. A
+        lookup that takes the shell over _PICTURE_HUNG - or an older version of
+        the file still waiting that long (one being written changes at every
+        listing) - marks the file hung, as one on the window's thread does: it
+        is not asked again for a while."""
+        path, now = QDir.toNativeSeparators(info.absoluteFilePath()), time.perf_counter()
+        if any(p == path and s != stamp and now - when > _PICTURE_HUNG
+               for (p, s), when in self._asked.items()):
+            _note_hung(info)
+            return None
+        icon = self.own.own_icon(path, stamp)
+        if icon is None:
+            self._asked.setdefault((path, stamp), now)
+            while len(self._asked) > _ASKED_MAX:
+                del self._asked[next(iter(self._asked))]
+            return None
+        asked = self._asked.pop((path, stamp), None)
+        if asked is not None and now - asked > _PICTURE_HUNG:
+            _note_hung(info)
+        return icon
+
     def picture(self, info, stamp, side):
         """The system's picture of *info* (null if the shell gave none), from
         the shell the first time, then kept. None while :attr:`own` is still
@@ -746,7 +770,7 @@ class _LocalIcons:
         picture = self.kept(info, stamp, side)
         if picture is None:
             if self.own is not None and _reads_the_file(info):
-                icon = self.own.own_icon(QDir.toNativeSeparators(info.absoluteFilePath()), stamp)
+                icon = self._own_picture(info, stamp)
                 if icon is None:
                     return None
             else:
@@ -921,7 +945,7 @@ class LocalPane(QWidget):
         self._pictures.setInterval(0)
         self._pictures.timeout.connect(self._fetch_pictures)
         if self._icons.own is not None:  # pictures looked up on the shell's thread came in
-            self._icons.own.changed.connect(self._pictures.start)
+            self._icons.own.changed.connect(self._pictures_came)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1136,6 +1160,8 @@ class LocalPane(QWidget):
         self._gen += 1
         gen, path, order = self._gen, self.cwd, self.view.order
         native = self._icons.native
+        if not keep and self._icons.own is not None:
+            self._icons.own.new_batch()  # (this folder's pictures before the last one's)
         self._fill = None
         self._fill_timer.stop()
         self._loading = True
@@ -1229,6 +1255,11 @@ class LocalPane(QWidget):
         """The rows on screen are now listing *gen*'s: a stop for the rows
         before (a picture that hung) does not hold for them."""
         self._shown_gen = gen
+
+    def _pictures_came(self):
+        """Pictures looked up on the shell's thread came in: the rows ask again now
+        (not after a wait the pictures' budget set before)."""
+        self._pictures.start(0)
 
     def _fetch_pictures(self):
         """Give the rows in view their system icon, a few per turn of the event

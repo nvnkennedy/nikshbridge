@@ -221,6 +221,9 @@ def icon_of(images) -> QIcon:
     return icon
 
 
+OWN_KEPT = 256                   # pictures of files themselves kept until they are asked for
+
+
 class ShellIcons(QObject):
     """File icons from Windows' shell, looked up on a worker thread.
 
@@ -244,7 +247,8 @@ class ShellIcons(QObject):
         self._worker: Optional[threading.Thread] = None
         self._busy_since: Optional[float] = None
         self._stopped = False
-        self._icons = {}  # ("folder",) / ("type", ext) -> QIcon
+        self._icons = {}  # ("folder",) / ("type", ext) / ("own", path, stamp) -> QIcon
+        self._own_order = collections.deque()  # the "own" keys in the order they came in
         self._settle = QTimer(self)
         self._settle.setSingleShot(True)
         self._settle.setInterval(SETTLE_MS)
@@ -375,5 +379,9 @@ class ShellIcons(QObject):
                 self._waiting.discard(key)
         for key, images in done:
             self._icons[key] = icon_of(images)
+            if key[0] == "own":          # (handed over once: those never asked for again go, the oldest first)
+                self._own_order.append(key)
+        while len(self._own_order) > OWN_KEPT:
+            self._icons.pop(self._own_order.popleft(), None)
         if done and not self._settle.isActive():
             self._settle.start()

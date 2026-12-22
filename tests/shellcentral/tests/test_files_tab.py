@@ -1048,11 +1048,18 @@ def test_a_program_being_scanned_never_holds_the_window(browser, monkeypatch):
         image.fill(QColor("#336699"))
         return [image]
     (browser.local_dir / "setup.exe").write_bytes(b"MZ" + b"x" * 3000)
-    provider = CountingProvider()
+
+    class Scanning(CountingProvider):
+        """The window thread's shell: it would wait for the scan, as Windows does."""
+        def icon(self, info):
+            if info.fileName() == "setup.exe":
+                time.sleep(2.0)
+            return super().icon(info)
+    provider = Scanning()
     pane, lib = native_pane(browser, monkeypatch, provider)
     own = shell_icons.ShellIcons(lookup=lookup)
     pane._icons.own = own
-    own.changed.connect(pane._pictures.start)
+    own.changed.connect(pane._pictures_came)
     try:
         pane.refresh()
         assert wait_until(lambda: not pane._loading and "setup.exe" in asked)
@@ -1069,6 +1076,34 @@ def test_a_program_being_scanned_never_holds_the_window(browser, monkeypatch):
     finally:
         gate.set()
         own.stop()
+
+
+def test_a_program_still_being_written_is_not_asked_again_and_again(qapp, tmp_path):
+    """A program growing in the folder shown gets a new stamp at every listing: while
+    an older version's own picture is still being looked up over _PICTURE_HUNG
+    (an antivirus holds it), the file is marked hung - not asked again for a while
+    - as one that held the window's thread is. A lookup that came back that late
+    marks it too."""
+    import threading
+    from PySide6.QtCore import QFileInfo
+    from shellcentral.gui import file_browser as fb, shell_icons
+    gate = threading.Event()
+    own = shell_icons.ShellIcons(lookup=lambda path, attributes, flags: gate.wait(10) and [])
+    icons = fb._LocalIcons(QApplication.style())
+    icons.own = own
+    path = tmp_path / "setup.exe"
+    path.write_bytes(b"MZ" + b"x" * 300)
+    info = QFileInfo(str(path))
+    try:
+        assert icons._own_picture(info, 1) is None and not fb._hung(info)
+        key = next(iter(icons._asked))
+        icons._asked[key] -= fb._PICTURE_HUNG + 0.5      # (it has waited that long)
+        assert icons._own_picture(info, 2) is None and fb._hung(info)
+        assert len(icons._asked) == 1, "the new version is not asked for"
+    finally:
+        gate.set()
+        own.stop()
+        fb._HUNG.pop(fb._hung_key(info), None)
 
 
 def test_a_picture_that_hangs_leaves_the_rest_of_the_listing_alone(browser, monkeypatch):
