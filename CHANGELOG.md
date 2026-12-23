@@ -5,14 +5,14 @@
 - Sizes are counted in 1024s, as Windows Explorer and `ls -lh` count (1 MB = 1,048,576 bytes): a file of 501,234,567 bytes
   is 478.0 MB here, where a phone or a web page, counting in 1000s, says 501 MB. The Size column of the Files lists (device,
   remote and PC) and of the Transfers panels says so once, in its header's tooltip. A size of 1 KB and more has its exact
-  bytes in its tooltip ("501,234,567 bytes"), also on a "saved" card and a device pane's "2 selected (1.4 MB)"; under 1 KB the
+  bytes in its tooltip ("501,234,567 bytes"), also on a "saved" card and a pane's "2 selected (1.4 MB)" (PC and device); under 1 KB the
   size is written in bytes ("15 B") and has no tooltip. A link's row says its size is the link's own, not the file it points to.
 - What a finished copy tells gives the exact bytes after the size: the line when it is done, its card, the Transfers report,
   a saved file's card and the result of `nikshbridge adb push` / `pull` and `nikshbridge ssh push` / `pull` - "478.0 MB ·
   501,234,567 bytes", or only "15 bytes" under 1 KB. Progress while a copy runs shows the size alone (a device copy's line
   "1.2 GB of 2.9 GB" has the bytes in its tooltip). The same goes for a terminal's history size in Copy all, the OpenSSH
   package sent over WinRM, and an upload a target has no room for (the file's size with its bytes, the free space as `df`
-  counts it, in whole KB). Every size and speed is written by the same code ("8.2 MB/s"), so the lists, the Transfers panels
+  counts it, in whole KB). Every size and speed is written the same way ("8.2 MB/s"), so the lists, the Transfers panels
   and the command line give the same number; `nikshbridge.results` has `exact_bytes`, `size_text`, `size_and_bytes`,
   `size_tip` and `SIZE_COUNTING` for a host program that shows sizes too.
 - A device folder queued for a copy showed the space it takes on the device's disk (`du`, whole 4 KB blocks: a folder of small
