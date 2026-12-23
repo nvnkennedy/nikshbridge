@@ -1242,13 +1242,14 @@ class ToastHost(QObject):
 
 
 def _saved_detail(path: str) -> str:
-    """ "in Desktop · 214.0 KB": the folder's own name and the file's size
-    (just the folder when the size cannot be read)."""
-    from .transfer_log import human_size
+    """ "in Desktop · 213.9 KB · 219,000 bytes": the folder's own name and the
+    file's size with its exact bytes (just the folder when the size cannot be
+    read)."""
+    from .transfer_log import size_and_bytes
     folder = os.path.dirname(os.path.abspath(path))
     shown = os.path.basename(folder.rstrip("\\/")) or folder
     try:
-        size = human_size(os.path.getsize(path))
+        size = size_and_bytes(os.path.getsize(path))
     except (OSError, ValueError):
         size = ""
     return f"in {shown} · {size}" if size else f"in {shown}"

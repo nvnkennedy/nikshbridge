@@ -47,7 +47,7 @@ def test_transfer_log_tracks_progress_speed_and_eta():
     item = log.get(first)
     assert item.finished and item.percent == 100 and item.total == 1000
     assert item.elapsed(clock()) == pytest.approx(5.0)
-    assert tl.past_tense(item) == "Downloaded big.bin (1000 B in 5s)"
+    assert tl.past_tense(item) == "Downloaded big.bin (1,000 bytes in 5s)"
     assert not log.active and log.speed() == 0.0
 
 

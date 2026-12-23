@@ -291,6 +291,7 @@ def saved_toast(parent, path: str, what: str = "file"):
     detail.setObjectName("notificationToastDetail")
     detail.setTextFormat(Qt.PlainText)
     detail.setWordWrap(True)
+    detail.setToolTip(_saved_size_tip(path))
     toast.column.insertWidget(1, body)
     toast.column.insertWidget(2, detail)
     toast.body, toast.detail = body, detail
@@ -317,6 +318,17 @@ def _saved_detail(path: str) -> str:
     except (OSError, ValueError):
         size = ""
     return f"in {shown} · {size}" if size else f"in {shown}"
+
+
+def _saved_size_tip(path: str) -> str:
+    """The exact bytes of the saved file, for its size's tooltip ("" when the
+    size can't be read)."""
+    from ..results import size_tip
+
+    try:
+        return size_tip(os.path.getsize(path))
+    except (OSError, ValueError):
+        return ""
 
 
 def _then_close(toast, action):

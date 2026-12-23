@@ -41,5 +41,5 @@ def test_one_size_format_for_every_caller():
 def test_transfer_results_print_sizes_as_the_gui_does():
     tr = TransferResult("a", "b", "pull", 12 * 1024 ** 2, 0.25)
     assert tr.human_size == "12.0 MB" and tr.human_speed == "48.0 MB/s"
-    assert "(12.0 MB in 0.25s, 48.0 MB/s)" in str(tr)
+    assert "(12.0 MB · 12,582,912 bytes in 0.25s, 48.0 MB/s)" in str(tr)
     assert TransferResult("a", "b", "push", 12, 0.0).human_speed == "0 B/s"

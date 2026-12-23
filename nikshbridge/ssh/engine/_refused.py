@@ -20,6 +20,8 @@ import re
 import shlex
 from typing import Callable, NamedTuple, Optional
 
+from .results import size_and_bytes, size_text
+
 _READ_ONLY = re.compile(r"read-?\s?only", re.I)
 _NO_ROOM = re.compile(r"no space|not enough space|quota", re.I)
 _IN_USE = re.compile(r"text file busy|resource busy|device busy|file is busy|in use", re.I)
@@ -134,7 +136,8 @@ def explain(ask: Callable[[str], str], path: str, size: int,
         free = _free_kb(df)
         if free is not None and free * 1024 < size:
             return Refusal(f"there is no room for it in {folder} on the target: "
-                           f"{free:,} KB are free, the file has {-(-size // 1024):,} KB")
+                           f"{size_text(free * 1024)} are free (df counts whole KB), the file has "
+                           f"{size_and_bytes(size)}")
     except Exception:                    # (the error as it came says enough then)
         return None
     return None

@@ -560,17 +560,21 @@ class _TransferWatch:
         except ADBError:
             return None, False
 
-    def _device_bytes(self, command) -> Optional[int]:
+    def _device_bytes(self, command, *, partial_ok: bool = False) -> Optional[int]:
         from . import remotefs
 
         res = self._handler._run(["shell", command], timeout=30, check=False)
-        return remotefs._sum_sizes(res.stdout)
+        return remotefs._sum_sizes(res.stdout, partial_ok=partial_ok)
 
     def _total(self) -> Optional[int]:
         from . import remotefs
 
         if self._pull:
-            found = self._device_bytes(remotefs._sizes_cmd(self._remote))
+            res = self._handler._run(["shell", remotefs._sizes_cmd(self._remote)], timeout=30,
+                                     check=False)
+            if remotefs._sizes_partial(res.stdout):
+                return None  # (adb's listing would miss what find could not reach)
+            found = remotefs._sum_sizes(res.stdout)
             return self._listed_total() if found is None else found
         return sum(size for size, _mtime in _local_files(self._local).values())
 
@@ -630,7 +634,8 @@ class _TransferWatch:
             return self._device_bytes(remotefs._push_target_size_cmd(self._remote, self._name()))
         if self._target is None:
             return None
-        found = self._device_bytes(remotefs._sizes_cmd(self._target))
+        # (what find reached: a part it could not is the same at every look)
+        found = self._device_bytes(remotefs._sizes_cmd(self._target), partial_ok=True)
         if found is not None and self._merge:
             if self._baseline is None:
                 self._baseline = found  # what the folder held (roughly) before

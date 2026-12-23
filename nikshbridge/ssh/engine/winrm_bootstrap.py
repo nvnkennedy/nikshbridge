@@ -24,6 +24,7 @@ from typing import Callable, Optional
 
 from .credentials import Secret, mask
 from .exceptions import SSHError
+from .results import size_and_bytes
 
 # pywinrm is heavy to import (~0.4s, it pulls in its whole transport stack) and is
 # only needed for the rare "install OpenSSH over WinRM" feature — so import it
@@ -665,7 +666,8 @@ def enable_openssh_via_winrm_offline(
                 _log(f"  SMB copy unavailable ({exc}); falling back to WinRM upload")
 
         if not used_smb:
-            _log(f"Uploading OpenSSH over WinRM ({os.path.getsize(zip_path) // 1024} KB)…")
+            _log(f"Uploading OpenSSH over WinRM "
+                 f"({size_and_bytes(os.path.getsize(zip_path))})…")
             _upload_zip(session, host, zip_path, step, chunk, _log)
 
         _log("Transfer done — extracting + installing on the remote host…")

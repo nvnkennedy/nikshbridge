@@ -412,12 +412,74 @@ def _edited_runs(line: str, sgr: Sgr, tab_size: int) -> list:
     return [("".join(chars), look) for chars, look in runs]
 
 
+# Sizes are counted in 1024s, as Windows Explorer and ``ls -lh`` do: a
+# 501,234,567-byte file is 478.0 MB here (a phone or a website, counting in
+# 1000s, says "501 MB"). One counting for every size NikShBridge shows.
+SIZE_COUNTING = "1 MB = 1,048,576 bytes, as Windows Explorer and ls -lh count"
+
+
+def _size_parts(num) -> tuple:
+    """(value, unit) of *num* bytes, counted in 1024s: (478.02, "MB")."""
+    n = float(num)
+    if abs(n) < 1024.0:
+        return n, "B"
+    for unit in ("KB", "MB", "GB", "TB", "PB"):
+        n /= 1024.0
+        if abs(n) < 1024.0 or unit == "PB":
+            return n, unit
+    return n, "PB"                       # (not reached)
+
+
 def _human_size(num: float) -> str:
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if abs(num) < 1024.0:
-            return f"{num:.1f}{unit}"
-        num /= 1024.0
-    return f"{num:.1f}PB"
+    """The library's compact spelling: "478.0MB", "500.0B"."""
+    value, unit = _size_parts(num)
+    return f"{value:.1f}{unit}"
+
+
+def size_text(num) -> str:
+    """A size as the window shows it: "478.0 MB", "500 B"; "" when there is
+    none (None, or not a number)."""
+    try:
+        n = float(num)
+    except (TypeError, ValueError):
+        return ""
+    if -1024.0 < n < 1024.0:             # (the common case first: a list has many)
+        return f"{n:.0f} B"
+    value, unit = _size_parts(n)
+    return f"{value:.1f} {unit}"
+
+
+def _whole(num):
+    """*num* as a whole number of bytes; None when it is none."""
+    try:
+        return int(num)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def exact_bytes(num) -> str:
+    """"501,234,567 bytes" ("1 byte"); "" when there is no size."""
+    n = _whole(num)
+    if n is None:
+        return ""
+    return "1 byte" if n == 1 else f"{n:,} bytes"
+
+
+def size_tip(num) -> str:
+    """A size's tooltip: its exact bytes ("501,234,567 bytes") from 1 KB up;
+    "" under 1 KB (its "15 B" is exact already) and when there is no size. How
+    sizes are counted (SIZE_COUNTING) is said once, on the Size column's header."""
+    n = _whole(num)
+    return exact_bytes(n) if n is not None and abs(n) >= 1024 else ""
+
+
+def size_and_bytes(num) -> str:
+    """A finished size in a line: "478.0 MB · 501,234,567 bytes"; under 1 KB only
+    the exact bytes ("15 bytes"); "" when there is no size."""
+    n = _whole(num)
+    if n is None:
+        return ""
+    return f"{size_text(n)} · {exact_bytes(n)}" if abs(n) >= 1024 else exact_bytes(n)
 
 
 @dataclass
@@ -490,9 +552,11 @@ class TransferResult:
     def __str__(self) -> str:
         verb = "Uploaded" if self.direction == "push" else "Downloaded"
         files = f"{self.files} files, " if self.files != 1 else ""
+        # the size as the window writes it, with its exact bytes; the speed in
+        # the same spelling (human_speed keeps its own, for --json)
         return (f"{verb} {self.source} -> {self.dest}  "
-                f"({files}{self.human_size} in {self.duration:.2f}s, "
-                f"{self.human_speed})"
+                f"({files}{size_and_bytes(self.size_bytes)} "
+                f"in {self.duration:.2f}s, {size_text(self.speed_bps)}/s)"
                 + (f". Eject {self.eject} before you unplug it" if self.eject else ""))
 
 

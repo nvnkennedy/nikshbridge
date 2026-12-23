@@ -50,6 +50,39 @@ def human_bytes(num) -> str:
     return f"{num:.1f} TB"  # pragma: no cover - the loop always returns
 
 
+# How human_bytes counts: a phone or a web page counts in 1000s and says
+# "501 MB" for a file that reads 478.0 MB here, so the exact bytes go beside.
+# Said once, on a Size column's header, not on every size.
+SIZE_COUNTING = "1 MB = 1,048,576 bytes, as Windows Explorer and ls -lh count"
+
+
+def exact_bytes(num) -> str:
+    """``501234567`` -> ``"501,234,567 bytes"``, ``1`` -> ``"1 byte"``;
+    ``None`` -> ``""``."""
+    if num is None:
+        return ""
+    num = max(0, int(num))
+    return "1 byte" if num == 1 else f"{num:,} bytes"
+
+
+def size_tip(num) -> str:
+    """What a size's tooltip says: ``"501,234,567 bytes"``; ``""`` under 1 KB,
+    where the size shown ("15 B") is exact, and for None."""
+    if num is None or num < 1024:
+        return ""
+    return exact_bytes(num)
+
+
+def size_with_bytes(num) -> str:
+    """A size in a line that stays: ``"478.0 MB · 501,234,567 bytes"``, and
+    under 1 KB only ``"15 bytes"``; ``""`` for None."""
+    if num is None:
+        return ""
+    if num < 1024:
+        return exact_bytes(num)
+    return f"{human_bytes(num)} · {exact_bytes(num)}"
+
+
 # The exit code of a command NikShBridge ended: it ran past its time limit, or
 # its call was cancelled (adbcentral.adbproc.TIMEOUT_EXIT_CODE).
 TIMEOUT_EXIT_CODE = 124
@@ -159,7 +192,7 @@ class TransferResult:
         files = f"{self.files} files, " if self.files != 1 else ""
         return (
             f"{verb} {self.source} -> {self.dest}  "
-            f"({files}{self.human_size} in {self.duration:.2f}s, "
+            f"({files}{size_with_bytes(self.size_bytes)} in {self.duration:.2f}s, "
             f"{self.human_speed})"
         )
 

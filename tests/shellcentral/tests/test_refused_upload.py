@@ -134,6 +134,15 @@ def test_no_room_and_no_rights():
                       "/mnt/f", 10, exists=True) is None
 
 
+
+def test_no_room_tells_both_sizes_as_the_window_does():
+    """Counted in 1024s as every size; the file's own size with its exact bytes, the free space as df gives it (whole KB:
+    no exact bytes claimed for it)."""
+    why = rf.explain(Target(RW_MOUNTS, free=2048), "/mnt/setup.exe", 501_234_567)
+    assert why is not None and "no room" in why.text
+    assert why.text.endswith("2.0 MB are free (df counts whole KB), the file has "
+                             "478.0 MB · 501,234,567 bytes"), why.text
+
 def test_busybox_root_is_told_by_the_mount_table():
     """BusyBox's ``[ -w ]`` says yes to root on a read-only mount: the mount is
     asked first, and again after the remount."""

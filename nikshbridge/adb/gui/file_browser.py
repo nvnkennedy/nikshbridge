@@ -54,6 +54,7 @@ from .transfer_log import (CANCELLED, DONE, FAILED, TransferLog, _strip_merge, m
                            human_bytes, measure_remote, transfer_name)
 from .transfer_panel import TransferPanel
 from ..copy_reasons import STOPS_ALL, is_here, plain_reason, reason_kind, refused_files
+from ..results import SIZE_COUNTING, exact_bytes, size_tip, size_with_bytes
 from ..exceptions import ADBError, device_problem
 from ..remotefs import (  # device file helpers, shared with the engine and CLI
     # _ls_cmd/_rm_cmd/_parse_ls_listing are re-exported: the tests reach them
@@ -2895,6 +2896,7 @@ class FileBrowser(QWidget):
         size_header = table.horizontalHeaderItem(1)
         if size_header is not None:
             size_header.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            size_header.setToolTip(SIZE_COUNTING)  # once here; a cell's tooltip is its bytes
         # Wide enough for a full date, size and permission string in the
         # table's own (style sheet) font, so none of them ends in "…".
         table.ensurePolished()
@@ -3033,6 +3035,8 @@ class FileBrowser(QWidget):
             if size:
                 text += f" ({_human_size(size)})"
         label.setText(text)
+        if selected and size_tip(size):
+            label.setToolTip(f"{text}\nSelected files: {size_tip(size)}")
 
     # ---- Navigation: Local PC ----
     def _on_drives(self, drives):
@@ -3515,6 +3519,13 @@ class FileBrowser(QWidget):
         it_size = _FileItem(sz_str)
         it_size.setData(Qt.UserRole, raw_size)
         it_size.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        if not is_dir and isinstance(raw_size, int) and sz_str == _human_size(raw_size):
+            # the exact bytes of a size shown in 1024s (a phone counts in 1000s);
+            # ls -l gives a link the length of the path it holds
+            tip = (f"The link itself: {exact_bytes(raw_size)}, not the file it points to"
+                   if perms.startswith("l") else size_tip(raw_size))
+            if tip:  # (none under 1 KB: "15 B" is exact)
+                it_size.setToolTip(tip)
         it_date = _FileItem(mtime)
         it_date.setData(Qt.UserRole, date_key)
 
@@ -3784,7 +3795,7 @@ class FileBrowser(QWidget):
             why = reasons.pop() if len(reasons) == 1 else ""
             return (f"[WARNING] {stats.past} {stats.done} of {stats.total} items - "
                     f"{stats.failed} failed" + (f": {why}" if why else " (see the log)"))
-        size = (f", {human_bytes(stats.bytes_total)}"
+        size = (f", {size_with_bytes(stats.bytes_total)}"
                 if stats.bytes_total and not stats.bytes_estimated else "")
         eject, self._to_eject = self._to_eject, ""
         return (f"[OK] {stats.past} {items}{size}"
@@ -3957,7 +3968,9 @@ class FileBrowser(QWidget):
 
     @staticmethod
     def _copied_text(stats) -> str:
-        """ "1.2 GB of 2.9 GB", or "12.0 MB copied, size not known"."""
+        """ "1.2 GB of 2.9 GB", "1.2 GB of ~2.9 GB" (a folder's estimate), or
+        "12.0 MB copied, size not known": it changes while the copy runs, so
+        without the exact bytes."""
         if stats.unknown:
             return f"{human_bytes(stats.bytes_done)} copied, size not known"
         if stats.bytes_total is None:
@@ -4098,12 +4111,13 @@ class FileBrowser(QWidget):
                 after[1](None if cancelled else message)
 
     def _copied_note(self, item_id) -> str:
-        """ " (40 files, 8.0 MB)": what a finished copy moved, as far as known."""
+        """ " (40 files, 8.0 MB · 8,388,608 bytes)", " (15 bytes)": what a
+        finished copy moved, as far as known."""
         item = self.transfers.get(item_id)
         if item is None or item.size is None or not item.size_exact:
             return ""
         files = f"{item.files:,} files, " if item.files and item.files > 1 else ""
-        return f" ({files}{human_bytes(item.size)})"
+        return f" ({files}{size_with_bytes(item.size)})"
 
     def _say_copy_failed(self, t, why: str, message: str) -> None:
         """One plain line for a copy that failed, adb's own words in the log.
@@ -4186,7 +4200,7 @@ class FileBrowser(QWidget):
         if pulls and self.handler is not None:
             handler = self.handler
             pull_paths = [path for path, _ in pulls]
-            # no adb slot, like the transfers themselves: `du` on a big folder
+            # no adb slot, like the transfers themselves: measuring a big folder
             # can take a while and must not hold up this tab's listings
             self._job(lambda: measure_remote(handler, pull_paths),
                       lambda sizes: self._apply_sizes(pulls, sizes, local=False))
@@ -4196,12 +4210,13 @@ class FileBrowser(QWidget):
             found = (sizes or {}).get(path)
             if not found:
                 continue
+            # (measured while queued: the copy's own figures win, see TransferItem)
             if local:
                 size, files = found
-                self.transfers.set_size(item_id, size, exact=True, files=files)
+                self.transfers.set_size(item_id, size, exact=True, files=files, measured=True)
             else:
                 size, exact = found
-                self.transfers.set_size(item_id, size, exact=exact)
+                self.transfers.set_size(item_id, size, exact=exact, measured=True)
         self.transfer_panel.refresh()
 
     def _retry_refused(self, jobs, ids) -> None:

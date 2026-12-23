@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
                                QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu,
                                QPushButton, QTableView, QVBoxLayout)
 
+from ..results import SIZE_COUNTING, size_tip
 from . import transfer_log as tl
 
 COLUMNS = ("Status", "Name", "Direction", "Size", "Progress", "Speed", "Time",
@@ -21,6 +22,22 @@ _STATUS_COLOR = {tl.RUNNING: "#4f9bea", tl.DONE: "#5fd38a", tl.FAILED: "#e25c52"
                  tl.CANCELLED: "#d4b86a", tl.QUEUED: "#8a9aa5"}
 _FILTERS = (("All", None), ("Active", tl.ACTIVE), ("Failed", frozenset((tl.FAILED,))),
             ("Done", frozenset((tl.DONE,))))
+
+
+_SIZE = COLUMNS.index("Size")
+
+
+def _size_of(item):
+    """The bytes a row's Size column tells: the file's size, else what moved."""
+    return item.total if item.total is not None else item.moved
+
+
+def _known_size(item):
+    """The bytes of a row whose size is known: a file's, a folder copied whole;
+    None while it is not (waiting, a folder still moving or stopped part way)."""
+    if item.total is not None:
+        return item.total
+    return item.moved if item.is_dir and item.status == tl.DONE else None
 
 
 def _runs(rows):
@@ -56,8 +73,11 @@ class TransferTableModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(COLUMNS)
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):  # noqa: N802
-        if role == Qt.DisplayRole and orientation == Qt.Horizontal:
-            return COLUMNS[section]
+        if orientation == Qt.Horizontal:
+            if role == Qt.DisplayRole:
+                return COLUMNS[section]
+            if role == Qt.ToolTipRole and section == _SIZE:
+                return SIZE_COUNTING     # how sizes are counted: said once, here
         return None
 
     def item_at(self, row: int):
@@ -73,6 +93,10 @@ class TransferTableModel(QAbstractTableModel):
         if role == Qt.ForegroundRole and column == 0:
             return QColor(_STATUS_COLOR.get(item.status, "#8a9aa5"))
         if role == Qt.ToolTipRole:
+            if column == _SIZE:          # a known size from 1 KB up: its exact bytes
+                tip = size_tip(_known_size(item))
+                if tip:
+                    return tip
             where = (f"From: {item.local}\nTo: {item.remote}" if item.kind == "copy"
                      else f"Remote: {item.remote}\nLocal: {item.local}")
             return (f"{tl.DIRECTION_LABELS[item.kind]}\n{where}"
@@ -92,7 +116,7 @@ class TransferTableModel(QAbstractTableModel):
         if column == 2:
             return tl.DIRECTION_LABELS[item.kind]
         if column == 3:
-            return tl.human_size(item.total if item.total is not None else item.moved)
+            return tl.human_size(_size_of(item))
         if column == 4:
             return item.progress_text()
         if column == 5:

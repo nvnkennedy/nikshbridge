@@ -1917,8 +1917,7 @@ def _lines_about(sources, size: int, sample: int = 1024 * 1024) -> int:
 
 
 def _size_text(size: int) -> str:
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return f"{size:,} {unit}" if unit == "bytes" else f"{size:.1f} {unit}"
-        size /= 1024.0
-    return f"{size:.1f} GB"
+    """"25.3 MB · 26,528,972 bytes": counted in 1024s, as every size
+    NikShBridge shows, then the exact bytes."""
+    from .transfer_log import size_and_bytes
+    return size_and_bytes(size)

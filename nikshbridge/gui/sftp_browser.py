@@ -30,14 +30,14 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                                QTreeWidget, QTreeWidgetItem, QFileDialog, QInputDialog, QMessageBox,
                                QLabel, QProgressBar, QAbstractItemView, QHeaderView, QMenu,
-                               QApplication, QFrame, QSizePolicy, QToolButton)
+                               QApplication, QFrame, QSizePolicy, QToolButton, QToolTip)
 from PySide6.QtGui import QShortcut
 
 from ..ssh import far, transfer as _transfer
 from ..ssh.engine import _folder_copy, _refused
 from ..ssh.far import Cancelled as _Cancelled
 from ..worker import beside
-from ..results import TransferResult
+from ..results import SIZE_COUNTING, TransferResult, size_text, size_tip
 from . import glyphs, transfer_log as tl
 from .qtutil import run_job, close_jobs, owner_window, park_thread, run_teardown
 
@@ -166,19 +166,6 @@ def _list_dir(sftp, path):
                               getattr(attr, "st_mode", None), ftype, _owner(attr)))
     entries.sort(key=lambda e: (not e.is_dir, (e.name or "").lower()))
     return path, entries
-
-
-def _human(size) -> str:
-    try:
-        n = float(size)
-    except (TypeError, ValueError):
-        return ""                        # the server sent no size
-    if n < 1024:
-        return f"{n:.0f} B"
-    for unit in ("KB", "MB", "GB", "TB"):
-        n /= 1024
-        if n < 1024 or unit == "TB":
-            return f"{n:.1f} {unit}"
 
 
 def _when(mtime) -> str:
@@ -698,7 +685,7 @@ class _TransferThread(QThread):
             if job.kind == "copy":
                 count = f"{files} files, " if files != 1 else ""
                 self.done.emit(f"Copied {job.local} -> {job.remote}  ({count}"
-                               f"{tl.human_size(size) or '0 B'} in {seconds:.2f}s)",
+                               f"{tl.size_and_bytes(size)} in {seconds:.2f}s)",
                                size, files)
                 return
             down = job.kind == "download"
@@ -1161,7 +1148,8 @@ def _row_specs(entries, order, perms=None, name_key=None) -> list:
                            (name_key(e.name), e.size or 0, e.mtime or 0, mode,
                             owner.lower()),
                            e.name, e.is_dir, e.is_link,
-                           (DIR_SIZE if e.is_dir else _human(e.size), _when(e.mtime),
+                           # (no size from the server: an empty cell)
+                           (DIR_SIZE if e.is_dir else size_text(e.size), _when(e.mtime),
                             mode, owner)))
     return _sorted_rows(specs, *order)
 
@@ -1190,6 +1178,7 @@ class ListTree(QTreeWidget):
         self.setObjectName("fileList")
         self.setHeaderLabels(list(_COLUMNS))
         self.headerItem().setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+        self.headerItem().setToolTip(1, SIZE_COUNTING)   # how sizes are counted, once
         self.setRootIsDecorated(False)           # a flat list with columns
         self.setItemsExpandable(False)
         self.setUniformRowHeights(True)          # big folders lay out fast
@@ -1321,6 +1310,28 @@ class ListTree(QTreeWidget):
             event.accept()
             return True
         return super().event(event)
+
+    @staticmethod
+    def size_tip_of(item, column) -> str:
+        """The tooltip of a file row's Size cell: its exact bytes from 1 KB up
+        ("" for any other cell, a folder, a file with no size, or under 1 KB,
+        whose "15 B" is exact). Worked out when it is shown, from the size the
+        row sorts by: a listing carries nothing for it."""
+        if column != 1 or getattr(item, "rank", 0) != 2 or not item.text(1):
+            return ""
+        return size_tip(item.keys[1])
+
+    def viewportEvent(self, event):  # noqa: N802 - Qt API
+        if event.type() == QEvent.ToolTip:
+            pos = event.pos()
+            item = self.itemAt(pos)
+            column = self.columnAt(pos.x())
+            tip = self.size_tip_of(item, column) if item is not None else ""
+            if tip:
+                QToolTip.showText(event.globalPos(), tip, self.viewport(),
+                                  self.visualRect(self.indexFromItem(item, column)))
+                return True
+        return super().viewportEvent(event)
 
     def keyPressEvent(self, event):  # noqa: N802 - Qt API
         slot = self._clipboard_slot(event)

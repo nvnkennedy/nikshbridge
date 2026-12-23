@@ -14,6 +14,8 @@ import time
 from collections import deque
 from typing import Callable, Iterable, List, Optional
 
+from ..results import size_and_bytes, size_text
+
 QUEUED = "queued"
 RUNNING = "running"
 DONE = "done"
@@ -33,17 +35,9 @@ _HISTORY_LIMIT = 500         # finished items kept before the oldest are dropped
 
 
 def human_size(num) -> str:
-    try:
-        n = float(num)
-    except (TypeError, ValueError):
-        return ""
-    if n < 1024:
-        return f"{n:.0f} B"
-    for unit in ("KB", "MB", "GB", "TB"):
-        n /= 1024
-        if n < 1024 or unit == "TB":
-            return f"{n:.1f} {unit}"
-    return ""
+    """"478.0 MB": counted in 1024s, as every size NikShBridge shows
+    (results.SIZE_COUNTING); "" when there is no size."""
+    return size_text(num)
 
 
 def human_speed(bytes_per_second) -> str:
@@ -116,6 +110,7 @@ class TransferItem:
         return self.moved / elapsed if elapsed and elapsed > 0 else 0.0
 
     def progress_text(self) -> str:
+        """Live: the size alone (the exact bytes are in the finished lines)."""
         if self.status == QUEUED:
             return "waiting"
         if self.is_dir:
@@ -375,7 +370,7 @@ class TransferLog:
             took = human_duration(item.elapsed(now))
             line = (f"[{item.status.upper():9}] {DIRECTION_LABELS[item.kind]:11} "
                     f"{item.remote}  <->  {item.local}  "
-                    f"({human_size(item.moved) or '0 B'}"
+                    f"({size_and_bytes(item.moved or 0)}"
                     + (f", {item.files} files" if item.is_dir else "")
                     + (f", {took}" if took else "") + ")")
             if item.error:
@@ -385,9 +380,10 @@ class TransferLog:
 
 
 def past_tense(item: TransferItem) -> str:
-    """"Downloaded notes.txt (1.2 MB in 3s)" — for a log line or a toast."""
+    """"Downloaded notes.txt (1.2 MB · 1,258,291 bytes in 3s)" — for a log line
+    or a toast."""
     took = human_duration(item.elapsed(item.finished_at or 0))
-    detail = human_size(item.moved)
+    detail = size_and_bytes(item.moved or 0)
     if item.is_dir:
         detail = f"{item.files} files, {detail}"
     return (f"{_PAST[item.kind]} {item.name} ({detail}"

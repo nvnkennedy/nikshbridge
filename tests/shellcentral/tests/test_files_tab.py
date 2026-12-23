@@ -106,6 +106,33 @@ def test_both_panes_show_the_same_columns_dirs_and_parent_row(browser):
     assert browser.remote.status.text() == "2 folders, 1 file"
 
 
+def test_size_cells_of_both_panes_tell_the_exact_bytes(browser, ssh_server):
+    """A size is counted in 1024s ("2.9 KB"): from 1 KB up its cell's tooltip has
+    the exact bytes; the Size column's header says how sizes are counted. A
+    folder's <DIR> and a size under 1 KB ("4 B" is exact) have none."""
+    from shellcentral.results import SIZE_COUNTING
+    from test_size_counting import _tip_shown
+    view = browser.local.view
+    local = {r[0]: view.topLevelItem(i) for i, r in enumerate(rows(view))}
+    assert local["big.bin"].text(1) == "2.9 KB"
+    assert _tip_shown(view, local["big.bin"], 1) == "3,000 bytes"
+    assert view.size_tip_of(local["big.bin"], 1) == "3,000 bytes"
+    for name in ("note.txt", "folder", ".."):
+        assert view.size_tip_of(local[name], 1) == "", name
+    assert _tip_shown(view, local["note.txt"], 1) == ""
+
+    tree = browser.remote.tree
+    (ssh_server.root / "big.img").write_bytes(b"y" * 5000)
+    browser.remote.refresh()
+    assert wait_until(lambda: not browser.remote.busy and "big.img" in names(tree))
+    remote = {r[0]: tree.topLevelItem(i) for i, r in enumerate(rows(tree))}
+    assert _tip_shown(tree, remote["big.img"], 1) == "5,000 bytes"
+    assert tree.size_tip_of(remote["alpha.txt"], 1) == ""        # "5 B"
+    assert tree.size_tip_of(remote["docs"], 1) == ""
+    for pane in (view, tree):
+        assert pane.model().headerData(1, Qt.Horizontal, Qt.ToolTipRole) == SIZE_COUNTING
+
+
 def test_quick_links_push_pull_and_titles(browser):
     assert browser.remote.title.text().endswith("@127.0.0.1")
     assert browser.local.title.text() == "This PC"

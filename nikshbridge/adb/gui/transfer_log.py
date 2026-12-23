@@ -23,7 +23,7 @@ from collections import Counter, deque
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ..results import human_bytes  # the one size format, shared with the CLI
+from ..results import exact_bytes, human_bytes, size_with_bytes  # (shared with the CLI)
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -85,6 +85,9 @@ class TransferItem:
     status: str = QUEUED
     size: Optional[int] = None  # bytes; None until measured
     size_exact: bool = True  # False while the size is a `du` estimate
+    # The size is the measurement made when it was queued: the copy's own
+    # total and its result replace it, and it never replaces theirs.
+    measured: bool = False
     files: Optional[int] = None  # files inside a folder, when known
     percent: int = 0
     transferred: int = 0  # bytes counted as moved so far
@@ -318,18 +321,28 @@ class TransferLog:
             return
         if done and item.size == 0:
             item.size = None  # (a /proc file says 0 and holds something all the same)
-        if total and (item.size is None or not item.size_exact):
+        # (a measured size stays when *done* passes it: until the copy's own
+        # total, *done* is adb's own I/O count, which may be a little more than
+        # the file holds; the percent stops at 99 meanwhile)
+        rebased = False
+        if total and (item.size is None or not item.size_exact or item.measured):
+            rebased = item.size != total
             self.set_size(item_id, total)
         item.counted = True
-        most = item.size if item.size and item.size_exact else None
+        # (only the copy's own total is a limit: a measurement may be too small)
+        most = item.size if item.size and item.size_exact and not item.measured else None
         self._set_transferred(item, min(done, most) if most else done)
         if item.size:
-            item.percent = max(item.percent, min(99, item.transferred * 100 // item.size))
+            share = min(99, item.transferred * 100 // item.size)
+            # a share of another size: the percent of the old one says nothing
+            item.percent = share if rebased else max(item.percent, share)
         self._sample()
         self._touch(item)
 
-    def set_size(self, item_id: int, size, *, exact: bool = True, files=None) -> None:
-        """Record *item_id*'s size (``None`` leaves it unknown)."""
+    def set_size(self, item_id: int, size, *, exact: bool = True, files=None,
+                 measured: bool = False) -> None:
+        """Record *item_id*'s size (``None`` leaves it unknown); *measured*: it
+        is the measurement made when it was queued (see TransferItem.measured)."""
         item = self._items.get(item_id)
         if item is None or size is None:
             return
@@ -337,10 +350,13 @@ class TransferLog:
         if not size and item.status == RUNNING and item.transferred:
             return  # (bytes came already: it is not empty)
         was_unknown = item.size is None
+        # A measurement answers late: the copy's own figure stands.
+        if measured and not was_unknown and not item.measured:
+            return
         # A worker's exact figure is never replaced by a later estimate.
         if not exact and item.size is not None and item.size_exact:
             return
-        item.size, item.size_exact = size, bool(exact)
+        item.size, item.size_exact, item.measured = size, bool(exact), measured
         if files is not None:
             item.files = int(files)
         if item.status == RUNNING:
@@ -372,7 +388,7 @@ class TransferLog:
             except (TypeError, ValueError):
                 pass
         if size is not None:
-            item.size, item.size_exact = max(0, int(size)), True
+            item.size, item.size_exact, item.measured = max(0, int(size)), True, False
         if status == DONE:
             item.percent = 100
             self._set_transferred(item, item.size or 0)
@@ -504,17 +520,23 @@ class TransferLog:
                 f"{stats.queued + stats.running} still active"
             )
             if stats.bytes_total is not None:
+                total = (f"~{human_bytes(stats.bytes_total)}" if stats.bytes_estimated else
+                         size_with_bytes(stats.bytes_total))
+                small = not stats.bytes_estimated and stats.bytes_total < 1024
+                done = (exact_bytes if small else human_bytes)(stats.bytes_done)  # (alike)
                 lines.append(
-                    f"Transferred {human_bytes(stats.bytes_done)} of "
-                    f"{'~' if stats.bytes_estimated else ''}{human_bytes(stats.bytes_total)}"
+                    f"Transferred {done} of {total}"
                     f" in {human_duration(stats.elapsed)}"
                     + (f" ({human_speed(stats.speed)})" if stats.speed else "")
                 )
         lines.append("")
         for item in self._items.values():
-            size = human_bytes(item.size) if item.size is not None else "size unknown"
-            if item.size is not None and not item.size_exact:
-                size = "~" + size
+            if item.size is None:
+                size = "size unknown"
+            elif item.size_exact:
+                size = size_with_bytes(item.size)
+            else:
+                size = "~" + human_bytes(item.size)
             took = item.elapsed(now)
             rate = human_speed(item.speed(now))
             detail = " ".join(bit for bit in (
@@ -581,18 +603,31 @@ _MEASURE_CHUNK = 100
 # command of 100 paths, each written four times, came to more: no size was
 # ever measured.  One command keeps well below that.
 _MEASURE_CHARS = 24000
-_MEASURE_LINE_RE = re.compile(r"^@@(\d+) ([DFN])(?: (\d+))?\s*$")
+_MEASURE_LINE_RE = re.compile(r"^@@(\d+) ([DEFNS])(?: (\d+))?\s*$")
+# Each measuring command starts with this shell function; ``adbc_size INDEX
+# PATH`` prints ``@@INDEX F <bytes>`` for a file and ``@@INDEX N`` for nothing
+# there.  A folder's size is what its files hold, as Explorer adds it up:
+# ``@@INDEX S``, the size of each file under it (one number a line, summed on
+# the PC: mksh's arithmetic is 32-bit) and ``@@INDEX E``.  ``du -sk`` counts
+# the disk blocks the folder takes instead (4 KB for a file of 10 bytes), so it
+# is only the estimate ``@@INDEX D <KiB>`` where find or ``stat -L -c`` can't
+# answer, or stops (a link loop, a folder it may not read); with -L where du
+# takes it.  Links count as what they point to (-L), as adb pull copies a link
+# to a file as the file and goes into a link to a folder.
+_MEASURE_FUNCTION = (
+    'adbc_size() { if [ -d "$2" ]; then echo "@@$1 S"; '
+    'stat -L -c %s "$2/" >/dev/null 2>&1 && '
+    'find -L "$2/" -type f -exec stat -L -c %s {} + 2>/dev/null'
+    ' && echo "@@$1 E" || { d=$(du -skL "$2" 2>/dev/null | cut -f1); '
+    '[ -n "$d" ] || d=$(du -sk "$2" 2>/dev/null | cut -f1); echo "@@$1 D $d"; }; '
+    'elif [ -e "$2" ]; then echo "@@$1 F $(stat -L -c %s "$2" 2>/dev/null)"; '
+    'else echo "@@$1 N"; fi; }'
+)
 
 
 def _measure_part(index: int, path: str) -> str:
-    """The shell text that prints ``@@index D <KiB>``, ``@@index F <bytes>`` or
-    ``@@index N`` for the device *path* (written once, in a variable)."""
-    quoted = shlex.quote(_strip_merge(path).rstrip("/") or "/")
-    return (
-        f"p={quoted}; if [ -d \"$p\" ]; then echo \"@@{index} D $(du -sk \"$p\" 2>/dev/null"
-        f" | cut -f1)\"; elif [ -e \"$p\" ]; then echo \"@@{index} F $(stat -c %s "
-        f"\"$p\" 2>/dev/null)\"; else echo \"@@{index} N\"; fi"
-    )
+    """The call of :data:`_MEASURE_FUNCTION` that measures the device *path*."""
+    return f"adbc_size {index} {shlex.quote(_strip_merge(path).rstrip('/') or '/')}"
 
 
 def _command_line_room(text: str) -> int:
@@ -607,14 +642,14 @@ def _measure_commands(paths: Sequence[str]):
     :data:`_MEASURE_CHARS`, counted as a Windows command line holds it (a
     double quote or a backslash may take two characters there)."""
     chunk: List[str] = []
-    parts: List[str] = []
-    used = 0
+    parts: List[str] = [_MEASURE_FUNCTION]
+    used = start = _command_line_room(_MEASURE_FUNCTION)
     for path in paths:
         part = _measure_part(len(chunk), path)
         if chunk and (len(chunk) >= _MEASURE_CHUNK
                       or used + _command_line_room(part) > _MEASURE_CHARS):
             yield chunk, "; ".join(parts)
-            chunk, parts, used = [], [], 0
+            chunk, parts, used = [], [_MEASURE_FUNCTION], start
             part = _measure_part(0, path)
         chunk.append(path)
         parts.append(part)
@@ -627,9 +662,11 @@ def measure_remote(handler, paths: Sequence[str], *, timeout: float = 120.0
                    ) -> Dict[str, Tuple[int, bool]]:
     """``{path: (bytes, exact)}`` for device paths; unknown ones are left out.
 
-    One shell call per chunk of paths: a file's size comes from ``stat`` and
-    is exact, a folder's from ``du -sk`` and is an estimate (blocks, not bytes)
-    until the finished pull measures the real thing on this PC."""
+    One shell call per chunk of paths (see :data:`_MEASURE_FUNCTION`): a
+    file's size comes from ``stat``, a folder's is the sum of its files'
+    sizes; both are exact.  Where the device can't list its files' sizes, a
+    folder's is the estimate ``du -sk`` gives (blocks, not bytes) until the
+    finished pull measures the real thing on this PC."""
     out: Dict[str, Tuple[int, bool]] = {}
     if handler is None or not paths:
         return out
@@ -641,16 +678,34 @@ def measure_remote(handler, paths: Sequence[str], *, timeout: float = 120.0
         text = getattr(res, "stdout", "") or ""
         if isinstance(text, bytes):
             text = text.decode("utf-8", "replace")
+        folder, total, clean = None, 0, True  # the folder whose files are being added up
         for line in text.splitlines():
-            match = _MEASURE_LINE_RE.match(line.strip())
-            if not match or match.group(3) is None:
+            line = line.strip()
+            if folder is not None and line.isdecimal():
+                total += int(line)
                 continue
-            index = int(match.group(1))
+            match = _MEASURE_LINE_RE.match(line)
+            if not match:
+                if folder is not None and line:
+                    clean = False  # a stray line among the sizes: their sum is not sure
+                continue
+            index, kind = int(match.group(1)), match.group(2)
             if index >= len(chunk):
                 continue
+            if kind == "S":
+                folder, total, clean = index, 0, True
+                continue
+            if kind == "E":
+                if index == folder and clean:
+                    out[chunk[index]] = (total, True)
+                folder = None
+                continue
+            folder = None
+            if match.group(3) is None:
+                continue
             number = int(match.group(3))
-            if match.group(2) == "D":
+            if kind == "D":
                 out[chunk[index]] = (number * 1024, False)
-            elif match.group(2) == "F":
+            elif kind == "F":
                 out[chunk[index]] = (number, True)
     return out

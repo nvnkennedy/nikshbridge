@@ -195,7 +195,7 @@ def test_a_download_saved_as_ends_with_the_saved_card(window, monkeypatch, tmp_p
     assert wait_until(lambda: any(t.objectName() == "savedToast" for t in host.toasts))
     card = next(t for t in host.toasts if t.objectName() == "savedToast")
     assert card.title.text() == "File saved" and card.body.text() == "a copy.txt"
-    assert card.detail.text() == "in Desktop · 15 B"
+    assert card.detail.text() == "in Desktop · 15 bytes"
     # the progress went; no second card says the same
     assert host._activity is None or not host._activity.isVisible()
 

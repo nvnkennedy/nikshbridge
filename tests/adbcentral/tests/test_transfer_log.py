@@ -366,7 +366,7 @@ def test_measure_remote_reads_files_exactly_and_folders_as_estimates():
     assert result == {"/sdcard/a.mp4": (1234, True), "/sdcard/DCIM/.": (8192, False)}
     command = handler.commands[0]
     assert "/sdcard/DCIM" in command and "/sdcard/DCIM/." not in command  # merge stripped
-    assert "stat -c %s" in command and "du -sk" in command
+    assert "stat -L -c %s" in command and "du -sk" in command
 
 
 def test_measure_remote_quotes_names_with_spaces():
@@ -379,7 +379,7 @@ def test_measure_remote_chunks_long_lists(monkeypatch):
     monkeypatch.setattr(tl, "_MEASURE_CHUNK", 2)
 
     def reply(command):
-        count = command.count("@@") // 3  # three echoes per path
+        count = command.count("; adbc_size ")  # one call per path
         return "".join(f"@@{i} F {i + 1}\n" for i in range(count))
 
     handler = FakeShell(reply)
@@ -406,7 +406,7 @@ class WindowsAdb:
         self.lengths.append(len(line))
         if len(line) > self.LIMIT:
             raise OSError(206, "The filename or extension is too long")
-        asked = command.count("@@") // 3  # three echoes per path
+        asked = command.count("; adbc_size ")  # one call per path
         return type("R", (), {"stdout": "".join(f"@@{i} F 7\n" for i in range(asked))})()
 
 
@@ -432,13 +432,14 @@ def test_measuring_awkward_names_fits_a_windows_command_line():
 
 
 def _device_like_sh():
-    """A POSIX sh on this machine whose ``stat -c`` and ``du -sk`` work as a
-    device's do (not the BSD ones), or None."""
+    """A POSIX sh on this machine whose ``stat -c``, ``find`` and ``du -sk``
+    work as a device's do (not the BSD ones), or None."""
     sh = shutil.which("sh") or shutil.which("bash")
     if sh is None:
         return None
     try:
-        tried = subprocess.run([sh, "-c", "stat -c %s . && du -sk . | cut -f1"],
+        tried = subprocess.run([sh, "-c", "stat -c %s . && du -sk . | cut -f1 && "
+                                          "find ./ -type f -exec stat -c %s {} + >/dev/null"],
                                capture_output=True)
     except OSError:
         return None
@@ -448,11 +449,13 @@ def _device_like_sh():
 _SH = _device_like_sh()
 
 
-@pytest.mark.skipif(_SH is None, reason="needs a POSIX sh with du and stat -c")
+@pytest.mark.skipif(_SH is None, reason="needs a POSIX sh with du, find and stat -c")
 def test_the_measuring_command_measures_in_a_real_shell(tmp_path):
     (tmp_path / "it's a film.mp4").write_bytes(b"x" * 300)
     (tmp_path / "album" / "sub").mkdir(parents=True)
     (tmp_path / "album" / "sub" / "1.jpg").write_bytes(b"y" * 5000)
+    (tmp_path / "album" / "2.txt").write_bytes(b"z" * 10)
+    (tmp_path / "empty").mkdir()
 
     class Shell:
         def shell(self, command, timeout=None, safe=None, **_kw):
@@ -460,11 +463,13 @@ def test_the_measuring_command_measures_in_a_real_shell(tmp_path):
                                   capture_output=True, text=True)
             return type("R", (), {"stdout": done.stdout})()
 
-    result = measure_remote(Shell(), ["it's a film.mp4", "album/.", "album/sub/", "gone.bin"])
+    result = measure_remote(Shell(), ["it's a film.mp4", "album/.", "album/sub/", "empty",
+                                      "gone.bin"])
     assert result["it's a film.mp4"] == (300, True)
-    for folder in ("album/.", "album/sub/"):  # du counts blocks: an estimate, never zero here
-        size, exact = result[folder]
-        assert size >= 4096 and size % 1024 == 0 and exact is False
+    # a folder holds what its files hold (du said 8 KB for album: two disk blocks)
+    assert result["album/."] == (5010, True)
+    assert result["album/sub/"] == (5000, True)
+    assert result["empty"] == (0, True)
     assert "gone.bin" not in result
 
 

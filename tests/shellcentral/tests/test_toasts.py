@@ -100,7 +100,6 @@ def _inside(card, widget):
 # the saved card
 # --------------------------------------------------------------------------- #
 def test_the_saved_card_names_the_file_its_folder_and_size(window, tmp_path):
-    from shellcentral.gui.transfer_log import human_size
     path = _file(tmp_path)
     card = toast.saved_toast(window.edit, path, "log")      # from any widget inside
     assert card is not None and card.isVisible()
@@ -108,7 +107,7 @@ def test_the_saved_card_names_the_file_its_folder_and_size(window, tmp_path):
     assert card.body.text() == os.path.basename(path)         # whole, on one line
     assert card.body.heightForWidth(card.body.width()) < 2 * card.body.fontMetrics().lineSpacing()
     assert path in card.body.toolTip()                        # the full path
-    assert card.detail.text() == f"in Desktop · {human_size(219_000)}"
+    assert card.detail.text() == "in Desktop · 213.9 KB · 219,000 bytes"
     assert [b.text() for b in _buttons(card)] == ["Open", "Show in folder", "Copy path"]
     assert _button(card, "Open").property("role") == "primary"
     assert card.mark.level == "ok"                            # the green check
@@ -135,7 +134,7 @@ def test_a_long_file_name_is_wrapped_whole(window, tmp_path):
     assert card.body.wordWrap() and card.body.height() >= 2 * card.body.fontMetrics().lineSpacing()
     assert _inside(card, card.body)
     assert card.title.text() == "Bug report saved"
-    assert card.detail.text() == "in a&b team · 10 B"
+    assert card.detail.text() == "in a&b team · 10 bytes"
     assert "a&amp;b team" in card.body.toolTip()            # a path is never markup
 
 

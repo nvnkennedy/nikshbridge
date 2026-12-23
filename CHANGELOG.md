@@ -1,5 +1,33 @@
 # Changes
 
+## 1.4.0 (23.12.2026)
+
+- Sizes are counted in 1024s, as Windows Explorer and `ls -lh` count (1 MB = 1,048,576 bytes): a file of 501,234,567 bytes
+  is 478.0 MB here, where a phone or a web page, counting in 1000s, says 501 MB. The Size column of the Files lists (device,
+  remote and PC) and of the Transfers panels says so once, in its header's tooltip. A size of 1 KB and more has its exact
+  bytes in its tooltip ("501,234,567 bytes"), also on a "saved" card and a device pane's "2 selected (1.4 MB)"; under 1 KB the
+  size is written in bytes ("15 B") and has no tooltip. A link's row says its size is the link's own, not the file it points to.
+- What a finished copy tells gives the exact bytes after the size: the line when it is done, its card, the Transfers report,
+  a saved file's card and the result of `nikshbridge adb push` / `pull` and `nikshbridge ssh push` / `pull` - "478.0 MB ·
+  501,234,567 bytes", or only "15 bytes" under 1 KB. Progress while a copy runs shows the size alone (a device copy's line
+  "1.2 GB of 2.9 GB" has the bytes in its tooltip). The same goes for a terminal's history size in Copy all, the OpenSSH
+  package sent over WinRM, and an upload a target has no room for (the file's size with its bytes, the free space as `df`
+  counts it, in whole KB). Every size and speed is written by the same code ("8.2 MB/s"), so the lists, the Transfers panels
+  and the command line give the same number; `nikshbridge.results` has `exact_bytes`, `size_text`, `size_and_bytes`,
+  `size_tip` and `SIZE_COUNTING` for a host program that shows sizes too.
+- A device folder queued for a copy showed the space it takes on the device's disk (`du`, whole 4 KB blocks: a folder of small
+  files read much larger than it is) until the copy started. Its size is now the sum of its files' sizes, as Windows Explorer
+  adds a folder up; links count as what they point to, as `adb pull` copies them. A folder whose files can't all be added up
+  (a link loop, a folder the device may not read) says so: its size keeps its "~", its tooltip says why, and the estimate
+  follows links (`du -skL`, else `du -sk`); a copy's own total is then unknown rather than a part of the sum, and a push's
+  progress counts what could be read.
+- A size measured while a copy waits never holds the copy back: the bytes count on past it (the copy stands at 99 % until its
+  own total comes), and the percent then follows the copy's own total.
+- Not yet tried on a head unit: the folder measuring has tests against simulated devices and a real shell, and was not yet seen
+  working on a real head unit (`find -L … -exec stat -L -c %s {} +` on its toybox or busybox, and the "~" fallback to
+  `du -skL` or `du -sk` where that does not answer). BusyBox's `find -L` has no check for a link loop: such a folder is
+  measured until the time limit (120 s) and then shows no size until the copy gives it.
+
 ## 1.3.1 (22.12.2026)
 
 - The window keeps answering when a copy ends with a program: after a 485 MB setup `.exe` was downloaded from a head unit, the

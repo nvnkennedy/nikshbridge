@@ -301,6 +301,25 @@ def test_offline_install_and_upload_steps_have_deadlines(winrm_fake, monkeypatch
     assert proto.calls[-2:] == ["cleanup", "close"]
 
 
+
+def test_the_winrm_upload_line_tells_the_zip_s_size_and_exact_bytes(
+        winrm_fake, monkeypatch, tmp_path):
+    """The line goes to the window's Log: the size as everywhere (counted in
+    1024s), then the exact bytes."""
+    from shellcentral import winrm_bootstrap as w
+    data = b"PK\x05\x06" + b"\0" * 2996                  # 3,000 bytes
+    (tmp_path / "OpenSSH-Win64.zip").write_bytes(data)
+    monkeypatch.setattr(w, "_smb_copy", lambda *a, **kw: False)
+    base = _offline_reply(b"STATUS:Running\r\n")
+    winrm_fake(lambda s: (b"SHA256:" + hashlib.sha256(data).hexdigest().encode()
+                          if "OpenStandardInput" in s else base(s)))
+    said = []
+    res = w.enable_openssh_via_winrm_offline("h", "u", "pw", str(tmp_path),
+                                             transport="basic", log=said.append)
+    assert res["ok"]
+    assert "Uploading OpenSSH over WinRM (2.9 KB · 3,000 bytes)…" in said, said
+
+
 # ------------------------------------------------------------------ 3. serial writes
 def test_a_stalled_serial_write_times_out_and_says_how_much_went(monkeypatch):
     serial = pytest.importorskip("serial")
